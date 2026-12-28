@@ -111,6 +111,21 @@ need_adb() {
   [[ -n "$ADB" ]] || { echo "$(basename "$0"): no adb: set ADB or put adb on PATH (docs/android-build.md)" >&2; exit 1; }
 }
 
+# no_old_copy INSTALL: a copy of the app under the name it had until 2026-12-28 would take the same
+# stick as the new one. Removed, with its settings, when INSTALL is 1; else it is a failure. After
+# need_adb. Can go after the first release.
+no_old_copy() {
+  local old=org.androidbcachefs found
+  found=$(timeout 20 "$ADB" shell "pm path $old; true" < /dev/null) ||
+    { echo "$(basename "$0"): FAIL: adb does not answer"; return 1; }
+  [[ "$found" = package:* ]] || return 0
+  [[ "$1" -eq 1 ]] ||
+    { echo "$(basename "$0"): FAIL: the app is installed under its old name too: adb uninstall $old"; return 1; }
+  echo "$(basename "$0"): $old, the app under its old name, was installed: removed first, with its settings"
+  timeout 300 "$ADB" uninstall "$old" > /dev/null ||
+    { echo "$(basename "$0"): FAIL: could not uninstall $old"; return 1; }
+}
+
 # need_linux_x86_64: fails unless this is a Linux x86_64 host, the one host the pinned downloads
 # (NDK, JDK, shellcheck) are built for (docs/android-build.md).
 need_linux_x86_64() {

@@ -36,7 +36,8 @@
 # Builds the APKs (scripts/android-build.sh), installs the debug one, and at the end, also after a
 # failure, uninstalls it: the tablet is left as it was, unless --keep. --no-install: neither builds
 # nor installs; the installed app is used and kept, and only what the script pushed is removed;
-# but it may show notifications from then on.
+# but it may show notifications from then on. A copy of the app under its old name is removed before
+# the install; with --no-install the script stops at one (no_old_copy).
 # Log: $ABFS/logs/usb-provider-smoke.log (ABFS defaults to /var/tmp/abfs), or $LOG. adb: $ADB, the
 # one on PATH, or $HOME/.local/android/platform-tools/adb; the device: --serial, $ANDROID_SERIAL, or
 # the one authorized device `adb devices` lists (docs/android-build.md).
@@ -183,6 +184,7 @@ cleanup() {
 }
 if [[ "$INSTALL" -eq 1 ]]; then
   "$ROOT/scripts/android-build.sh"
+  no_old_copy 1
   trap cleanup EXIT
   "$ADB" install -r "$APP_APK_DEBUG" > /dev/null
 else
@@ -191,6 +193,7 @@ else
     echo "usb-provider-smoke: FAIL: --no-install, but $PKG is not installed: adb install -r $APP_APK_DEBUG" >&2
     exit 1
   }
+  no_old_copy 0
   echo "usb-provider-smoke: --no-install: using the installed $PKG ($("$ADB" shell dumpsys package "$PKG" |
     sed -n '/lastUpdateTime=/{s/^ *lastUpdateTime=//;s/\r$//;p;q}'), last updated)"
   trap cleanup EXIT

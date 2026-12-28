@@ -25,9 +25,9 @@
 # that the app draws on, without the system's bars. None of the Files app or the share sheet, which
 # can show what is the owner's.
 # Installs the debug APK that scripts/android-build.sh made (this script builds nothing); an installed
-# copy of the app is removed first, its settings with it. At the end, also after a failure, the app is
-# uninstalled, unless --keep. --no-install: the installed app is used and kept, and what the script
-# pushed is removed; but it may show notifications from then on.
+# copy of the app is removed first, its settings with it, also one under its old name (no_old_copy).
+# At the end, also after a failure, the app is uninstalled, unless --keep. --no-install: the installed
+# app is used and kept, and what the script pushed is removed; but it may show notifications from then on.
 # Log: $ABFS/logs/ui-smoke.log (ABFS defaults to /var/tmp/abfs), or $LOG. adb and the device: as
 # scripts/usb-provider-smoke.sh.
 # usage: scripts/ui-smoke.sh [--serial ID] [--keep] [--no-install]
@@ -820,6 +820,7 @@ UUID=$(od -An -tx1 -j $((4096 + 56)) -N 16 "$IMAGE" | tr -d ' \n' |
   sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12})$/\1-\2-\3-\4-\5/')
 BEGAN=$(device_now) || die "adb does not answer"
 
+no_old_copy "$INSTALL" || exit 1
 installed=$(device "pm path $PKG; true") || die "adb does not answer"
 if [[ "$INSTALL" -eq 1 ]]; then
   if [[ "$installed" = package:* ]]; then
