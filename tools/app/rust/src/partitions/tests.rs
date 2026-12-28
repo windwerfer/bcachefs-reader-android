@@ -361,14 +361,20 @@ fn without_a_table_one_sector_is_read_and_the_whole_disk_is_opened() {
 }
 
 #[test]
-fn a_table_without_bcachefs_leaves_the_whole_disk_as_before() {
+fn above_an_older_bcachefs_on_the_whole_disk_a_table_is_told() {
     for disk in [
         with_gpt(512, &[(LINUX, fat())]),
         with_mbr(4096, &[(0x83, start_of(&EXT))]),
         with_mbr(512, &[]).with(446, &[0; 64]),
     ] {
-        let disk = disk.with(SUPERBLOCK, &BCHFS_MAGIC);
-        assert_eq!(chosen(disk), (None, vec![]));
+        let has_table = disk.bytes[446..510] != [0; 64];
+        let disk = Arc::new(disk.with(SUPERBLOCK, &BCHFS_MAGIC));
+        for is_free in [true, false] {
+            let is = choose_if(&disk, is_free).unwrap_or_else(|e| panic!("{e:?}"));
+            let remark = has_table.then(|| Remark::warning(texts::TABLE_IS_NEWER));
+            assert_eq!(is.place.partition, None);
+            assert_eq!(is.place.remarks, Vec::from_iter(remark));
+        }
     }
 }
 
@@ -452,8 +458,11 @@ fn from_a_damaged_table_nothing_is_opened() {
             );
             // Nothing in it is bcachefs, as far as it can be read: the whole disk, as before.
             let whole = broken(apfs()).with(SUPERBLOCK, &BCHFS_MAGIC);
-            let remark = Remark::new(texts::TABLE_DAMAGED);
-            assert_eq!(chosen(whole), (None, vec![remark]));
+            let remarks = vec![
+                Remark::warning(texts::TABLE_IS_NEWER),
+                Remark::new(texts::TABLE_DAMAGED),
+            ];
+            assert_eq!(chosen(whole), (None, remarks));
         }
     }
 }
@@ -482,7 +491,23 @@ fn the_copy_at_the_end_is_used_and_said_if_it_may_be_old() {
         let mut both = disk().with(SUPERBLOCK, &BCHFS_MAGIC);
         both.bytes[sector + 60] ^= 1;
         let why = [texts::TABLE_MAYBE_OLD, texts::HELD_BY_THE_WHOLE_DISK];
+        // Also with the mark of the layout, of which nothing else is said then.
+        let both = both.with(3584, &BCHFS_MAGIC);
+        let e = choose(Memory::new(both.bytes.clone(), both.block)).err();
+        let text = e.expect("refused").error.msg;
+        assert!(!text.contains("earlier bcachefs"), "{text}");
         assert_eq!(refused(both), why.join(" "));
+        // Of the whole disk nothing of the last copy is used.
+        let mut whole = with_gpt(sector, &[(LINUX, xfs())]);
+        whole.bytes[sector + 60] ^= 1;
+        let remarks = vec![
+            Remark::warning(texts::TABLE_IS_NEWER),
+            Remark::new(texts::TABLE_START_DAMAGED),
+        ];
+        assert_eq!(
+            chosen(whole.with(SUPERBLOCK, &BCHFS_MAGIC)),
+            (None, remarks)
+        );
     }
 }
 
@@ -492,6 +517,12 @@ fn without_androids_word_a_partition_that_it_may_use_holds_back_the_stick() {
         let disk = with_mbr(512, &[(0x83, bcachefs()), (kind, start)]);
         Arc::new(disk)
     };
+    let ntfs_beside = found_in(choose_if(&beside(0x07, ntfs()), false).err().expect("held"));
+    let perhaps = Stick {
+        reader: Reader::Perhaps,
+        ..Stick::looked_at("usb:1", Known::Found(ntfs_beside.clone()))
+    };
+    assert!(perhaps.text().ends_with(texts::IF_ANDROID_OPENS_IT));
     for (kind, start, holds_back) in [
         (0x07, exfat(), true),
         (0x07, ntfs(), true),
@@ -511,7 +542,8 @@ fn without_androids_word_a_partition_that_it_may_use_holds_back_the_stick() {
             Ok(is) => assert!(!holds_back && is.place.partition == Some(1), "{kind:#x}"),
             Err(refused) => {
                 let found = found_in(refused);
-                assert!(holds_back && found.is_androids(), "{kind:#x}");
+                assert!(holds_back && found.is_held_for_android(), "{kind:#x}");
+                assert_eq!(found.is_androids(), found != ntfs_beside, "{kind:#x}");
                 assert_eq!(found.text(), format!("{MIXED} {}", texts::HELD_FOR_ANDROID));
                 let stick = Stick {
                     reader: Reader::Android,
@@ -615,6 +647,54 @@ fn what_could_not_be_read_is_told_as_that() {
     }
 }
 
+#[test]
+fn without_androids_word_all_that_may_be_androids_holds_back_the_stick() {
+    // The boot sector of a filesystem before the table; more partitions than are looked at; an extended one.
+    let below = |boot: Start| {
+        let mut disk = with_mbr(512, &[(0x83, bcachefs())]);
+        put(&mut disk.bytes, 0, &boot.bytes()[..446]);
+        disk
+    };
+    let mut many = many(&start_of(&[]));
+    put(&mut many.bytes, (64 << 10) + SUPERBLOCK, &BCHFS_MAGIC);
+    let extended = with_mbr(512, &[(0x83, bcachefs()), (0x0f, start_of(&[]))]);
+    for disk in [below(fat()), below(exfat()), below(ntfs()), many, extended] {
+        let disk = Arc::new(disk);
+        let e = choose_if(&disk, false).err().expect("held back");
+        assert!(found_in(e).is_held_for_android());
+        let is = choose_if(&disk, true).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(is.place.partition, Some(1));
+    }
+    // The same for a bcachefs on the whole disk, by either of its marks.
+    for at in [SUPERBLOCK, 3584] {
+        let older = || with_mbr(512, &[(0x07, exfat())]).with(at, &BCHFS_MAGIC);
+        let e = choose_if(&Arc::new(older()), false)
+            .err()
+            .expect("held back");
+        let found = found_in(e);
+        assert!(found.is_held_for_android() && found.is_androids());
+        let said = [
+            "It is formatted with exFAT.",
+            texts::OLDER_NOT_OPENED,
+            texts::HELD_FOR_ANDROID,
+            texts::ONLY_BCACHEFS,
+        ];
+        assert_eq!(found.text(), said.join(" "));
+        // Whether it has one is not known if more than the first sector cannot be read.
+        let cut = Arc::new(older().failing(5000, medium()));
+        let e = choose_if(&cut, false).err().expect("not known");
+        assert_eq!(e.error.kind, Kind::Io);
+    }
+    let mut damaged = with_gpt(512, &[(LINUX, xfs())]).with(SUPERBLOCK, &BCHFS_MAGIC);
+    for last in [false, true] {
+        damaged.bytes[gpt_places(512, last).0 * 512 + 60] ^= 1;
+    }
+    assert!(
+        choose_if(&Arc::new(damaged), false).is_err(),
+        "what is in it is not certain"
+    );
+}
+
 /// 20 partitions of 32 KiB, from 64 KiB on.
 fn many(start: &Start) -> Memory {
     let sector = 512;
@@ -640,7 +720,8 @@ fn the_reads_before_the_engine_starts_are_limited() {
     let is = choose_if(&disk, true).unwrap_or_else(|e| panic!("{e:?}"));
     let said = "This stick has more than 16 partitions. This version looks only at the first 16.";
     assert_eq!(is.place.partition, None);
-    assert_eq!(is.place.remarks, [Remark::new(said)]);
+    let newer = Remark::warning(texts::TABLE_IS_NEWER);
+    assert_eq!(is.place.remarks, [newer, Remark::new(said)]);
     let reads = disk.reads.lock().expect("the reads").clone();
     // The first sector twice and the start, a GPT's header and entries, and each partition.
     assert_eq!(reads.len(), 5 + 16, "{reads:?}");

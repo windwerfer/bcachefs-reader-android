@@ -130,6 +130,7 @@ impl Stick {
     }
 
     pub fn text(&self) -> String {
+        let is_held = matches!(&self.known, Known::Found(found) if found.is_held_for_android());
         let (what, has_bcachefs) = match &self.known {
             Known::NotTouched => {
                 let text = match self.reader {
@@ -149,6 +150,7 @@ impl Stick {
         };
         let files = match self.reader {
             Reader::NotKnown | Reader::Unfinished | Reader::App | Reader::Nobody => return what,
+            Reader::Perhaps if is_held => texts::IF_ANDROID_OPENS_IT,
             Reader::Perhaps => texts::MAYBE_IN_THE_FILES_APP,
             Reader::Android if has_bcachefs => texts::OTHERS_IN_THE_FILES_APP,
             Reader::Android => texts::IN_THE_FILES_APP,

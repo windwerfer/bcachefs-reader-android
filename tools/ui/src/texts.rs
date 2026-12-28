@@ -259,6 +259,9 @@ pub const MAYBE_IN_THE_FILES_APP: &str = "Android has opened a USB disk since th
 /// Of a stick with bcachefs in one partition and a filesystem of Android's in another.
 pub const OTHERS_IN_THE_FILES_APP: &str = "The Files app shows only what is in its other partitions, not the files on \
     bcachefs.";
+/// Of a stick that was given back as Android may be using it.
+pub const IF_ANDROID_OPENS_IT: &str =
+    "If Android opens this stick, look for its other files in the Files app.";
 /// As long as it is not known whether Android opens it.
 pub const STICK_GIVEN_BACK: &str = "This stick is given back to Android";
 pub const STICK_UNREAD: &str = "This stick can't be read";
@@ -274,8 +277,17 @@ pub const TABLE_NOT_SUPPORTED: &str =
 /// Also of a disk of which a partition is opened.
 pub const TABLE_MAYBE_OLD: &str = "The start of this stick's partition table is damaged. This app used the copy at \
     the end of the stick, which may be from an earlier use.";
-pub const HELD_FOR_ANDROID: &str = "It also has a partition that Android may be using. Only one of them can use the \
-    stick at a time, and this app could not find out whether Android does. To try again, unplug it and plug it in again.";
+/// Of a disk that is opened as one without partitions, the table of [`TABLE_MAYBE_OLD`] not being used.
+pub const TABLE_START_DAMAGED: &str = "The start of this stick's partition table is damaged.";
+/// Of a disk on all of which there is a bcachefs that is opened, though there is a table: making one empties the table's
+/// place.
+pub const TABLE_IS_NEWER: &str = "This stick was given a partition table after this bcachefs was made. What you see \
+    may be old or incomplete.";
+/// The same of one that is not opened.
+pub const OLDER_NOT_OPENED: &str =
+    "It also has the mark of a bcachefs that is older than its partition table.";
+pub const HELD_FOR_ANDROID: &str = "Android may be using something else on this stick. Only Android or this app can \
+    use it at a time, and this app could not find out whether Android does. To try again, unplug it and plug it in again.";
 pub const HELD_BY_THE_WHOLE_DISK: &str = "It also has the mark of a bcachefs on the whole stick, and this app can't \
     tell which of the two is newer.";
 /// Of a disk that is opened as one without partitions.

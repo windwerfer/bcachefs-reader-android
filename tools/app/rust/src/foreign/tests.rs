@@ -363,6 +363,7 @@ fn no_bytes_make_it_panic() {
         size: u64::MAX,
         bytes: vec![0xff; START_BYTES],
         btrfs: vec![0xff; BTRFS_BYTES],
+        is_cut: false,
     };
     assert_eq!(ones.marks(), []);
 }

@@ -115,6 +115,13 @@ impl Found {
         }
     }
 
+    /// Whether it was not opened only because Android may be using it.
+    pub(crate) fn is_held_for_android(&self) -> bool {
+        self.layout
+            .as_ref()
+            .is_some_and(Layout::is_held_for_android)
+    }
+
     pub(crate) fn has_bcachefs(&self) -> bool {
         self.layout.as_ref().is_some_and(Layout::has_bcachefs)
     }
@@ -157,6 +164,7 @@ pub(crate) struct Start {
     /// [`START_BYTES`] and [`BTRFS_BYTES`] long, whatever the disk's size.
     bytes: Vec<u8>,
     btrfs: Vec<u8>,
+    is_cut: bool,
 }
 
 impl Start {
@@ -166,6 +174,7 @@ impl Start {
             size,
             bytes: vec![0; START_BYTES],
             btrfs: vec![0; BTRFS_BYTES],
+            is_cut: false,
         }
     }
 
@@ -196,7 +205,10 @@ impl Start {
             return Ok(None);
         }
         let start = match Start::read(source, 0, source.size()) {
-            Err(SourceError::Io(_)) => first,
+            Err(SourceError::Io(_)) => Start {
+                is_cut: true,
+                ..first
+            },
             read => read?,
         };
         Ok(start.table().is_some().then_some(start))
@@ -238,6 +250,22 @@ impl Start {
     pub(crate) fn has_superblock(&self) -> bool {
         const SUPER_MAGIC_AT: usize = 4096 + 24;
         self.has_bcachefs_magic(SUPER_MAGIC_AT)
+    }
+
+    /// Whether it has any mark of a bcachefs on the whole disk.
+    pub(crate) fn has_mark(&self) -> bool {
+        self.has_superblock() || self.has_layout()
+    }
+
+    /// Whether only the first sector could be read, by [`Self::read_with_table`].
+    pub(crate) fn is_cut(&self) -> bool {
+        self.is_cut
+    }
+
+    /// Whether it is the boot sector of a filesystem that some Androids open, whatever table is beside it.
+    pub(crate) fn is_androids_or_ntfs(&self) -> bool {
+        let boot = self.boot_sector_of();
+        boot.is_some_and(|is| is.is_androids() || is == Foreign::Ntfs)
     }
 
     fn has_bcachefs_magic(&self, at: usize) -> bool {
@@ -485,9 +513,11 @@ pub(crate) fn what_is_there(
     if let Err(e) = start.read_btrfs(source, 0) {
         return unread(device, THE_START, &e);
     }
+    // Why it is held says what is known of a bcachefs on the whole disk.
+    let is_held = layout.as_ref().is_some_and(Layout::is_held);
     let marks = start.marks();
     let found = Found { marks, layout };
-    let text = text(&found, start.has_layout());
+    let text = text(&found, start.has_layout() && !is_held);
     let error = AppError::new(Kind::Unsupported, format!("{device}: {text}"));
     Refused {
         holds: Holds::Other(Box::new(found)),

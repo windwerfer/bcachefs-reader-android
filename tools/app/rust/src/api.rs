@@ -21,7 +21,7 @@ use crate::error::{AppError, Kind, Result};
 use crate::losses::{Lists, Losses, Part, locked};
 use crate::news::News;
 use crate::notices::{Next, Notice, Notices};
-use crate::partitions::Looked;
+use crate::partitions::{Chosen, Looked};
 pub use crate::registry::Opened;
 use crate::registry::{Holds, Refused, Registry};
 use crate::report::{self, Form};
@@ -163,18 +163,23 @@ impl Drop for Opening {
 /// @device in its root's summary; its root id; logged, as the one sign of an open over adb.
 pub fn open_source(dev: NamedSource, device: String) -> Result<String> {
     let _opening = Opening::new(&device);
-    remembered(&device, register(dev, &device, true))
+    let opened = look(dev, &device, true).and_then(register);
+    remembered(&device, opened)
 }
 
-/// As [`open_source`], in an open already shown and with its outcome not remembered. @is_free: see
+/// What is to be opened of the disk @dev, named @device; its table is kept for the report. @is_free: see
 /// [`Looked::choose`].
-fn register(dev: NamedSource, device: &str, is_free: bool) -> std::result::Result<String, Refused> {
+fn look(dev: NamedSource, device: &str, is_free: bool) -> std::result::Result<Chosen, Refused> {
     let looked = Looked::at(&*dev.source, device)?;
     shown().keep_table(Timetable {
         device: device.into(),
         lines: looked.lines(),
     });
-    let (dev, place, layout) = looked.choose(dev, device, is_free)?;
+    looked.choose(dev, device, is_free)
+}
+
+/// As [`open_source`], of what was chosen by [`look`], in an open already shown and with its outcome not remembered.
+fn register((dev, place, layout): Chosen) -> std::result::Result<String, Refused> {
     let (name, is_partition) = (place.text(), place.partition.is_some());
     let root = on_engine(move |r| r.open(dev, place, layout)).map_err(|refused| {
         if is_partition {
@@ -445,7 +450,9 @@ fn open_taken(
             .map_err(|_| AppError::new(Kind::Unsupported, "the USB device's name has a NUL"))?,
         source: Arc::clone(&source),
     };
-    register(dev, name, is_free).map_err(|refused| {
+    // Refused by the look at its table, it is given back, whatever is on the whole disk.
+    let chosen = look(dev, name, is_free)?;
+    register(chosen).map_err(|refused| {
         // A stopped engine, or an error further on, says nothing of what the disk is. One that no longer
         // answers is not asked again.
         let answers = !matches!(refused.error.kind, Kind::Gone | Kind::Timeout);
@@ -609,7 +616,13 @@ fn look_at_sticks(ask: Ask<'_>, now: Instant) -> (Option<Duration>, Option<Strin
         };
         if reader != stick.reader {
             stick.reader = reader;
-            history.note(not_touched(reader));
+            let is_held =
+                matches!(&stick.known, Known::Found(found) if found.is_held_for_android());
+            history.note(if is_held && reader == Reader::Perhaps {
+                "left alone: Android may be using it"
+            } else {
+                not_touched(reader)
+            });
             history.log(&one.device);
         }
         shown.keep(history.timetable(&one.device));
@@ -636,6 +649,10 @@ fn who_reads(stick: &Stick, verdict: Verdict) -> Reader {
         // Not seen, and yet what every Android opens: our word would be wrong with each such stick.
         Verdict::Free { sure: false } if matches!(&stick.known, Known::Found(found) if found.is_androids()) => {
             Reader::Android
+        }
+        // Not seen either, but something on it may be Android's.
+        Verdict::Free { sure: false } if matches!(&stick.known, Known::Found(found) if found.is_held_for_android()) => {
+            Reader::Perhaps
         }
         // A card reader without a card is not one that cannot be read.
         Verdict::Free { .. } if stick.known == Known::Empty => Reader::NotKnown,
@@ -1741,14 +1758,47 @@ mod tests {
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
     #[test]
+    fn a_stick_refused_for_its_table_is_given_back_whatever_is_on_the_whole_disk() {
+        use abfs_block_source::usb::scsi::OP_READ_10;
+        use abfs_usb_sim::{Fault, Sense, When};
+        use bcachefs_kernel::sb::io::BCHFS_MAGIC;
+
+        let _one = one_at_a_time();
+        let mut marks = mbr(&[(0x83, 64, 256)]);
+        marks.push((4096 + 24, BCHFS_MAGIC.to_vec()));
+        let marks: Vec<_> = marks.iter().map(|(at, mark)| (*at, &mark[..])).collect();
+        // The fourth read, that of the partition's start, fails; the whole disk's start could be read again.
+        let bad = Sense {
+            key: 3,
+            asc: 0x11,
+            ascq: 0,
+        };
+        let fault = (When::Op(OP_READ_10, 3), Fault::Sense(bad));
+        let usb = Fake {
+            faults: vec![fault],
+            ..Fake::new(&marks)
+        };
+        let e = open_usb_beside(&free, usb.clone(), "table").unwrap_err();
+        let why = "the start of partition 1 could not be read";
+        assert!(e.msg.contains(why), "{e}");
+        assert_eq!(usb.counts(), (1, 1), "given back");
+        assert!(stick("usb:table").expect("shown").text().contains(why));
+        usb.unplug("table");
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
     fn a_stick_beside_androids_partition_is_opened_only_on_androids_word() {
         let _one = one_at_a_time();
         let mixed = || Fake::with_partitions(&[(0x83, 64, 256), (0x07, 512, 256)]);
         let unmounted = || Word::Mounted(false);
+        // What is in an extended partition is not looked at.
+        let maybe = Fake::with_partitions(&[(0x83, 64, 256), (0x0f, 512, 256)]);
         for (name, usb, ask, counts) in [
             ("said", mixed(), &unmountable as Ask<'_>, (1, 0)),
             ("no-driver", mixed().of(Bound::Nobody), &unmounted, (1, 0)),
             ("not-seen", mixed(), &unmounted, (1, 1)),
+            ("maybe", maybe, &unmounted, (1, 1)),
         ] {
             // By the mounts alone a stick is free 15 s after the first look.
             while usb.counts().0 == 0 {
@@ -1765,7 +1815,12 @@ mod tests {
             look(&unmounted, now());
             look(&unmounted, later());
             let reader = stick(&format!("usb:{name}")).expect("shown").reader;
-            assert_eq!(reader, Reader::Android, "no notification");
+            let want = if name == "maybe" {
+                Reader::Perhaps
+            } else {
+                Reader::Android
+            };
+            assert_eq!(reader, want, "{name}: no notification");
             usb.unplug(name);
         }
     }

@@ -5,6 +5,15 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-28: partitions-p2, after a review (G27)
+
+- **An older bcachefs on the whole disk below a newer table without bcachefs opens, always with a warning:** it is read-only, and may be what
+  a user lost by partitioning the stick.
+- **Without Android's word anything that may be Android's holds the stick back,** also that older bcachefs: besides the partitions named below
+  an extended partition, more partitions than are looked at, a table that is damaged or not supported, and a boot sector of FAT, exFAT or
+  NTFS before the table. If it only may be Android's, the screen says "if Android opens this stick", not that it has it.
+- **A stick refused by the look at its table is given back,** whatever mark is on the whole disk, also after a failed read.
+
 ## 2026-12-28: taken by session partitions-p2 (bcachefs in a partition opens, G27)
 
 - **The table is looked at before the engine starts, first by the first sector alone.** A disk without a table, as every stick with bcachefs on

@@ -332,7 +332,8 @@ Withdrawn: it concerned tooling outside this repository.
 - **Open:** of several bcachefs partitions only the first is opened, the others are named (P3); a stick on which Android opens
   something stays with Android (P5, P6); partitions inside an extended one are not looked for (P7); more than 16 are not looked at.
 - **Open:** a bcachefs that was on the whole disk before, under a newer table without bcachefs, is still opened as the whole
-  disk, as before P2: its superblock is there, and the table does not say how old it is.
+  disk, as before P2: a user may have lost it by partitioning the stick. The screen says that the table is newer and that what is shown may
+  be old or incomplete.
 
 ## G28: only LUN 0 of a USB device
 - **Status:** open (plan-goal5 2.1).

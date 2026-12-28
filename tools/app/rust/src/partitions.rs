@@ -142,10 +142,20 @@ fn guid_text(mut bytes: [u8; 16]) -> String {
 /// Why no partition is opened, though there is one with bcachefs of which nothing is wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Held {
-    /// Android may be using another one: its own list of disks could not be asked.
-    ForAndroid,
+    /// Android may be using something else on the disk: its own list of disks could not be asked. @is_older: what would
+    /// be opened is a bcachefs on the whole disk, not a partition.
+    ForAndroid { is_older: bool },
     /// The table may be older than the bcachefs on the whole disk.
     ByTheWholeDisk,
+}
+
+/// What of a disk with a table is opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Opened {
+    /// The partition of this number.
+    Partition(u32),
+    /// A bcachefs on the whole disk, from before it got the table.
+    Whole,
 }
 
 /// Something about a disk's partitions that the user is told.
@@ -233,9 +243,27 @@ impl Layout {
         all
     }
 
-    /// Whether Android opens such a disk itself, or was left it as it may.
+    /// Whether every Android opens such a disk itself.
     pub(crate) fn is_androids(&self) -> bool {
-        self.held == Some(Held::ForAndroid) || self.parts.iter().any(Part::is_androids)
+        self.parts.iter().any(Part::is_androids)
+    }
+
+    /// Whether some Android may open it, or not all is known that it may open.
+    fn may_be_androids(&self) -> bool {
+        self.left_out > 0
+            || !is_trusted(&self.scheme)
+            || self
+                .parts
+                .iter()
+                .any(|part| part.may_be_androids() || part.wrong.contains(&Wrong::Extended))
+    }
+
+    pub(crate) fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub(crate) fn is_held_for_android(&self) -> bool {
+        matches!(self.held, Some(Held::ForAndroid { .. }))
     }
 
     pub(crate) fn has_bcachefs(&self) -> bool {
@@ -248,23 +276,31 @@ impl Layout {
         parts.map(|part| part.entry.number).collect()
     }
 
-    /// What the user is told of the table and of the partitions that were not opened. @opened: the number of the
-    /// one that was; None: none was.
-    pub(crate) fn remarks(&self, opened: Option<u32>) -> Vec<Remark> {
+    /// What the user is told of the table and of the partitions that were not opened. @opened: what was, if anything.
+    pub(crate) fn remarks(&self, opened: Option<Opened>) -> Vec<Remark> {
         let mut all = Vec::new();
+        if opened == Some(Opened::Whole) {
+            all.push(Remark::warning(texts::TABLE_IS_NEWER));
+        }
         match &self.scheme {
             Scheme::Mbr | Scheme::Gpt | Scheme::GptLastCopy(_) => {}
+            Scheme::GptMaybeOld(_) if opened == Some(Opened::Whole) => {
+                all.push(Remark::new(texts::TABLE_START_DAMAGED));
+            }
             Scheme::GptMaybeOld(_) => all.push(Remark::warning(texts::TABLE_MAYBE_OLD)),
             Scheme::GptUnsupported(_) => all.push(Remark::new(texts::TABLE_NOT_SUPPORTED)),
             Scheme::GptDamaged { .. } => all.push(Remark::new(texts::TABLE_DAMAGED)),
         }
-        all.extend(self.held.map(|held| {
-            Remark::new(match held {
-                Held::ForAndroid => texts::HELD_FOR_ANDROID,
-                Held::ByTheWholeDisk => texts::HELD_BY_THE_WHOLE_DISK,
-            })
-        }));
-        if let Some(opened) = opened {
+        let held: &[&str] = match self.held {
+            None => &[],
+            Some(Held::ForAndroid { is_older: false }) => &[texts::HELD_FOR_ANDROID],
+            Some(Held::ForAndroid { is_older: true }) => {
+                &[texts::OLDER_NOT_OPENED, texts::HELD_FOR_ANDROID]
+            }
+            Some(Held::ByTheWholeDisk) => &[texts::HELD_BY_THE_WHOLE_DISK],
+        };
+        all.extend(held.iter().map(|text| Remark::new(*text)));
+        if let Some(Opened::Partition(opened)) = opened {
             let others = self.usable().map(|part| part.entry.number);
             let others: Vec<u32> = others.filter(|number| *number != opened).collect();
             all.extend(texts::others_with_bcachefs(&others).map(Remark::new));
@@ -358,6 +394,9 @@ impl Place {
     }
 }
 
+/// What is to be opened: the source of it, as what it is shown, and the disk's partitions if it has a table.
+pub(crate) type Chosen = (NamedSource, Place, Option<Layout>);
+
 /// A disk whose partition table was looked at, before anything on it is opened.
 pub(crate) struct Looked {
     /// The start of the disk and its partitions, if it has a table.
@@ -395,13 +434,13 @@ impl Looked {
     /// What of the disk @dev, named @device, is to be opened: the first partition that has bcachefs, or else all of it.
     /// Which of two is meant is never guessed: a partition with bcachefs that cannot be opened is newer than a bcachefs
     /// on the whole disk, as making that empties the first sector, where the table is. @is_free: Android has said that
-    /// it has no use for the disk; else a partition that it may be using speaks against taking it.
+    /// it has no use for the disk; else anything on it that Android may be using speaks against opening it.
     pub(crate) fn choose(
         self,
         dev: NamedSource,
         device: &str,
         is_free: bool,
-    ) -> Result<(NamedSource, Place, Option<Layout>), Refused> {
+    ) -> Result<Chosen, Refused> {
         let Some((start, mut layout)) = self.table else {
             let unread = self.is_start_unread;
             let remark = unread.then(|| Remark::warning(texts::START_UNREAD));
@@ -414,12 +453,14 @@ impl Looked {
         };
         let source = &dev.source;
         let first = layout.usable().next().map(|part| part.entry);
-        if first.is_some() {
-            if !is_free && layout.parts.iter().any(Part::may_be_androids) {
-                layout.held = Some(Held::ForAndroid);
-            } else if layout.age == Age::MaybeOld && start.has_superblock() {
-                layout.held = Some(Held::ByTheWholeDisk);
-            }
+        let is_older = first.is_none() && !layout.has_bcachefs() && start.has_mark();
+        if (first.is_some() || is_older)
+            && !is_free
+            && (layout.may_be_androids() || start.is_androids_or_ntfs())
+        {
+            layout.held = Some(Held::ForAndroid { is_older });
+        } else if first.is_some() && layout.age == Age::MaybeOld && start.has_superblock() {
+            layout.held = Some(Held::ByTheWholeDisk);
         }
         if layout.held.is_some() || first.is_none() && layout.has_bcachefs() {
             let layout = Some(layout);
@@ -431,17 +472,21 @@ impl Looked {
                 let error = format!("{device}: the start of partition {number} could not be read");
                 return Err(AppError::new(Kind::Io, error).into());
             }
+            if !is_free && start.is_cut() {
+                let error = format!("{device}: the start of the disk could not be read");
+                return Err(AppError::new(Kind::Io, error).into());
+            }
             let place = Place {
                 device: device.to_string(),
                 partition: None,
-                remarks: layout.remarks(None),
+                remarks: layout.remarks(Some(Opened::Whole)),
             };
             return Ok((dev, place, Some(layout)));
         };
         let place = Place {
             device: device.to_string(),
             partition: Some(first.number),
-            remarks: layout.remarks(Some(first.number)),
+            remarks: layout.remarks(Some(Opened::Partition(first.number))),
         };
         let error = |e: &dyn std::fmt::Display, kind| {
             Refused::from(AppError::new(kind, format!("{}: {e}", place.text())))
