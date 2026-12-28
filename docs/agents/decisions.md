@@ -21,6 +21,9 @@ partition, named by its kind where the app knows it, or the bcachefs one.
 Also added the same day: if the app cannot know of a bcachefs partition because Android has mounted the other one, it does not guess. Its screen has a button for such a
 stick, "Check this stick for bcachefs partitions", with a warning that the stick is ejected from Android for it and that nothing should be writing to it.
 
+The rule behind it, in doubt (owner, the same day): safe and unintrusive. The app does only what works reliably, nothing risky and nothing annoying; it does not guess. Users
+have other sticks too, and these must go on working without closing our app. If that makes a step longer for the user, it is a limit of Android and we say so.
+
 How the app learns of the bcachefs partition while Android has the stick, and when it is safe to take it, is for the plan (plan-partitions.md) to say; texts are not final.
 
 ## 2026-12-28: the Java and the contracts for the rule about sticks
