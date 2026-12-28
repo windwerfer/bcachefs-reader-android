@@ -6,6 +6,15 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: the switch for the pop-up is on the main screen
+
+Owner decision (Thomas, 2026-12-28), confirms the entry below after the log of the day showed that Android's pop-up came for a stick with exFAT and NTFS too, 1.3 s before Android
+had opened it: at that moment nobody knows what is on the stick, so a pop-up only for sticks that Android cannot read is not possible.
+
+- The default stays: no pop-up for any stick.
+- Changes the place: the switch is on the app's main screen, not in the settings. It means that every stick that is plugged in is checked for bcachefs, as far as the rule about
+  sticks allows: one that Android has is left alone also then. Below it stands that Android then asks at every stick.
+
 ## 2026-12-28: the app is quiet when a stick is plugged in
 
 Owner decision (Thomas, 2026-12-28). Reason: a file manager that asked at every plug-in whether to open the stick was so annoying that the owner removed it, and our app does the
