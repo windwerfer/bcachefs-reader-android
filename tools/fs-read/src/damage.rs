@@ -208,11 +208,14 @@ impl Damage {
     }
 }
 
-/// The errors that are not signs: the superblock does not name a compression type or option that is
-/// in use. No data is wrong.
-const NOT_DAMAGE: [SbErrorId; 2] = [
+/// The errors that are not signs. The superblock does not name a compression type or option that is
+/// in use: no data is wrong. The numbers of the journal's entries do not rise from bucket to bucket: a stick
+/// pulled out can leave an empty one behind, and what is missing in it, or newer than what was found, is a sign of its
+/// own.
+const NOT_DAMAGE: [SbErrorId; 3] = [
     SbErrorId::compression_opt_not_marked_in_sb,
     SbErrorId::compression_type_not_marked_in_sb,
+    SbErrorId::journal_bucket_seq_not_monotonic,
 ];
 
 /// The kinds of error that only bytes a device did deliver make: damage, also after another read
