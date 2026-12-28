@@ -3,7 +3,7 @@
 //! touched ([`crate::vold`]); one that was looked at and has no bcachefs goes back to Android; and one that Android
 //! does not open either is told to the user. Here is what is known of such a disk.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use abfs_block_source::usb::Transport;
 use abfs_block_source::usb::usbfs::{Bound, OpenError, Usbfs, Watch};
@@ -26,9 +26,16 @@ pub enum Reader {
     Nobody,
 }
 
+/// What time it is. A test has one that does not wait.
+pub(crate) type Clock = fn() -> Instant;
+
 /// A USB device as Android gave it to us.
 pub(crate) trait Device: Send + 'static {
     type Disk: Transport + 'static;
+    /// The clock that [`Device::is_gone_within`] waits by.
+    fn clock(&self) -> Clock {
+        Instant::now
+    }
     /// As [`Watch::is_gone_within`].
     fn is_gone_within(&self, limit: Duration) -> bool;
     /// As [`Watch::age`].

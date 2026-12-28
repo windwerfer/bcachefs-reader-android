@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use abfs_android_glue::{Priority, log};
 
+use crate::stick::Clock;
+
 /// `VolumeInfo.STATE_*`, the same in Android 10 to 16.
 const UNMOUNTED: i32 = 0;
 const CHECKING: i32 = 1;
@@ -110,6 +112,7 @@ impl Timetable {
 /// What was seen of one disk since we were started for it, and what that means.
 #[derive(Debug)]
 pub(crate) struct History {
+    clock: Clock,
     began: Instant,
     /// Since when Android can have found it, as far as is known: the plug-in, or that we gave it back.
     there: Instant,
@@ -139,9 +142,9 @@ impl History {
     /// The most lines: a disk may come and go for hours.
     const LINES_MAX: usize = 24;
 
-    /// Of a disk plugged in @age ago, if that is known.
-    pub fn new(age: Option<Duration>) -> History {
-        let now = Instant::now();
+    /// Of a disk plugged in @age ago, if that is known, by @clock.
+    pub fn new(age: Option<Duration>, clock: Clock) -> History {
+        let now = clock();
         let there = age.and_then(|age| now.checked_sub(age));
         let since = match there {
             Some(_) => format!(
@@ -154,6 +157,7 @@ impl History {
             }
         };
         History {
+            clock,
             began: now,
             there: there.unwrap_or(now),
             from: now,
@@ -174,9 +178,13 @@ impl History {
         }
     }
 
+    pub fn now(&self) -> Instant {
+        (self.clock)()
+    }
+
     /// From now on it is Android's to find again.
     pub fn given_back(&mut self) {
-        let now = Instant::now();
+        let now = self.now();
         (self.there, self.from) = (now, now);
         self.limits = Limits::GIVEN_BACK;
         (self.listed, self.needs, self.silent) = (None, LATER, None);
@@ -187,7 +195,7 @@ impl History {
     pub fn again(&mut self) {
         self.is_own_try = self.handed.take().is_some();
         if self.is_closed && !self.is_own_try {
-            self.from = Instant::now();
+            self.from = self.now();
             (self.listed, self.needs, self.silent) = (None, FIRST, None);
             self.note("asked to open it again");
         }
@@ -234,7 +242,7 @@ impl History {
             // The first ones and the last ones tell the most.
             self.lines.remove(Self::LINES_MAX / 2);
         }
-        let ms = self.began.elapsed().as_millis();
+        let ms = self.now().saturating_duration_since(self.began).as_millis();
         self.lines.push(format!("{ms} ms: {what}"));
     }
 
@@ -504,7 +512,7 @@ mod tests {
             (&[6, 2], Androids { sure }, Androids { sure }),
             (&[6, 6], Soon, Free { sure }),
         ] {
-            let mut history = History::new(None);
+            let mut history = History::new(None, Instant::now);
             let word = disks(vec![disk(Some("1-1"), volumes)]);
             let now = history.began;
             assert_eq!(
@@ -542,14 +550,14 @@ mod tests {
             (None, FIRST),
         ] {
             for word in [&without, &has(&[6])] {
-                let mut history = History::new(age);
+                let mut history = History::new(age, Instant::now);
                 let end = history.began + rest;
                 assert_eq!(history.judge(word, port, history.began), Soon, "{age:?}");
                 assert_eq!(history.judge(word, port, end - MOMENT), Soon, "{age:?}");
                 assert_eq!(history.judge(word, port, end), free, "{age:?}");
             }
             // One that is not in the list was not looked at, which has no end.
-            let mut history = History::new(age);
+            let mut history = History::new(age, Instant::now);
             for now in [history.began + limit, history.began + LONG] {
                 assert_eq!(history.judge(&none, port, now), Busy, "{age:?}");
             }
@@ -573,7 +581,7 @@ mod tests {
             }
         }
         // Nor before the kernel has looked at it.
-        let mut history = History::new(None);
+        let mut history = History::new(None, Instant::now);
         assert_eq!(history.judge(&none, port, history.began), Soon);
         let there = history.began + limit;
         history.judge(&without, port, history.began);
@@ -591,7 +599,7 @@ mod tests {
     #[test]
     fn a_disk_not_to_be_told_apart_waits_until_all_are_in_the_list() {
         let judge = |port, list: Vec<Disk>, attached: Option<Vec<String>>| {
-            let mut history = History::new(None);
+            let mut history = History::new(None, Instant::now);
             let word = Word::Disks { list, attached };
             history.judge(&word, port, history.began);
             history.judge(&word, port, history.began + LONG)
@@ -621,7 +629,7 @@ mod tests {
     #[test]
     fn another_disk_counts_only_if_it_may_be_this_one() {
         let judge = |port, list| {
-            let mut history = History::new(None);
+            let mut history = History::new(None, Instant::now);
             let word = disks(list);
             history.judge(&word, port, history.began);
             history.judge(&word, port, history.began + LONG)
@@ -653,7 +661,7 @@ mod tests {
         let absent = disks(Vec::new());
         let silent = Limits::NEW.silent;
         let (sure, port) = (false, Some("1-1"));
-        let mut history = History::new(None);
+        let mut history = History::new(None, Instant::now);
         assert_eq!(history.judge(&absent, port, history.began), Verdict::Soon);
         // The list fails late, and again after it could be read, after a mount, and after nothing could be read.
         let mut now = history.began + LONG;
@@ -677,7 +685,7 @@ mod tests {
     #[test]
     fn a_disk_that_android_had_a_use_for_is_never_free_by_the_mounts() {
         for state in [0, 1, 2, 3, 4, 5, 7, 8, 9] {
-            let mut history = History::new(None);
+            let mut history = History::new(None, Instant::now);
             let (begin, port) = (history.began, Some("1-1"));
             history.judge(&disks(vec![disk(port, &[state])]), port, begin);
             for at in [begin, begin + LONG, begin + 2 * LONG] {
@@ -717,7 +725,7 @@ mod tests {
                 disk(ours, &[]),
                 disk(readers, reader_has),
             ]);
-            let mut history = History::new(None);
+            let mut history = History::new(None, Instant::now);
             history.judge(&word, ours, history.began);
             let then = history.began + LONG;
             assert_eq!(history.judge(&word, ours, then), is, "{word:?}");
@@ -726,7 +734,7 @@ mod tests {
 
     #[test]
     fn the_timetable_has_each_change_once_and_an_end() {
-        let mut history = History::new(Some(Duration::from_millis(1800)));
+        let mut history = History::new(Some(Duration::from_millis(1800)), Instant::now);
         let port = Some("1-1");
         for state in [1, 1, 2, 2] {
             history.judge(&disks(vec![disk(port, &[state])]), port, history.began);
@@ -756,7 +764,7 @@ mod tests {
             (disks(Vec::new()), "does not have it"),
             (Word::Mounted(false), "no USB disk is among the mounts"),
         ] {
-            let mut history = History::new(None);
+            let mut history = History::new(None, Instant::now);
             history.judge(&word, port, history.began);
             assert!(history.lines[0].ends_with("is not known"));
             assert!(history.lines[1].ends_with(says), "{:?}", history.lines);

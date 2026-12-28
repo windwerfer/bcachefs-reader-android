@@ -28,7 +28,7 @@ use crate::rescue::{Rescue, Switches, locked as switches_of};
 use crate::rows::{Table, doc_table, root_table};
 use crate::settings::{self, Asked, Settings};
 use crate::state::{Disk, Failure, Refusals, Snapshot};
-use crate::stick::{Device, Known, Reader, Stick};
+use crate::stick::{Clock, Device, Known, Reader, Stick};
 use crate::vold::{self, Ask, History, Verdict, Word};
 
 /// The lists of losses: held only to add to them or to copy one, never over an engine call.
@@ -214,7 +214,7 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
             before.again();
             before
         }
-        None => History::new(usb.age()),
+        None => History::new(usb.age(), usb.clock()),
     };
     let port = usb.port();
     let taken = loop {
@@ -376,13 +376,13 @@ fn for_whom(
             Bound::Program => return Err(Left::To(Reader::App)),
             // Android reads a disk through the kernel's driver, and another app through usbfs. Our app leaves a disk
             // without either when it is ended.
-            Bound::Nobody if history.is_settled(Instant::now()) => {
+            Bound::Nobody if history.is_settled(history.now()) => {
                 history.note("it has no driver, so nobody uses it");
                 return Ok(bound);
             }
             // The kernel may still be about to find it.
             Bound::Nobody => {}
-            Bound::Kernel => match history.judge(&asked(ask), port, Instant::now()) {
+            Bound::Kernel => match history.judge(&asked(ask), port, history.now()) {
                 Verdict::Androids { sure: true } => return Err(Left::To(Reader::Android)),
                 Verdict::Androids { sure: false } => return Err(Left::To(Reader::Perhaps)),
                 Verdict::Busy => return Err(Left::To(Reader::NotKnown)),
@@ -753,17 +753,29 @@ pub fn wait_for_notice(limit: Option<Duration>) -> Option<Notice> {
 /// them come at least [`PACE`](crate::notices::PACE) apart. Meanwhile it asks Android, by @ask, what it does with the
 /// sticks that are not ours; once one that was left to it is free, the answer is that. Waits for no engine call.
 pub fn wait_for_next(limit: Option<Duration>, ask: Ask<'_>) -> Option<Next> {
-    let rest = notices().rest(Instant::now());
-    std::thread::sleep(rest);
-    let mut quiet = Instant::now();
+    let news = |limit| NOTICES_NEWS.wait(limit);
+    next_by(Instant::now, std::thread::sleep, news, limit, ask)
+}
+
+/// [`wait_for_next`] by @clock, by which @sleep and the wait for @news take their time.
+fn next_by(
+    clock: Clock,
+    sleep: impl Fn(Duration),
+    news: impl Fn(Option<Duration>) -> bool,
+    limit: Option<Duration>,
+    ask: Ask<'_>,
+) -> Option<Next> {
+    let rest = notices().rest(clock());
+    sleep(rest);
+    let mut quiet = clock();
     loop {
-        let (again, to_open) = look_at_sticks(ask, Instant::now());
+        let (again, to_open) = look_at_sticks(ask, clock());
         if let Some(device) = to_open {
             return Some(Next::Open(device));
         }
         let shown = snapshot();
         let (notice, held) = {
-            let (mut notices, now) = (notices(), Instant::now());
+            let (mut notices, now) = (notices(), clock());
             (notices.next(&shown, now), notices.held(now))
         };
         if notice.is_some() {
@@ -771,10 +783,10 @@ pub fn wait_for_next(limit: Option<Duration>, ask: Ask<'_>) -> Option<Next> {
         }
         // One that is held back, or a stick, is due without any news.
         let due = held.into_iter().chain(again).min();
-        let left = limit.map(|limit| limit.saturating_sub(quiet.elapsed()));
+        let left = limit.map(|limit| limit.saturating_sub(clock() - quiet));
         let is_last = left.is_some_and(|left| due.is_none_or(|due| left < due));
-        if NOTICES_NEWS.wait(if is_last { left } else { due }) {
-            quiet = Instant::now();
+        if news(if is_last { left } else { due }) {
+            quiet = clock();
         } else if is_last {
             return None;
         }
@@ -1203,8 +1215,21 @@ mod tests {
         ONE.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    std::thread_local! {
+        /// The time of a test, which goes on only by what is waited for.
+        static TIME: std::cell::Cell<Instant> = std::cell::Cell::new(Instant::now());
+    }
+
+    fn now() -> Instant {
+        TIME.get()
+    }
+
+    fn pass(time: Duration) {
+        TIME.set(now() + time);
+    }
+
     fn later() -> Instant {
-        Instant::now() + LOOK_AT_MOST / 2
+        now() + LOOK_AT_MOST / 2
     }
 
     /// Two looks, as a disk that is new in the list, or whose volumes went, is given a moment.
@@ -1216,18 +1241,63 @@ mod tests {
         look_at_sticks(ask, at + Duration::from_secs(1))
     }
 
-    /// Whether @name is to be opened, by the clock, as the open that follows goes by it too.
+    /// Whether @name is to be opened within a minute, by the clock, as the open that follows goes by it too.
     fn comes_free(ask: Ask<'_>, name: &str) -> bool {
-        comes_true(|| look_at_sticks(ask, Instant::now()).1.as_deref() == Some(name))
+        let end = now() + Duration::from_secs(60);
+        while now() < end {
+            if look_at_sticks(ask, now()).1.as_deref() == Some(name) {
+                return true;
+            }
+            pass(Duration::from_millis(5));
+        }
+        false
     }
 
     fn late() -> Instant {
-        Instant::now() + LOOK_AT_MOST
+        now() + LOOK_AT_MOST
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
-    fn watch(device: &impl std::os::fd::AsFd) -> abfs_block_source::usb::usbfs::Watch {
-        abfs_block_source::usb::usbfs::Watch::new(device.as_fd()).expect("a watch")
+    fn watch(device: &impl std::os::fd::AsFd) -> Timed {
+        Timed(abfs_block_source::usb::usbfs::Watch::new(device.as_fd()).expect("a watch"))
+    }
+
+    /// A device that waits by the clock of the test.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    struct Timed(abfs_block_source::usb::usbfs::Watch);
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    impl Device for Timed {
+        type Disk = <abfs_block_source::usb::usbfs::Watch as Device>::Disk;
+
+        fn clock(&self) -> Clock {
+            now
+        }
+
+        fn is_gone_within(&self, limit: Duration) -> bool {
+            pass(limit);
+            Device::is_gone_within(&self.0, Duration::ZERO)
+        }
+
+        fn age(&self) -> Option<Duration> {
+            Device::age(&self.0)
+        }
+
+        fn bound(&self) -> std::result::Result<Bound, OpenError> {
+            Device::bound(&self.0)
+        }
+
+        fn port(&self) -> Option<String> {
+            Device::port(&self.0)
+        }
+
+        fn take(&self, name: &str, had: Bound) -> std::result::Result<Self::Disk, OpenError> {
+            Device::take(&self.0, name, had)
+        }
+
+        fn give_back(&self) -> std::result::Result<bool, OpenError> {
+            Device::give_back(&self.0)
+        }
     }
 
     /// `open_usb` on a regular file of @bytes: its error.
@@ -1373,6 +1443,10 @@ mod tests {
     impl Device for Fake {
         type Disk = Claimed;
 
+        fn clock(&self) -> Clock {
+            now
+        }
+
         fn age(&self) -> Option<Duration> {
             self.age
         }
@@ -1392,7 +1466,11 @@ mod tests {
 
         fn is_gone_within(&self, limit: Duration) -> bool {
             self.asked().waited.insert(std::thread::current().id());
-            std::thread::sleep(limit.min(Duration::from_millis(2)));
+            pass(limit);
+            // The thread that waits for the unplug has nothing else to do.
+            if limit == LOOK_SLOWLY {
+                std::thread::sleep(Duration::from_millis(2));
+            }
             self.asked().is_unplugged
         }
 
@@ -1623,11 +1701,11 @@ mod tests {
             assert_eq!(e.kind, Kind::Refused, "{name}: {e}");
             let is = stick(&device).expect(name);
             assert_eq!(is, Stick::left(&device, Reader::NotKnown), "{name}");
-            let looked = look(at_first, Instant::now());
+            let looked = look(at_first, now());
             assert_eq!(looked, (Some(LOOK_OFTEN), None), "{name}");
             let opens = if name == "mounts" {
                 let first = (Some(LOOK_OFTEN), None);
-                assert_eq!(look(at_last, Instant::now()), first, "{name}");
+                assert_eq!(look(at_last, now()), first, "{name}");
                 let (again, device) = (Some(LOOK_OFTEN), Some(name.to_string()));
                 assert_eq!(look(at_last, later()), (again, device), "{name}");
                 &free
@@ -1636,7 +1714,7 @@ mod tests {
                 at_last
             };
             let waits = (Some(LOOK_OFTEN), None);
-            assert_eq!(look(at_last, Instant::now()), waits, "{name}: once");
+            assert_eq!(look(at_last, now()), waits, "{name}: once");
             assert_eq!(usb.counts(), (0, 0), "{name}: not touched");
             // Java opens it.
             open_usb_beside(opens, usb.clone(), name).unwrap_err();
@@ -1764,7 +1842,7 @@ mod tests {
         ] {
             open_usb_beside(&free, usb.clone(), name).unwrap_err();
             // The time without a mount counts from the first look on.
-            look(&|| Word::Mounted(false), Instant::now());
+            look(&|| Word::Mounted(false), now());
             let looked = look(&|| Word::Mounted(false), later());
             assert_eq!(looked, (Some(LOOK_SLOWLY), None));
             let is = stick(&format!("usb:{name}")).expect(name);
@@ -1804,7 +1882,14 @@ mod tests {
         open_usb_beside(&|| listed(&[1]), usb.clone(), "told").unwrap_err();
         // It looks again after LOOK_OFTEN, without any news. Notices may come first.
         let limit = Some(LOOK_OFTEN * 5);
-        let mut all = std::iter::from_fn(|| wait_for_next(limit, &unmountable));
+        let news = |limit: Option<Duration>| {
+            let is_new = NOTICES_NEWS.wait(Some(Duration::ZERO));
+            if !is_new {
+                pass(limit.expect("a time to look again"));
+            }
+            is_new
+        };
+        let mut all = std::iter::from_fn(|| next_by(now, pass, news, limit, &unmountable));
         let open = all.find(|next| matches!(next, Next::Open(_)));
         assert_eq!(open.expect("told").to_java(), ["open", "told"]);
         usb.unplug("told");
@@ -1828,12 +1913,12 @@ mod tests {
         assert!(comes_free(&unmountable, first));
         assert!(comes_free(&unmountable, second));
         let waits = (Some(LOOK_OFTEN), None);
-        assert_eq!(look(&unmountable, Instant::now()), waits, "both are");
+        assert_eq!(look(&unmountable, now()), waits, "both are");
         let reader = |name| stick(&format!("usb:{name}")).expect(name).reader;
         assert_eq!(reader(given_up), Reader::Unfinished, "and only they");
         // Java opens the first, and Android has begun with it again: that was its one try.
         open(0, &checked);
-        assert_eq!(look(&unmountable, Instant::now()), waits, "the second");
+        assert_eq!(look(&unmountable, now()), waits, "the second");
         assert_eq!(reader(first), Reader::Unfinished);
         assert_eq!(look(&unmountable, later()), (None, None));
         // The user opens the app.
@@ -1853,7 +1938,7 @@ mod tests {
         let usb = Fake::apfs();
         open_usb_beside(&|| listed(&[1]), usb.clone(), "no-connection").unwrap_err();
         assert!(comes_free(&unmountable, "no-connection"));
-        let end = Instant::now() + HANDED_AT_MOST;
+        let end = now() + HANDED_AT_MOST;
         assert_eq!(look_at_sticks(&unmountable, end), (None, None));
         let is = stick("usb:no-connection").expect("shown");
         assert_eq!(is.reader, Reader::Unfinished);
@@ -1882,9 +1967,9 @@ mod tests {
             age: None,
             ..Fake::apfs().of(Bound::Nobody)
         };
-        let begin = Instant::now();
+        let begin = now();
         open_usb_beside(&not_asked, others.clone(), "not-ours").unwrap_err();
-        assert!(begin.elapsed() >= Duration::from_secs(2));
+        assert!(now() - begin >= Duration::from_secs(2));
         assert_eq!(others.counts(), (1, 1), "taken, given back");
         assert_eq!(others.asked().bound, Bound::Kernel);
         others.unplug("not-ours");
