@@ -622,3 +622,8 @@ Withdrawn: it concerned tooling outside this repository.
   near its top. The button "Share the report" in the settings is still there and shares a new report that nobody has read.
 - **News** of a disk is seen within half a second, not at once: the screen at rest looks for it, as Rust does not call Java.
 - **The tests' font** is Ubuntu Light: widths on a device differ, and nothing was measured there.
+
+## G41: Android offers the app for every USB stick
+- **Status:** open, to be done before the first release (owner decision 2026-12-28, "the app is quiet when a stick is plugged in").
+- `AndroidManifest.xml` registers `MainActivity` for USB mass storage, so Android asks at each plug-in, also for a stick that it reads itself; and `UsbVolumes.openAll` asks for
+  the permission for every stick. To find out on the tablet: whether the permission has to be given at each plug-in once the app is no longer registered (supposed: yes).

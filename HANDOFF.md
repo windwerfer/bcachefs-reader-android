@@ -40,6 +40,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    `/var/tmp/abfs/wt-part`, branch `partitions`, reviewed, all gates passed in the cloud (32f70d8); P2 is being built there. **P4, first half, seen on the tablet** (devlog
    tablet-eject): an ejected stick stays in Android's list and reachable, so P5 can be built as planned. For P5: the owner ejected it with the button in Android's notification, not in
    the settings; the text of the eject card should name that way first. The owner's second stick has exFAT beside bcachefs now (script `second-stick/`, not in the repository).
+   After P2, before P3: **the app is quiet when a stick is plugged in** (G41, decision of 2026-12-28); tell the owner the Java lines before it goes in. The screen for a stick that
+   Android has: the decision after it, for P5.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.

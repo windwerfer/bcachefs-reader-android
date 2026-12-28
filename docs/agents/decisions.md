@@ -6,6 +6,18 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: the app is quiet when a stick is plugged in
+
+Owner decision (Thomas, 2026-12-28). Reason: a file manager that asked at every plug-in whether to open the stick was so annoying that the owner removed it, and our app does the
+same today: it is registered for every USB stick, so Android offers it for each, and it asks for the permission also for sticks that Android reads.
+
+- **By default Android does not offer the app at a plug-in,** whatever is on the stick. The user opens the app; then Android asks for the permission.
+- **No permission question for a stick that Android can read,** also when the app is open, until the user presses "Look for bcachefs partitions".
+- **A switch in the settings, off by default:** "Offer this app when a USB stick is plugged in", with the note that Android then asks for other sticks too.
+- The README and the first screen say: plug in the stick, then open this app.
+- Built after step P2 of [plan-partitions](plan-partitions.md) and before the first release. The switch needs some more lines of Java: the owner is told the number before it goes in.
+- On the entry below: if "Always do this with this stick" is set and no bcachefs partition is found, the choice is forgotten and the app says so. The texts shown to the owner are liked.
+
 ## 2026-12-28: what the app's screen shows for a stick that Android has
 
 Owner decision (Thomas, 2026-12-28), after the eject was seen to work on the tablet (devlog tablet-eject); for step P5 of [plan-partitions](plan-partitions.md):
