@@ -237,6 +237,14 @@ pub const STICK_NOT_TOUCHED: &str = "Android has opened a USB disk, so this app 
     its files in the Files app. If this stick has bcachefs, unplug the other USB disks, then open this app again by \
     its icon.";
 pub const IN_THE_FILES_APP: &str = "Look for its files in the Files app.";
+/// Of a stick that has nothing of Android's as far as we saw: it was formatted since, or the disk is another one.
+pub const MAYBE_IN_THE_FILES_APP: &str = "Android has opened a USB disk since this app looked: if it is this one, look \
+    for its files in the Files app.";
+/// Of a stick with bcachefs in one partition and a filesystem of Android's in another.
+pub const OTHERS_IN_THE_FILES_APP: &str = "The Files app shows only what is in its other partitions, not the files on \
+    bcachefs.";
+/// As long as it is not known whether Android opens it.
+pub const STICK_GIVEN_BACK: &str = "This stick is given back to Android";
 pub const STICK_UNREAD: &str = "This stick can't be read";
 pub const ONLY_BCACHEFS: &str = "bcachefs reader only opens bcachefs disks.";
 pub const NOT_KNOWN: &str = "What is on it is not known to this app.";

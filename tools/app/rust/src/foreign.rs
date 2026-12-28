@@ -26,6 +26,12 @@ const ENTRY_BYTES: usize = 16;
 const PROTECTIVE: u8 = 0xee;
 /// MBR entries that hold no filesystem of the user's: extended ones, which only lead to others, and EFI's.
 const NOT_LOOKED_AT: [u8; 4] = [0x05, 0x0f, 0x85, 0xef];
+/// MBR entries of the types that Android opens (vold's `Disk::readPartitions`), whatever is in them.
+const ANDROIDS_MBR: [u8; 5] = [0x06, 0x07, 0x0b, 0x0c, 0x0e];
+/// The only type of a GPT that it opens on a USB disk: basic data, ebd0a0a2-b9e5-4433-87c0-68b6b72699c7.
+const BASIC_DATA: [u8; 16] = [
+    0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7,
+];
 /// The type of EFI's system partition in a GPT, c12a7328-f81f-11d2-ba4b-00a0c93ec93b: macOS puts one, with
 /// FAT, on every disk, and Android does not open it.
 const EFI_SYSTEM: [u8; 16] = [
@@ -100,7 +106,15 @@ impl Foreign {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Part {
     Bcachefs,
+    /// A filesystem that Android opens, in a partition of a type that it takes.
+    Androids(Foreign),
     Other(Foreign),
+}
+
+/// Where a partition begins, in bytes, and whether Android takes one of its type.
+struct Place {
+    begin: u64,
+    is_androids: bool,
 }
 
 /// What was found on a disk that has no bcachefs of its own.
@@ -130,21 +144,33 @@ impl Found {
         if !self.has_table() {
             return self.marks.clone();
         }
-        let foreign = |part: &Part| match part {
-            Part::Bcachefs => None,
-            Part::Other(foreign) => Some(*foreign),
-        };
-        self.parts.iter().filter_map(foreign).collect()
+        let mut all = Vec::new();
+        for part in &self.parts {
+            if let Part::Androids(foreign) | Part::Other(foreign) = part
+                && !all.contains(foreign)
+            {
+                all.push(*foreign);
+            }
+        }
+        all
     }
 
     /// Whether Android opens such a disk itself.
     pub(crate) fn is_androids(&self) -> bool {
-        self.filesystems().iter().any(|is| is.is_androids())
+        if self.has_table() {
+            let is_androids = |part: &Part| matches!(part, Part::Androids(_));
+            return self.parts.iter().any(is_androids);
+        }
+        self.marks.iter().any(|is| is.is_androids())
+    }
+
+    pub(crate) fn has_bcachefs(&self) -> bool {
+        self.parts.contains(&Part::Bcachefs)
     }
 
     /// What it is, for the user, and why this app does not open it.
     pub(crate) fn text(&self) -> String {
-        if self.parts.contains(&Part::Bcachefs) {
+        if self.has_bcachefs() {
             return texts::BCACHEFS_IN_A_PARTITION.into();
         }
         let is = match self.filesystems().as_slice() {
@@ -325,25 +351,29 @@ impl Start {
         u64::from(self.le32(at)) | u64::from(self.le32(at + 4)) << 32
     }
 
-    /// Where the partitions begin that may hold the user's files, in bytes; those that are on the disk.
-    fn begins(&self, source: &dyn BlockSource) -> Result<Vec<u64>, SourceError> {
-        let mut begins = match self.table() {
-            Some(Foreign::Gpt) => self.gpt_begins(source)?,
+    /// The partitions that may hold the user's files; those that are on the disk.
+    fn places(&self, source: &dyn BlockSource) -> Result<Vec<Place>, SourceError> {
+        let mut places = match self.table() {
+            Some(Foreign::Gpt) => self.gpt_places(source)?,
             Some(_) => {
                 let sector = u64::from(source.logical_block_size());
                 let looked = self.partitions().into_iter();
                 let looked = looked.filter(|(kind, _)| !NOT_LOOKED_AT.contains(kind));
-                looked.map(|(_, first)| u64::from(first) * sector).collect()
+                let place = |(kind, first)| Place {
+                    begin: u64::from(first) * sector,
+                    is_androids: ANDROIDS_MBR.contains(&kind),
+                };
+                looked.map(place).collect()
             }
             None => Vec::new(),
         };
         // One that begins with the disk is the disk itself.
-        begins.retain(|begin| *begin != 0 && *begin < self.size);
-        begins.truncate(LOOKED_INTO_MAX);
-        Ok(begins)
+        places.retain(|place| place.begin != 0 && place.begin < self.size);
+        places.truncate(LOOKED_INTO_MAX);
+        Ok(places)
     }
 
-    fn gpt_begins(&self, source: &dyn BlockSource) -> Result<Vec<u64>, SourceError> {
+    fn gpt_places(&self, source: &dyn BlockSource) -> Result<Vec<Place>, SourceError> {
         // A sector of the size with which the table was made.
         let Some(sector) = self.gpt_header() else {
             return Ok(Vec::new());
@@ -362,25 +392,29 @@ impl Start {
         source.read_at(at, &mut table)?;
         let is_used =
             |entry: &&[u8; GPT_ENTRY_BYTES]| entry[..16] != [0; 16] && entry[..16] != EFI_SYSTEM;
-        let begin = |entry: &[u8; GPT_ENTRY_BYTES]| {
+        let place = |entry: &[u8; GPT_ENTRY_BYTES]| {
             let first = entry[32..40].iter().rev();
             let first = first.fold(0, |all, byte| all << 8 | u64::from(*byte));
-            first.checked_mul(sector as u64)
+            Some(Place {
+                begin: first.checked_mul(sector as u64)?,
+                is_androids: entry[..16] == BASIC_DATA,
+            })
         };
         let (table, _) = table.as_chunks::<GPT_ENTRY_BYTES>();
-        Ok(table.iter().filter(is_used).filter_map(begin).collect())
+        Ok(table.iter().filter(is_used).filter_map(place).collect())
     }
 
-    /// What a partition with this start holds, if it is known.
-    fn part(&self) -> Option<Part> {
+    /// What a partition with this start holds, if it is known; @androids for whether Android takes its type.
+    fn part(&self, androids: bool) -> Option<Part> {
         if self.is_bcachefs() {
             return Some(Part::Bcachefs);
         }
-        let marks = self.marks().into_iter();
-        marks
-            .filter(|mark| !mark.is_table())
-            .map(Part::Other)
-            .next()
+        let is = self.marks().into_iter().find(|mark| !mark.is_table())?;
+        Some(if androids && is.is_androids() {
+            Part::Androids(is)
+        } else {
+            Part::Other(is)
+        })
     }
 
     /// The partition table in the first sector. BitLocker To Go has numbers of its own where an MBR's entries
@@ -479,10 +513,11 @@ fn text(found: &[Foreign], earlier: bool) -> String {
 /// What is in the partitions of the disk @source, which begins with @start.
 fn parts(source: &dyn BlockSource, start: &Start) -> Result<Vec<Part>, SourceError> {
     let mut parts = Vec::new();
-    for at in start.begins(source)? {
-        let mut start = Start::read(source, at)?;
-        start.read_btrfs(source, at)?;
-        parts.extend(start.part().filter(|part| !parts.contains(part)));
+    for place in start.places(source)? {
+        let mut start = Start::read(source, place.begin)?;
+        start.read_btrfs(source, place.begin)?;
+        let part = start.part(place.is_androids);
+        parts.extend(part.filter(|part| !parts.contains(part)));
     }
     Ok(parts)
 }

@@ -117,20 +117,24 @@ impl Stick {
     pub fn title(&self) -> &'static str {
         match self.reader {
             Reader::Android => texts::STICK_LEFT,
-            Reader::NotKnown | Reader::Nobody => texts::STICK_UNREAD,
+            Reader::NotKnown => texts::STICK_GIVEN_BACK,
+            Reader::Nobody => texts::STICK_UNREAD,
         }
     }
 
     pub fn text(&self) -> String {
-        let what = match &self.known {
+        let (what, is_androids, has_bcachefs) = match &self.known {
             Known::NotTouched => return texts::STICK_NOT_TOUCHED.into(),
-            Known::Unread(e) => texts::stick_failed(e),
-            Known::Found(found) => found.text(),
+            Known::Unread(e) => (texts::stick_failed(e), false, false),
+            Known::Found(found) => (found.text(), found.is_androids(), found.has_bcachefs()),
         };
-        match self.reader {
-            Reader::Android => format!("{what} {}", texts::IN_THE_FILES_APP),
-            Reader::NotKnown | Reader::Nobody => what,
-        }
+        let files = match self.reader {
+            Reader::NotKnown | Reader::Nobody => return what,
+            Reader::Android if !is_androids => texts::MAYBE_IN_THE_FILES_APP,
+            Reader::Android if has_bcachefs => texts::OTHERS_IN_THE_FILES_APP,
+            Reader::Android => texts::IN_THE_FILES_APP,
+        };
+        format!("{what} {files}")
     }
 }
 
@@ -196,6 +200,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::foreign::Foreign;
 
     /// As the kernel writes it (proc(5)); the names are vold's.
     const INTERNAL: &str = "\
@@ -222,6 +227,33 @@ mod tests {
         ] {
             assert_eq!(has_usb_disk(&table), is, "{table}");
         }
+    }
+
+    #[test]
+    fn the_words_fit_to_who_reads_it() {
+        let with = |foreign, reader| Stick {
+            reader,
+            ..Stick::looked_at("usb:1", Known::Found(Found::of(foreign)))
+        };
+        let given_back = with(Foreign::Apfs, Reader::NotKnown);
+        assert_eq!(
+            given_back,
+            Stick::looked_at("usb:1", given_back.known.clone())
+        );
+        assert_eq!(given_back.title(), texts::STICK_GIVEN_BACK);
+        let nobodys = with(Foreign::Apfs, Reader::Nobody);
+        assert_eq!(nobodys.title(), texts::STICK_UNREAD);
+        assert_eq!(given_back.text(), nobodys.text());
+        // It opened a disk later: formatted by the user, or another one.
+        let later = with(Foreign::Apfs, Reader::Android);
+        assert_eq!(later.title(), texts::STICK_LEFT);
+        let said = format!("{} {}", nobodys.text(), texts::MAYBE_IN_THE_FILES_APP);
+        assert_eq!(later.text(), said);
+        let exfat = with(Foreign::ExFat, Reader::Android);
+        assert!(exfat.text().ends_with(texts::IN_THE_FILES_APP));
+        let unread = Stick::looked_at("usb:1", Known::Unread("why".into()));
+        assert_eq!(unread.reader, Reader::NotKnown);
+        assert_eq!(unread.text(), texts::stick_failed("why"));
     }
 
     #[test]

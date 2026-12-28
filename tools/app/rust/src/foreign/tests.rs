@@ -2,6 +2,7 @@
 //! Disks made here byte by byte, each only with the marks its case names.
 
 use super::*;
+use crate::stick::{Known, Reader, Stick};
 
 const DISK_BYTES: u64 = 1 << 30;
 
@@ -441,10 +442,6 @@ impl BlockSource for Memory {
     }
 }
 
-const BASIC_DATA: [u8; 16] = [
-    0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7,
-];
-
 /// A disk with the partitions @parts, each with its type and its start; 128 KiB apart, the first at 128 KiB.
 fn with_gpt(sector: usize, parts: &[([u8; 16], Start)]) -> Memory {
     let mut bytes = vec![0; 1 << 20];
@@ -506,13 +503,43 @@ fn a_disk_is_told_by_what_is_in_its_partitions() {
             let is = found(&with_gpt(sector, &[(BASIC_DATA, start)]));
             assert!(is.is_androids() && is.text().contains(name), "{is:?}");
         }
+        // Android takes no partition of another type, whatever is in it.
+        let others = found(&with_gpt(sector, &[(apple, exfat())]));
+        assert!(!others.is_androids(), "{others:?}");
+        assert!(others.text().starts_with("It is formatted with exFAT."));
+        let both = found(&with_gpt(sector, &[(apple, fat()), (BASIC_DATA, fat())]));
+        assert!(both.is_androids(), "{both:?}");
+        assert!(both.text().starts_with("It is formatted with FAT."));
         let ours = found(&with_gpt(sector, &[(apple, bcachefs()), (apple, btrfs())]));
         assert_eq!(ours.parts, [Part::Bcachefs, Part::Other(Foreign::Btrfs)]);
         assert_eq!(ours.text(), texts::BCACHEFS_IN_A_PARTITION);
 
+        // Its files on bcachefs are not in the Files app.
+        let mixed = found(&with_gpt(
+            sector,
+            &[(apple, bcachefs()), (BASIC_DATA, fat())],
+        ));
+        let stick = Stick::looked_at("usb:1", Known::Found(mixed));
+        assert_eq!(stick.reader, Reader::Android);
+        let said = [
+            texts::BCACHEFS_IN_A_PARTITION,
+            texts::OTHERS_IN_THE_FILES_APP,
+        ];
+        assert_eq!(stick.text(), said.join(" "));
+
         let block = sector as u32;
-        let stick = found(&with_mbr(block, 0x0c, &fat()));
-        assert!(stick.is_androids(), "{stick:?}");
+        for (kind, androids) in [
+            (0x06, true),
+            (0x07, true),
+            (0x0b, true),
+            (0x0c, true),
+            (0x0e, true),
+            (0x01, false),
+            (0x83, false),
+        ] {
+            let stick = found(&with_mbr(block, kind, &fat()));
+            assert_eq!(stick.is_androids(), androids, "{kind:#x} {stick:?}");
+        }
         let ntfs = found(&with_mbr(block, 7, &ntfs()));
         assert!(!ntfs.is_androids(), "{ntfs:?}");
         assert!(ntfs.text().starts_with("It is formatted with NTFS."));
