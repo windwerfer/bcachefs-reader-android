@@ -6,6 +6,15 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: the repository will be called bcachefs-reader-android
+
+Owner decision (Thomas, 2026-12-28), changes "the repository keeps its name" in the entry below: the repository gets the name
+`bcachefs-reader-android`, so that it matches the app, bcachefs reader, and has the system at its end, as there are three readers. The owner renames it on
+GitHub; the manager then adapts links, scripts and SonarCloud. Not before the work under way is on `main`.
+
+Proposed by the manager with it, to be confirmed by the owner before it is done: the app's package name changes too, from `org.androidbcachefs` to
+`io.github.windwerfer.bcachefsreader`, before the first release, as it cannot change after one.
+
 ## 2026-12-28: a notification for a stick that nobody can read, the name, and the order of the next work
 
 Owner decisions (Thomas, 2026-12-28):
