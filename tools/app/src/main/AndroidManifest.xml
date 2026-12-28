@@ -58,7 +58,7 @@
             android:foregroundServiceType="connectedDevice" />
         <provider
             android:name=".Provider"
-            android:authorities="org.androidbcachefs.documents"
+            android:authorities="io.github.windwerfer.bcachefsreader.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">

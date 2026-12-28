@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-package org.androidbcachefs;
+package io.github.windwerfer.bcachefsreader;
 
 import android.app.Activity;
 import android.content.ContentResolver;

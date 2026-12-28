@@ -102,11 +102,11 @@ tools-sync, android-check and host-smoke there. To move the pin in this checkout
 | `tools/smoke-walk` | Rust library: walk a tree through `tools/fs-read`; shared by the host and Android smoke tests |
 | `tools/host-smoke` | the host smoke test's binary |
 | `tools/android-smoke/rust` | the app's native library (`libabfs_android_smoke.so`): the smoke test's JNI call and its USB mode's two |
-| `tools/android-smoke/app` | the smoke app: one Java activity (minimal glue, no Kotlin), package `org.androidbcachefs.smoke` |
+| `tools/android-smoke/app` | the smoke app: one Java activity (minimal glue, no Kotlin), package `io.github.windwerfer.bcachefsreader.smoke` |
 | `tools/app/rust` | the app's native library (`libabfs_app.so`): open volumes, the provider's rows and reads, the screens on Android's surface, the JNI calls (jni-boundary.md *The calls*) |
 | `tools/ui` | the app's screens in Rust with egui, from plain data: does not depend on the engine, so it builds and tests alone (`cargo test -p abfs-ui`) |
 | `tools/unicode-general-category` | our stand-in for an Apache-2.0-only crate that egui needs ([licences](licences.md)) |
-| `tools/app` | the app (one Gradle project), package `org.androidbcachefs`: `MainActivity`, `UiView`, `UsbVolumes`, `Provider`, `ProxyRead` in `src/main`, and `DebugImageActivity` in `src/debug` (debug APK only) |
+| `tools/app` | the app (one Gradle project), package `io.github.windwerfer.bcachefsreader`: `MainActivity`, `UiView`, `UsbVolumes`, `Provider`, `ProxyRead` in `src/main`, and `DebugImageActivity` in `src/debug` (debug APK only) |
 | `tools/Cargo.toml` | one cargo workspace for the crates of `tools/`, with the engine's `[patch.crates-io]` |
 
 Build output goes to `/var/tmp/abfs/build/android-smoke` and `/var/tmp/abfs/build/app` (Gradle's
@@ -119,11 +119,11 @@ Build output goes to `/var/tmp/abfs/build/android-smoke` and `/var/tmp/abfs/buil
 transport's ioctl numbers and structures (`tools/block-source/src/usb/usbfs.rs`) against the NDK's
 `linux/usbdevice_fs.h`, a host test compiled with the NDK's compiler. `scripts/android-smoke.sh`
 calls that, then installs and runs it. The app is a debug build, package
-**`org.androidbcachefs.smoke`**, with no launcher entry. The script uninstalls it at the end of
+**`io.github.windwerfer.bcachefsreader.smoke`**, with no launcher entry. The script uninstalls it at the end of
 every run, also a failed one, and with it everything the run put on the tablet: the app writes only
 below its own data directory (`files/smoke.img`, `files/result.*`). `--keep` leaves it installed to
-be looked at; start it by hand with `adb shell am start -n org.androidbcachefs.smoke/.SmokeActivity`
-and remove it with **`adb uninstall org.androidbcachefs.smoke`**. `scripts/usb-smoke.sh` runs its
+be looked at; start it by hand with `adb shell am start -n io.github.windwerfer.bcachefsreader.smoke/.SmokeActivity`
+and remove it with **`adb uninstall io.github.windwerfer.bcachefsreader.smoke`**. `scripts/usb-smoke.sh` runs its
 USB mode on the owner's stick, only with the owner present (see below).
 
 ## The app (goal 5)
@@ -155,9 +155,9 @@ is started with an image. The name `.` is refused, so nothing is opened and the 
 wait for the new one, as the activity does not wait. Not yet run on the tablet:
 
 ```sh
-adb shell run-as org.androidbcachefs rm -f files/report.txt
-adb shell am start -W --activity-multiple-task -n org.androidbcachefs/.DebugImageActivity --es image .
-adb exec-out run-as org.androidbcachefs cat files/report.txt
+adb shell run-as io.github.windwerfer.bcachefsreader rm -f files/report.txt
+adb shell am start -W --activity-multiple-task -n io.github.windwerfer.bcachefsreader/.DebugImageActivity --es image .
+adb exec-out run-as io.github.windwerfer.bcachefsreader cat files/report.txt
 ```
 
 **The screens over adb** (plan-goal6 S7, `tools/app/rust/src/view/watch.rs`, debug APK only): whenever what is on the screen changes, logcat
@@ -183,13 +183,13 @@ follows (only when the brief says so):
 
 ```sh
 adb install -r /var/tmp/abfs/build/app/gradle/outputs/apk/debug/abfs-app-debug.apk
-adb shell -T "run-as org.androidbcachefs sh -c 'mkdir -p files && cat > files/smoke.img'" \
+adb shell -T "run-as io.github.windwerfer.bcachefsreader sh -c 'mkdir -p files && cat > files/smoke.img'" \
   < /var/tmp/abfs/images/smoke/smoke.img     # as scripts/android-smoke.sh pushes it
-adb shell am start -n org.androidbcachefs/.DebugImageActivity --es image smoke.img
-adb shell am start -W --activity-multiple-task -n org.androidbcachefs/.DebugImageActivity \
+adb shell am start -n io.github.windwerfer.bcachefsreader/.DebugImageActivity --es image smoke.img
+adb shell am start -W --activity-multiple-task -n io.github.windwerfer.bcachefsreader/.DebugImageActivity \
   --es check 8a3c1e52-6b0d-4c3f-9f1e-0123456789ab   # the self-check of that root
-adb exec-out run-as org.androidbcachefs cat files/selfcheck.result
-adb uninstall org.androidbcachefs
+adb exec-out run-as io.github.windwerfer.bcachefsreader cat files/selfcheck.result
+adb uninstall io.github.windwerfer.bcachefsreader
 ```
 
 adb's shell may not query the provider itself (no `MANAGE_DOCUMENTS`, Android 16, measured

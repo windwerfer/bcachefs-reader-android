@@ -1,6 +1,6 @@
 # JNI-boundary contract
 
-> **Status:** draft · **Last updated:** 2026-12-25
+> **Status:** draft · **Last updated:** 2026-12-28
 
 Rust holds the engine, the block sources and mass storage, and the app's logic and screens (egui); minimal Java glue holds only what
 Android requires (the Activity, the view and its touches, USB permission, the DocumentsProvider's entry points, the notifications and their service). There is no Kotlin
@@ -42,7 +42,7 @@ Nothing else crosses: no raw pointers, no callbacks into Java from engine thread
 
 ## The calls
 
-| Java (`org.androidbcachefs.`) | What | Throws |
+| Java (`io.github.windwerfer.bcachefsreader.`) | What | Throws |
 |---|---|---|
 | `UsbVolumes.filesDir(path)` | right after the library is loaded, before any call that could open a file: the kept settings are read | nothing: logged, the settings are the defaults |
 | `UsbVolumes.open(fd, device)` | open the USB disk, register its filesystem; its root id. A disk that Android or another app uses, or may be using, is left alone, and the screen says why | `IOException` |
@@ -66,11 +66,10 @@ Nothing else crosses: no raw pointers, no callbacks into Java from engine thread
 | `DebugImageActivity.openImage(filesDir, name)`, **debug builds only** | open the image file, register its filesystem; text: its root id or the error. Then writes the full report to `report.txt` in `filesDir`, the app's own folder, also if the name is refused | nothing: errors are text |
 | `SmokeActivity.runSmoke`, `runUsbSmoke`, `usbNotOpened` (the smoke app) | the smoke test, its USB mode, why no stick opened; text | nothing: errors are text |
 
-**Debug-only** (owner decision 2026-12-20, for E11's image root): `openImage` exists only in the
-debug APK. Its Java class is in the debug source set and its Rust export behind the cargo feature
-`debug-image`, which only the debug APK's library is built with; the release APK has neither, and
-`scripts/android-build.sh` fails if the release library exports it or the release APK holds the
-class. No release build may open an image file through the boundary.
+**Debug-only** (owner decision 2026-12-20, for E11's image root): `openImage` exists only in the debug APK. Its Java class is in the debug source set
+and its Rust export behind the cargo feature `debug-image`, which only the debug APK's library is built with; the release APK has neither, and
+`scripts/android-build.sh` fails if the release library exports it or the release APK holds the class. No release build may open an image file through
+the boundary.
 
 ## Ownership
 
@@ -130,6 +129,7 @@ check the screen's calls below JNI, without OpenGL. The JNI layer itself runs on
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-28 | the app's package name (owner, 2026-12-28) | factual: *The calls*: the Java classes are in `io.github.windwerfer.bcachefsreader`; no call changed |
 | 2026-12-28 | the Java and the contracts for the rule about sticks (owner, 2026-12-28) | *What crosses*: `open`, and what Rust asks Android of USB disks; *The calls*: `UsbVolumes.open`, `DiskService.notice` |
 | 2026-12-25 | a notification for the connected stick and its service (owner, 2026-12-22, Q6), and one that leads to the warning (owner, 2026-12-24; plan-damage D9) | *What crosses*, *The calls*, *Threading*: `DiskService.notice`, `front`, `answered`; the question for a permission |
 | 2026-12-25 | rescue on request (owner, 2026-12-23, R4 and R6; plan-damage D8) | *What crosses*, *The calls*: `UsbVolumes.worse` also tells of the rescue place; no new call |

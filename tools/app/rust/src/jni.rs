@@ -323,7 +323,7 @@ fn cursor_or_throw(env: &Env, table: Result<Table>, t: Throw) -> jobject {
 /// open for the whole call.
 #[cfg(any(target_os = "android", target_os = "linux"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_open(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolumes_open(
     env: *mut JNIEnv,
     _class: jclass,
     fd: jint,
@@ -358,9 +358,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_open(
 /// `IOException` if no volume has that root.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_open`]'s, without the descriptor.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_open`]'s, without the descriptor.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_close(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close(
     env: *mut JNIEnv,
     _class: jclass,
     root_id: jstring,
@@ -381,9 +381,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_close(
 /// it is not saved.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_close`]'s; @path is null or a string.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s; @path is null or a string.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_filesDir(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolumes_filesDir(
     env: *mut JNIEnv,
     _class: jclass,
     path: jstring,
@@ -409,10 +409,10 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_filesDir(
 /// report is written into @filesDir ([`api::write_report`]), also if @name is refused.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_close`]'s; @files_dir and @name are null or strings.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s; @files_dir and @name are null or strings.
 #[cfg(feature = "debug-image")]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_DebugImageActivity_openImage(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_DebugImageActivity_openImage(
     env: *mut JNIEnv,
     _class: jclass,
     files_dir: jstring,
@@ -441,9 +441,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_DebugImageActivity_openIm
 /// `MainActivity.status(): String`: the text for the screen. Throws nothing of its own.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_close`]'s.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_MainActivity_status(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_MainActivity_status(
     env: *mut JNIEnv,
     _class: jclass,
 ) -> jstring {
@@ -457,9 +457,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_MainActivity_status(
 /// not opened, as the user did not allow it or Android gave no connection. Throws nothing.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_close`]'s; @device is null or a string.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s; @device is null or a string.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_notOpened(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolumes_notOpened(
     env: *mut JNIEnv,
     _class: jclass,
     device: jstring,
@@ -486,7 +486,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_notOpened(
 /// # Safety
 /// Called by the JVM only, on a thread that does nothing else.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_worse(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolumes_worse(
     _env: *mut JNIEnv,
     _class: jclass,
 ) -> jboolean {
@@ -502,9 +502,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_worse(
 /// Null: it cannot wait, now or later. Throws nothing.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_close`]'s; on a thread that does nothing else.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s; on a thread that does nothing else.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_notice(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_DiskService_notice(
     env: *mut JNIEnv,
     _class: jclass,
 ) -> jobjectArray {
@@ -529,7 +529,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_notice(
 /// # Safety
 /// Called by the JVM only.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_front(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_DiskService_front(
     _env: *mut JNIEnv,
     _class: jclass,
     in_front: jboolean,
@@ -550,7 +550,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_front(
 /// # Safety
 /// Called by the JVM only.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_answered(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_DiskService_answered(
     _env: *mut JNIEnv,
     _class: jclass,
 ) {
@@ -572,7 +572,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_answered(
 /// Called by the JVM only, from `GLSurfaceView.Renderer.onSurfaceCreated`: that context is current
 /// on this thread, and at each later `draw` from it.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_created(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_created(
     _env: *mut JNIEnv,
     _class: jclass,
 ) {
@@ -586,7 +586,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_created(
 /// # Safety
 /// Called by the JVM only.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_resumed(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_resumed(
     _env: *mut JNIEnv,
     _class: jclass,
 ) {
@@ -601,7 +601,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_resumed(
 /// # Safety
 /// Called by the JVM only.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_window(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_window(
     _env: *mut JNIEnv,
     _class: jclass,
     density: jfloat,
@@ -623,7 +623,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_window(
 /// # Safety
 /// Called by the JVM only.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_touch(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_touch(
     _env: *mut JNIEnv,
     _class: jclass,
     action: jint,
@@ -640,7 +640,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_touch(
 /// # Safety
 /// Called by the JVM only.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_goBack(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_goBack(
     _env: *mut JNIEnv,
     _class: jclass,
 ) -> jboolean {
@@ -655,7 +655,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_goBack(
 /// # Safety
 /// Called by the JVM only, from `GLSurfaceView.Renderer.onDrawFrame`.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_draw(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_draw(
     _env: *mut JNIEnv,
     _class: jclass,
     width: jint,
@@ -670,7 +670,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_draw(
 /// # Safety
 /// Called by the JVM only.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_due(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_due(
     _env: *mut JNIEnv,
     _class: jclass,
 ) -> jlong {
@@ -682,9 +682,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_due(
 /// say if no app takes it, and what it is about; null if nothing waits.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_close`]'s.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_action(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UiView_action(
     env: *mut JNIEnv,
     _class: jclass,
 ) -> jobjectArray {
@@ -700,9 +700,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UiView_action(
 /// `FileNotFoundException`.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_UsbVolumes_close`]'s; @projection is null or a `String[]`.
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s; @projection is null or a `String[]`.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_roots(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_roots(
     env: *mut JNIEnv,
     _class: jclass,
     projection: jobjectArray,
@@ -737,9 +737,9 @@ fn query(
 /// `FileNotFoundException`.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_Provider_roots`]'s; @id is null or a string.
+/// As [`Java_io_github_windwerfer_bcachefsreader_Provider_roots`]'s; @id is null or a string.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_document(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_document(
     env: *mut JNIEnv,
     _class: jclass,
     id: jstring,
@@ -754,9 +754,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_document(
 /// `FileNotFoundException`.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_Provider_document`]'s.
+/// As [`Java_io_github_windwerfer_bcachefsreader_Provider_document`]'s.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_children(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_children(
     env: *mut JNIEnv,
     _class: jclass,
     id: jstring,
@@ -772,9 +772,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_children(
 /// any mode but `"r"`, else `FileNotFoundException`.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_Provider_document`]'s; @mode is null or a string.
+/// As [`Java_io_github_windwerfer_bcachefsreader_Provider_document`]'s; @mode is null or a string.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_open(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_open(
     env: *mut JNIEnv,
     _class: jclass,
     id: jstring,
@@ -831,7 +831,7 @@ fn released(handle: u64) {
 /// # Safety
 /// @env is the calling thread's JNIEnv.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_release(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_release(
     _env: *mut JNIEnv,
     _class: jclass,
     handle: jlong,
@@ -852,9 +852,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_release(
 /// tree access with a `SecurityException` of its own.
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_Provider_document`]'s; @parent_id is null or a string.
+/// As [`Java_io_github_windwerfer_bcachefsreader_Provider_document`]'s; @parent_id is null or a string.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_isChild(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_isChild(
     env: *mut JNIEnv,
     _class: jclass,
     parent_id: jstring,
@@ -880,9 +880,9 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_isChild(
 /// *Ownership*).
 ///
 /// # Safety
-/// As [`Java_org_androidbcachefs_Provider_document`]'s; @data is null or a `byte[]`.
+/// As [`Java_io_github_windwerfer_bcachefsreader_Provider_document`]'s; @data is null or a `byte[]`.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_Provider_read(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_read(
     env: *mut JNIEnv,
     _class: jclass,
     handle: jlong,

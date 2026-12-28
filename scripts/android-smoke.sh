@@ -22,7 +22,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGES=$ABFS/images/smoke
 OUT=$ANDROID_SMOKE_OUT
 LOG=${LOG:-$ABFS/logs/android-smoke.log}
-PKG=org.androidbcachefs.smoke
+PKG=io.github.windwerfer.bcachefsreader.smoke
 ACTIVITY=$PKG/.SmokeActivity
 # The library's logcat TAG (tools/android-smoke/rust/src/lib.rs).
 TAG=abfs-smoke

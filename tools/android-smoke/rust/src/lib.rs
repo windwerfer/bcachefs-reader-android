@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The Android smoke test's native library (roadmap goal 3). The JNI call
-//! `org.androidbcachefs.smoke.SmokeActivity.runSmoke(filesDir)`: open `smoke.img` in the app's
+//! `io.github.windwerfer.bcachefsreader.smoke.SmokeActivity.runSmoke(filesDir)`: open `smoke.img` in the app's
 //! files directory read-only, read it through the engine from a block source (tools/block-source's
 //! `FileSource`; the walk of tools/smoke-walk, as tools/host-smoke), write the tree's manifest (the
 //! format of scripts/tree-manifest.py) to `result.manifest` or the error to `result.error`, log
@@ -224,7 +224,7 @@ impl Visit for Counted {
 /// # Safety
 /// Called by the JVM only: @env is the calling thread's JNIEnv, with no exception pending.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_smoke_SmokeActivity_runSmoke(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_smoke_SmokeActivity_runSmoke(
     env: *mut JNIEnv,
     _class: jclass,
     files_dir: jstring,
@@ -250,7 +250,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_smoke_SmokeActivity_runSm
 /// Called by the JVM only: @env is the calling thread's JNIEnv, with no exception pending; @fd is
 /// open for the whole call.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_smoke_SmokeActivity_runUsbSmoke(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_smoke_SmokeActivity_runUsbSmoke(
     env: *mut JNIEnv,
     _class: jclass,
     files_dir: jstring,
@@ -287,7 +287,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_smoke_SmokeActivity_runUs
 /// # Safety
 /// Called by the JVM only: @env is the calling thread's JNIEnv, with no exception pending.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_org_androidbcachefs_smoke_SmokeActivity_usbNotOpened(
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_smoke_SmokeActivity_usbNotOpened(
     env: *mut JNIEnv,
     _class: jclass,
     files_dir: jstring,

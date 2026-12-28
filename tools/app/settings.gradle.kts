@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// The app (roadmap goal 5, plan-goal5 S8): one project, package org.androidbcachefs. Built by
+// The app (roadmap goal 5, plan-goal5 S8): one project, package io.github.windwerfer.bcachefsreader. Built by
 // scripts/android-build.sh; pins and layout in docs/android-build.md.
 pluginManagement {
     repositories {

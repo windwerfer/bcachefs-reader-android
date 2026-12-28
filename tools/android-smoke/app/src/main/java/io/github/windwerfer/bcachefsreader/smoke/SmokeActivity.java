@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-package org.androidbcachefs.smoke;
+package io.github.windwerfer.bcachefsreader.smoke;
 
 import android.app.Activity;
 import android.app.PendingIntent;
@@ -42,7 +42,7 @@ public final class SmokeActivity extends Activity {
     /** Why no stick was opened: devices found, and the user's answer; text for the screen. */
     private static native String usbNotOpened(String filesDir, int devices, boolean granted);
 
-    private static final String ACTION_USB_PERMISSION = "org.androidbcachefs.smoke.USB_PERMISSION";
+    private static final String ACTION_USB_PERMISSION = "io.github.windwerfer.bcachefsreader.smoke.USB_PERMISSION";
     /** Mass storage, SCSI transparent command set, Bulk-Only Transport (plan-goal5 2.1). */
     private static final int SUBCLASS_SCSI = 0x06;
     private static final int PROTOCOL_BULK_ONLY = 0x50;

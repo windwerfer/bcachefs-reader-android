@@ -42,7 +42,7 @@ leads to the warning when a file was refused while another app is in front.
 | `UPSTREAM`, `patches/` | the pinned engine commit and our whole change to it. `scripts/apply-patches.sh` builds the git-ignored clone `bcachefs-tools/` from them, `scripts/export-patches.sh` writes the series back. What is not exported is not saved |
 | `third_party/linux-keyutils` | one crate with one change for Android (patch 0001 points at it) |
 | `tools/` | one cargo workspace, separate from the engine's: all our Rust, and the two Gradle projects |
-| `tools/app/` | the product: package `org.androidbcachefs`. `src/debug/java/` holds test entry points that release builds do not have |
+| `tools/app/` | the product: package `io.github.windwerfer.bcachefsreader`. `src/debug/java/` holds test entry points that release builds do not have |
 | `tools/android-smoke/` | the engine smoke test as a small app of its own; no model for the product |
 | `tools/host-smoke`, `tools/smoke-walk` | the same read on Linux, and the walk both smoke tests share |
 | `tools/usb-sim` | a USB stick in software with scheduled faults; tests only |

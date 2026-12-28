@@ -12,12 +12,12 @@ fun pin(name: String): String = providers.gradleProperty(name).orNull
     ?: throw GradleException("give -P$name, as scripts/android-build.sh does")
 
 android {
-    namespace = "org.androidbcachefs.smoke"
+    namespace = "io.github.windwerfer.bcachefsreader.smoke"
     compileSdk = pin("abfsCompileSdk").toInt()
     buildToolsVersion = pin("abfsBuildTools")
 
     defaultConfig {
-        applicationId = "org.androidbcachefs.smoke"
+        applicationId = "io.github.windwerfer.bcachefsreader.smoke"
         minSdk = pin("abfsMinSdk").toInt()
         targetSdk = pin("abfsCompileSdk").toInt()
         versionCode = 1

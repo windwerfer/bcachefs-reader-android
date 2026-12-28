@@ -48,7 +48,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/android-env.sh"
 
 LOG=${LOG:-$ABFS/logs/usb-provider-smoke.log}
-PKG=org.androidbcachefs
+PKG=io.github.windwerfer.bcachefsreader
 # The library's logcat tag (tools/app/rust/src/jni.rs).
 TAG=abfs
 # The self-check's files in the app's files directory (ProviderCheck.java), and its copies here.

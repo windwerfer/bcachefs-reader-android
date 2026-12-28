@@ -38,7 +38,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 LOG=${LOG:-$ABFS/logs/ui-smoke.log}
 OUT=${LOG%.log}-pictures
-PKG=org.androidbcachefs
+PKG=io.github.windwerfer.bcachefsreader
 ACTIVITY=$PKG/.MainActivity
 TAG=abfs
 IMAGE=$ABFS/images/smoke/smoke.img

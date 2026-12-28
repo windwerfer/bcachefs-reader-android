@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-package org.androidbcachefs;
+package io.github.windwerfer.bcachefsreader;
 
 import android.annotation.SuppressLint;
 import android.app.PendingIntent;
@@ -48,7 +48,7 @@ final class UsbVolumes {
     /** Waits until other apps are to be told more of a disk's damage; false: never again. */
     private static native boolean worse();
 
-    private static final String ACTION_PERMISSION = "org.androidbcachefs.USB_PERMISSION";
+    private static final String ACTION_PERMISSION = "io.github.windwerfer.bcachefsreader.USB_PERMISSION";
 
     /** The one thread for every native call that opens, reads or closes, but the provider's. */
     private static final ExecutorService WORK =

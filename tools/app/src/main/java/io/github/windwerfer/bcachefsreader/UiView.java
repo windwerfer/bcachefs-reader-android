@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-package org.androidbcachefs;
+package io.github.windwerfer.bcachefsreader;
 
 import android.annotation.SuppressLint;
 import android.content.res.Configuration;

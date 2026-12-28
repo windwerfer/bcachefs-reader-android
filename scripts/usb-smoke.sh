@@ -32,7 +32,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 LOG=${LOG:-$ABFS/logs/usb-smoke.log}
 OUT=$ANDROID_SMOKE_OUT/usb
-PKG=org.androidbcachefs.smoke
+PKG=io.github.windwerfer.bcachefsreader.smoke
 ACTIVITY=$PKG/.SmokeActivity
 # The library's logcat TAG (tools/android-smoke/rust/src/lib.rs).
 TAG=abfs-smoke

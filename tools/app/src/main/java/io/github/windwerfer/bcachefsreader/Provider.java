@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-package org.androidbcachefs;
+package io.github.windwerfer.bcachefsreader;
 
 import android.content.Context;
 import android.database.Cursor;
@@ -23,7 +23,7 @@ import java.io.IOException;
  */
 public final class Provider extends DocumentsProvider {
     /** The provider's authority, as in the manifest. */
-    static final String AUTHORITY = "org.androidbcachefs.documents";
+    static final String AUTHORITY = "io.github.windwerfer.bcachefsreader.documents";
 
     /** A row per open filesystem. */
     private static native Cursor roots(String[] projection) throws FileNotFoundException;
