@@ -5,6 +5,11 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-28: the first line of the settings file has the app's name
+
+"bcachefs reader settings, version 1", with the new package name. Replaces the point below that kept the old name: a new package is a new app for Android, so there are no
+settings to lose, and nothing has been released.
+
 ## 2026-12-28: taken by session journal-mark (a stick pulled out without ejecting, G38)
 
 - **A block of the journal that cannot be read makes a disk that was closed properly *unread*,** if it is one of the two the reader looks at
