@@ -6,6 +6,14 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: the Java and the contracts for the rule about sticks
+
+Owner decision (Thomas, 2026-12-28), on the entry below: the Java of the app may grow by 13 lines (1059 to 1072; no library, no permission), so that a stick
+that was left to Android is opened when it is free: that one only, only if the user has allowed it already, never with a question from the background. The
+contracts say it: Rust may ask Android for its USB disks, their volumes and their states ([jni-boundary](../contracts/jni-boundary.md)); before a stick is
+taken, the kernel is asked who uses it, one that another program has is left alone, and one that no driver has is looked at directly
+([block-source](../contracts/block-source.md)). The last point adds to the rule below: Android cannot be using such a stick.
+
 ## 2026-12-28: a stick is opened only when Android has looked and found nothing
 
 Owner decision (Thomas, 2026-12-28), with the manager. Two seconds after the plug-in (or after our start, if its time is not known) the app asks Android's own list of
