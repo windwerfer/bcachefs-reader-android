@@ -244,10 +244,7 @@ fn open_usb_beside(android: Android, usb: impl Device, device: &str) -> Result<S
 
 /// The filesystem on @disk, a USB disk that is ours to read now, opened and registered as @name.
 #[cfg(any(target_os = "android", target_os = "linux"))]
-fn open_taken(
-    disk: impl Transport + Send + 'static,
-    name: &str,
-) -> std::result::Result<String, Refused> {
+fn open_taken(disk: impl Transport + 'static, name: &str) -> std::result::Result<String, Refused> {
     use abfs_block_source::usb::disk::UsbDisk;
     use bcachefs_kernel::os::block_source::{Aligned, BlockSource};
 

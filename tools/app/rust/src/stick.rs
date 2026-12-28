@@ -51,7 +51,7 @@ pub enum Reader {
 
 /// A USB device as Android gave it to us.
 pub(crate) trait Device: Send + 'static {
-    type Disk: Transport + Send + 'static;
+    type Disk: Transport + 'static;
     /// As [`Watch::is_gone_within`].
     fn is_gone_within(&self, limit: Duration) -> bool;
     /// As [`Watch::take`].
