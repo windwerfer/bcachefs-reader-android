@@ -35,8 +35,10 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    five slots (the app reads LUN 0 only), a USB hard disk. No Apple stick.
    Later, once that passed on the tablet: the same with sticks on the owner's second device, a Xiaomi phone (owner, 2026-12-28); say before what is installed and shown.
    **Renamed on GitHub by the owner on 2026-12-28:** `windwerfer/bcachefs-reader-android`; links, scripts and the README's first lines follow it, SonarCloud keeps its key. Never make a
-   new repository `androidbcachefs`. Under way: the package name `io.github.windwerfer.bcachefsreader` (`/var/tmp/abfs/wt-package`, branch `package-name`), and the tests of abfs-app
-   quick again (first cloud computer, patches in `tests-time/` of the exchange artifact). Open: GitHub's description (the owner has the text).
+   new repository `androidbcachefs`. The package name is `io.github.windwerfer.bcachefsreader` since 2026-12-28; on the tablet 10 of 11 parts of `ui-smoke.sh` passed under it (d: not unlocked in time).
+   **Partitions (G27), under way:** [plan-partitions](docs/agents/plan-partitions.md), approved by the owner with about 6 lines of Java. P1 (table and window) is built in
+   `/var/tmp/abfs/wt-part`, branch `partitions`, and in review; then P2. The owner sets up a second stick (exFAT beside bcachefs first) with a script that is not in the repository
+   (`second-stick/`, ignored here); then to be seen on the tablet: what Android's list says of an ejected stick that stays plugged in (P4).
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
