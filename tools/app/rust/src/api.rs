@@ -11,6 +11,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use abfs_android_glue::{Failure as Stopped, Priority, kept, log, poisoned};
+use abfs_block_source::usb::Transport;
 use abfs_block_source::{FileSource, OpenError as FileOpenError};
 use abfs_fs_read::{Damage, Doubt, NamedSource};
 use abfs_ui::egui::ThemePreference;
@@ -21,13 +22,13 @@ use crate::losses::{Lists, Losses, Part, locked};
 use crate::news::News;
 use crate::notices::{Notice, Notices};
 pub use crate::registry::Opened;
-use crate::registry::{Refused, Registry};
+use crate::registry::{Holds, Refused, Registry};
 use crate::report::{self, Form};
 use crate::rescue::{Rescue, Switches, locked as switches_of};
 use crate::rows::{Table, doc_table, root_table};
 use crate::settings::{self, Asked, Settings};
 use crate::state::{Failure, Refusals, Snapshot};
-use crate::stick::{self, Android, Reader, Seen, Stick};
+use crate::stick::{self, Android, Device, Known, Reader, Seen, Stick};
 
 /// The lists of losses: held only to add to them or to copy one, never over an engine call.
 static LISTS: LazyLock<Arc<Mutex<Lists>>> = LazyLock::new(Arc::default);
@@ -172,79 +173,111 @@ fn register(dev: NamedSource, device: &str) -> std::result::Result<String, Refus
 /// The USB mass-storage device open on @fd (the caller's, neither kept nor closed: `Usbfs`
 /// duplicates it), named by Android's @device: its interface and endpoints found in its
 /// descriptors, LUN 0 read as a disk, its filesystem opened and registered; its root id. Not if Android has a USB
-/// disk open or opens one within [`stick::PATIENCE`]: then the device is not touched. One without bcachefs is given
-/// back, and as long as it is plugged in it is not taken again.
+/// disk open or opens one within [`stick::PATIENCE`]: then the device is not touched. One on which no bcachefs was seen,
+/// also as it could not be read, is given back, and as long as it is plugged in it is not taken again.
 #[cfg(any(target_os = "android", target_os = "linux"))]
 pub fn open_usb(fd: BorrowedFd<'_>, device: &str) -> Result<String> {
-    open_usb_beside(Android::REAL, fd, device)
+    use abfs_block_source::usb::usbfs::Watch;
+
+    let watch = Watch::new(fd).map_err(|e| {
+        let kind = usbfs_kind(&e);
+        Refused::from(AppError::new(kind, format!("usb:{device}: {e}")))
+    });
+    let watch = remembered(&format!("usb:{device}"), watch)?;
+    open_usb_beside(Android::REAL, watch, device)
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
-fn open_usb_beside(android: Android, fd: BorrowedFd<'_>, device: &str) -> Result<String> {
-    use abfs_block_source::usb::disk::UsbDisk;
-    use abfs_block_source::usb::usbfs::{Usbfs, Watch};
-    use bcachefs_kernel::os::block_source::Aligned;
-
-    use crate::error::source_kind;
-
+fn open_usb_beside(android: Android, usb: impl Device, device: &str) -> Result<String> {
     let name = format!("usb:{device}");
     let at = |kind, e: &dyn std::fmt::Display| AppError::new(kind, format!("{name}: {e}"));
     let known = shown().sticks.iter().find(|s| s.device == name).cloned();
-    if let Some(stick) = known.filter(|stick| stick.found.is_some()) {
+    if let Some(stick) = known.filter(|stick| stick.known != Known::NotTouched) {
         return Err(at(Kind::Unsupported, &stick.text()));
     }
     let _opening = Opening::new(&name);
-    let watch = Watch::new(fd).map_err(|e| Refused::from(at(usbfs_kind(&e), &e)));
-    let watch = remembered(&name, watch)?;
     match stick::wait(
         android.patience,
-        |limit| watch.is_gone_within(limit),
+        |limit| usb.is_gone_within(limit),
         android.has_one,
     ) {
         Seen::Opened => {
             let stick = Stick::left(&name);
             let e = at(Kind::Refused, &stick.text());
-            follow(watch, stick, android);
+            follow(usb, stick, android);
             return Err(e);
         }
         Seen::Unplugged => return Err(at(Kind::Gone, &"unplugged")),
         Seen::NotOpened => forget(&name),
     }
-    let disk = Usbfs::open(fd, &name)
-        .map_err(|e| at(usbfs_kind(&e), &e))
-        .and_then(|transport| UsbDisk::open(transport, &name).map_err(|e| at(init_kind(&e), &e)))
-        .and_then(|disk| Aligned::new(disk).map_err(|e| at(source_kind(&e), &e)));
-    let source = remembered(&name, disk.map_err(Refused::from))?;
-    let dev = NamedSource {
-        name: CString::new(name.clone())
-            .map_err(|_| AppError::new(Kind::Unsupported, "the USB device's name has a NUL"))?,
-        source: Arc::new(source),
-    };
-    let opened = register(dev, &name);
-    let Err(Refused {
-        error,
-        not_ours: Some(found),
-        ..
-    }) = opened
-    else {
-        return remembered(&name, opened);
+    let taken = usb.take(&name);
+    let is_untouched = taken.as_ref().is_err_and(|e| !e.is_unbound());
+    let opened = taken
+        .map_err(|e| Refused::from(at(usbfs_kind(&e), &e)))
+        .and_then(|disk| open_taken(disk, &name));
+    let refused = match opened {
+        Err(refused)
+            if refused.holds != Holds::Bcachefs
+                && !is_untouched
+                && !usb.is_gone_within(Duration::ZERO) =>
+        {
+            refused
+        }
+        opened => return remembered(&name, opened),
     };
     // Dropped with the refusal, the disk is claimed no more.
-    let (priority, back) = match watch.give_back() {
+    let (priority, back) = match usb.give_back() {
         Ok(true) => (Priority::Info, "given back to the system".to_string()),
         Ok(false) => (Priority::Warn, "given back, but no driver took it".into()),
         Err(e) => (Priority::Warn, e.to_string()),
     };
-    let stick = Stick::looked_at(&name, *found);
+    let error = refused.error;
+    let known = match refused.holds {
+        Holds::Other(found) => Known::Found(*found),
+        Holds::NotKnown | Holds::Bcachefs => Known::Unread(error.unnamed().to_string()),
+    };
+    let stick = Stick::looked_at(&name, known);
     log(priority, &format!("{name}: {}; {back}", stick.text()));
-    follow(watch, stick, android);
+    follow(usb, stick, android);
     Err(error)
 }
 
-/// @stick shown until its device, which @watch is on, is unplugged; and if it is not known who reads it, that
+/// The filesystem on @disk, a USB disk that is ours to read now, opened and registered as @name.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn open_taken(
+    disk: impl Transport + Send + 'static,
+    name: &str,
+) -> std::result::Result<String, Refused> {
+    use abfs_block_source::usb::disk::UsbDisk;
+    use bcachefs_kernel::os::block_source::{Aligned, BlockSource};
+
+    use crate::error::source_kind;
+
+    let at = |kind, e: &dyn std::fmt::Display| AppError::new(kind, format!("{name}: {e}"));
+    let disk = UsbDisk::open(disk, name).map_err(|e| at(init_kind(&e), &e))?;
+    let disk = Aligned::new(disk).map_err(|e| at(source_kind(&e), &e))?;
+    let source: Arc<dyn BlockSource> = Arc::new(disk);
+    let dev = NamedSource {
+        name: CString::new(name)
+            .map_err(|_| AppError::new(Kind::Unsupported, "the USB device's name has a NUL"))?,
+        source: Arc::clone(&source),
+    };
+    register(dev, name).map_err(|refused| {
+        // A stopped engine, or an error further on, says nothing of what the disk is. One that no longer
+        // answers is not asked again.
+        let answers = !matches!(refused.error.kind, Kind::Gone | Kind::Timeout);
+        if refused.holds == Holds::NotKnown && answers && crate::foreign::is_bcachefs(&*source) {
+            let holds = Holds::Bcachefs;
+            return Refused { holds, ..refused };
+        }
+        refused
+    })
+}
+
+/// @stick shown until its device, which @usb is, is unplugged; and if it is not known who reads it, that
 /// found out: [`Android::grace`] later nobody does.
 #[cfg(any(target_os = "android", target_os = "linux"))]
-fn follow(watch: abfs_block_source::usb::usbfs::Watch, stick: Stick, android: Android) {
+fn follow(usb: impl Device, stick: Stick, android: Android) {
     /// The wait has no end but the unplug: only how often it begins anew.
     const LONG: Duration = Duration::from_secs(3600);
     let device = stick.device.clone();
@@ -259,14 +292,14 @@ fn follow(watch: abfs_block_source::usb::usbfs::Watch, stick: Stick, android: An
     let follows = std::thread::Builder::new().name("abfs-stick".into());
     let follows = follows.spawn(move || {
         if reader == Reader::NotKnown {
-            let is_gone_within = |limit| watch.is_gone_within(limit);
+            let is_gone_within = |limit| usb.is_gone_within(limit);
             match stick::wait(android.grace, is_gone_within, android.has_one) {
                 Seen::Opened => read_by(&name, Reader::Android),
                 Seen::NotOpened => read_by(&name, Reader::Nobody),
                 Seen::Unplugged => {}
             }
         }
-        while !watch.is_gone_within(LONG) {}
+        while !usb.is_gone_within(LONG) {}
         forget(&name);
     });
     if let Err(e) = follows {
@@ -661,6 +694,9 @@ pub fn write_report(dir: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
     use crate::state::{Access, Disk, DiskState};
 
@@ -817,13 +853,17 @@ mod tests {
         grace: Duration::ZERO,
     };
 
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    fn watch(device: &impl std::os::fd::AsFd) -> abfs_block_source::usb::usbfs::Watch {
+        abfs_block_source::usb::usbfs::Watch::new(device.as_fd()).expect("a watch")
+    }
+
     /// `open_usb` on a regular file of @bytes: its error.
     #[cfg(any(target_os = "android", target_os = "linux"))]
     fn open_usb_file(test: &str, bytes: &[u8]) -> AppError {
-        use std::os::fd::AsFd;
         let scratch = Scratch::new(test, bytes);
         let file = std::fs::File::open(&scratch.0).expect("the scratch file");
-        open_usb_beside(NO_ANDROID, file.as_fd(), "/dev/bus/usb/001/002").unwrap_err()
+        open_usb_beside(NO_ANDROID, watch(&file), "/dev/bus/usb/001/002").unwrap_err()
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -846,7 +886,7 @@ mod tests {
         assert!(e.msg.starts_with(usb), "{e}");
         // A directory cannot be read.
         let dir = std::fs::File::open(std::env::temp_dir()).expect("the temporary directory");
-        let e = open_usb_beside(NO_ANDROID, std::os::fd::AsFd::as_fd(&dir), "dir").unwrap_err();
+        let e = open_usb_beside(NO_ANDROID, watch(&dir), "dir").unwrap_err();
         assert_eq!(e.kind, Kind::Io, "{e}");
         assert!(e.msg.starts_with("usb:dir: "), "{e}");
     }
@@ -869,24 +909,23 @@ mod tests {
     #[cfg(any(target_os = "android", target_os = "linux"))]
     #[test]
     fn a_stick_that_android_has_is_not_touched_and_can_be_tried_again() {
-        use std::os::fd::AsFd;
         let has_it = Android {
             has_one: || true,
             ..NO_ANDROID
         };
         // Its other end closed, a pipe tells what usbfs does at an unplug.
         let (device, plug) = std::io::pipe().expect("a pipe");
-        let e = open_usb_beside(has_it, device.as_fd(), "left").unwrap_err();
+        let e = open_usb_beside(has_it, watch(&device), "left").unwrap_err();
         // Anything done to it would have failed with another error.
         assert_eq!(e.msg, format!("usb:left: {}", texts::STICK_NOT_TOUCHED));
         assert_eq!(e.kind, Kind::Refused);
         assert_eq!(stick("usb:left"), Some(Stick::left("usb:left")));
         assert!(status().contains(texts::STICK_LEFT));
         // Once Android has none open the stick is looked at: here, that it is none.
-        let e = open_usb_beside(NO_ANDROID, device.as_fd(), "left").unwrap_err();
+        let e = open_usb_beside(NO_ANDROID, watch(&device), "left").unwrap_err();
         assert_ne!(e.kind, Kind::Refused, "{e}");
         assert_eq!(stick("usb:left"), None);
-        open_usb_beside(has_it, device.as_fd(), "left").unwrap_err();
+        open_usb_beside(has_it, watch(&device), "left").unwrap_err();
         assert!(stick("usb:left").is_some());
         drop(plug);
         assert!(comes_true(|| stick("usb:left").is_none()), "unplugged");
@@ -896,8 +935,6 @@ mod tests {
     #[test]
     fn a_stick_that_was_looked_at_is_followed_until_the_unplug_and_not_taken_again() {
         use crate::foreign::{Foreign, Found};
-        use abfs_block_source::usb::usbfs::Watch;
-        use std::os::fd::AsFd;
         let android = |has_one, grace| Android {
             has_one,
             grace,
@@ -927,17 +964,264 @@ mod tests {
         ] {
             let (device, plug) = std::io::pipe().expect("a pipe");
             let usb = format!("usb:{name}");
-            let watch = Watch::new(device.as_fd()).expect("a watch");
-            follow(watch, Stick::looked_at(&usb, Found::of(is)), android);
+            let known = Known::Found(Found::of(is));
+            follow(watch(&device), Stick::looked_at(&usb, known), android);
             let known = || stick(&usb).is_some_and(|s| s.reader == reader);
             assert!(comes_true(known), "{:?}", stick(&usb));
-            let e = open_usb_beside(NO_ANDROID, device.as_fd(), name).unwrap_err();
+            let e = open_usb_beside(NO_ANDROID, watch(&device), name).unwrap_err();
             assert_eq!(e.kind, Kind::Unsupported);
             assert!(e.msg.contains(texts::ONLY_BCACHEFS), "{e}");
             assert!(known(), "as before");
             drop(plug);
             assert!(comes_true(|| stick(&usb).is_none()), "{name}: unplugged");
         }
+    }
+
+    /// What a [`Fake`] was asked for.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[derive(Default)]
+    struct Asked {
+        takes: usize,
+        given_back: usize,
+        /// The threads that waited for the unplug.
+        waited: std::collections::HashSet<std::thread::ThreadId>,
+        is_unplugged: bool,
+    }
+
+    /// A simulated stick with the bytes of a disk.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[derive(Clone)]
+    struct Fake {
+        image: Vec<u8>,
+        faults: Vec<(abfs_usb_sim::When, abfs_usb_sim::Fault)>,
+        /// With which [`Device::take`] fails.
+        refuses: Option<fn() -> abfs_block_source::usb::usbfs::OpenError>,
+        asked: Arc<Mutex<Asked>>,
+        /// Counts the disks that are claimed.
+        claims: Arc<AtomicUsize>,
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    impl Fake {
+        /// A disk of 1 MiB with @marks, each at its place.
+        fn new(marks: &[(usize, &[u8])]) -> Fake {
+            let mut image = vec![0; 1 << 20];
+            for (at, mark) in marks {
+                image[*at..at + mark.len()].copy_from_slice(mark);
+            }
+            Fake {
+                image,
+                faults: Vec::new(),
+                refuses: None,
+                asked: Arc::default(),
+                claims: Arc::default(),
+            }
+        }
+
+        fn exfat() -> Fake {
+            Fake::new(&[(3, b"EXFAT   "), (510, &[0x55, 0xaa])])
+        }
+
+        fn asked(&self) -> MutexGuard<'_, Asked> {
+            self.asked.lock().expect("no panic")
+        }
+
+        fn counts(&self) -> (usize, usize) {
+            let asked = self.asked();
+            (asked.takes, asked.given_back)
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    impl Device for Fake {
+        type Disk = Claimed;
+
+        fn is_gone_within(&self, limit: Duration) -> bool {
+            self.asked().waited.insert(std::thread::current().id());
+            std::thread::sleep(limit.min(Duration::from_millis(2)));
+            self.asked().is_unplugged
+        }
+
+        fn take(
+            &self,
+            _: &str,
+        ) -> std::result::Result<Claimed, abfs_block_source::usb::usbfs::OpenError> {
+            self.asked().takes += 1;
+            if let Some(refuses) = self.refuses {
+                return Err(refuses());
+            }
+            let sim = abfs_usb_sim::UsbSim::new(self.image.clone(), 512).expect("a stick");
+            for (when, fault) in &self.faults {
+                sim.handle().schedule(*when, fault.clone());
+            }
+            self.claims.fetch_add(1, Ordering::SeqCst);
+            Ok(Claimed(sim, Arc::clone(&self.claims)))
+        }
+
+        fn give_back(&self) -> std::result::Result<bool, abfs_block_source::usb::usbfs::OpenError> {
+            assert_eq!(self.claims.load(Ordering::SeqCst), 0, "still claimed");
+            self.asked().given_back += 1;
+            Ok(true)
+        }
+    }
+
+    /// The simulated stick while we have it.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    struct Claimed(abfs_usb_sim::UsbSim, Arc<AtomicUsize>);
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    impl Drop for Claimed {
+        fn drop(&mut self) {
+            self.1.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    mod claimed {
+        use super::{Claimed, Duration};
+        use abfs_block_source::usb::{Pipe, TransferError, Transport};
+
+        type Result<T> = std::result::Result<T, TransferError>;
+
+        impl Transport for Claimed {
+            fn bulk_in(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize> {
+                self.0.bulk_in(buf, timeout)
+            }
+            fn bulk_out(&mut self, data: &[u8], timeout: Duration) -> Result<usize> {
+                self.0.bulk_out(data, timeout)
+            }
+            fn clear_halt(&mut self, pipe: Pipe) -> Result<()> {
+                self.0.clear_halt(pipe)
+            }
+            fn reset(&mut self, timeout: Duration) -> Result<()> {
+                self.0.reset(timeout)
+            }
+            fn get_max_lun(&mut self, timeout: Duration) -> Result<Option<u8>> {
+                self.0.get_max_lun(timeout)
+            }
+        }
+    }
+
+    /// Every read of the stick fails for good.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    fn unreadable() -> Vec<(abfs_usb_sim::When, abfs_usb_sim::Fault)> {
+        use abfs_block_source::usb::scsi::OP_READ_10;
+        use abfs_usb_sim::{Fault, Sense, When};
+        let medium_error = Sense {
+            key: 3,
+            asc: 0x11,
+            ascq: 0,
+        };
+        let fails = |n| (When::Op(OP_READ_10, n), Fault::Sense(medium_error));
+        (0..100).map(fails).collect()
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_without_a_sign_of_bcachefs_is_given_back_whatever_failed() {
+        use abfs_block_source::usb::scsi::OP_TEST_UNIT_READY;
+        use abfs_block_source::usb::usbfs::OpenError;
+        use abfs_usb_sim::{Fault, Sense, When};
+        let no_medium = Sense {
+            key: 2,
+            asc: 0x3a,
+            ascq: 0,
+        };
+        let claimed_by_another = || OpenError::Claim {
+            interface: 0,
+            errno: 16,
+        };
+        let cases = [
+            ("other", Fake::exfat(), "exFAT"),
+            (
+                "claim",
+                Fake {
+                    refuses: Some(claimed_by_another),
+                    ..Fake::exfat()
+                },
+                "another app",
+            ),
+            (
+                "no-card",
+                Fake {
+                    faults: (0..100)
+                        .map(|n| (When::Op(OP_TEST_UNIT_READY, n), Fault::Sense(no_medium)))
+                        .collect(),
+                    ..Fake::exfat()
+                },
+                "It could not be looked at",
+            ),
+            (
+                "unreadable",
+                Fake {
+                    faults: unreadable(),
+                    ..Fake::exfat()
+                },
+                "It could not be looked at",
+            ),
+        ];
+        for (name, usb, says) in cases {
+            open_usb_beside(NO_ANDROID, usb.clone(), name).unwrap_err();
+            assert_eq!(usb.counts(), (1, 1), "{name}: taken, given back");
+            let is = stick(&format!("usb:{name}")).expect(name);
+            assert!(is.text().contains(says), "{name}: {}", is.text());
+            // Not taken away again before the next plug-in.
+            let e = open_usb_beside(NO_ANDROID, usb.clone(), name).unwrap_err();
+            assert!(e.msg.contains(says), "{e}");
+            assert_eq!(usb.counts(), (1, 1), "{name}: left alone");
+            usb.asked().is_unplugged = true;
+            let is_gone = || stick(&format!("usb:{name}")).is_none();
+            assert!(comes_true(is_gone), "{name}: unplugged");
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_that_is_ours_or_was_not_taken_is_not_given_back() {
+        use abfs_block_source::usb::usbfs::OpenError;
+        use bcachefs_kernel::sb::io::BCHFS_MAGIC;
+        // The mark of a superblock and nothing else of one.
+        let ours = Fake::new(&[(4096 + 24, &BCHFS_MAGIC)]);
+        let still_androids = || OpenError::Disconnect {
+            interface: 0,
+            errno: 13,
+        };
+        let untouched = Fake {
+            refuses: Some(still_androids),
+            ..Fake::exfat()
+        };
+        for (name, usb) in [("ours", ours), ("untouched", untouched)] {
+            for takes in 1..3 {
+                open_usb_beside(NO_ANDROID, usb.clone(), name).unwrap_err();
+                assert_eq!(usb.counts(), (takes, 0), "{name}");
+                assert_eq!(stick(&format!("usb:{name}")), None, "{name}");
+            }
+        }
+    }
+
+    /// Runs itself in a process of its own, as the engine stops for all.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stopped_engine_keeps_only_what_is_bcachefs() {
+        use bcachefs_kernel::sb::io::BCHFS_MAGIC;
+        const CHILD: &str = "ABFS_TEST_STOPPED";
+        if std::env::var_os(CHILD).is_some() {
+            abfs_android_glue::run(|| panic!("the engine stops")).expect_err("a panic");
+            let ours = Fake::new(&[(4096 + 24, &BCHFS_MAGIC)]);
+            for (name, usb, back) in [("other", Fake::exfat(), 1), ("ours", ours, 0)] {
+                open_usb_beside(NO_ANDROID, usb.clone(), name).unwrap_err();
+                assert_eq!(usb.counts(), (1, back), "{name}");
+            }
+            return;
+        }
+        let name = "api::tests::a_stopped_engine_keeps_only_what_is_bcachefs";
+        let child = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .expect("a child");
+        let said = String::from_utf8_lossy(&child.stderr);
+        assert!(child.status.success(), "{said}");
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]

@@ -178,6 +178,13 @@ pub enum OpenError {
     Connect { interface: u8, errno: i32 },
 }
 
+impl OpenError {
+    /// Whether the interface is left without the kernel's driver, which only [`Watch::give_back`] binds again.
+    pub fn is_unbound(&self) -> bool {
+        matches!(self, OpenError::Claim { .. } | OpenError::Connect { .. })
+    }
+}
+
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let os = |e: &i32| std::io::Error::from_raw_os_error(*e);
@@ -409,6 +416,11 @@ impl Watch {
     pub fn new(fd: BorrowedFd<'_>) -> Result<Watch, OpenError> {
         let fd = fcntl_dupfd_cloexec(fd, 0).map_err(|e| OpenError::Dup(e.raw_os_error()))?;
         Ok(Watch { fd })
+    }
+
+    /// The device's disk taken from the kernel's driver.
+    pub fn take(&self, name: &str) -> Result<Usbfs, OpenError> {
+        Usbfs::open(self.fd.as_fd(), name)
     }
 
     /// Waits for the unplug, at most for @limit; whether it came. A device that can no longer be asked is

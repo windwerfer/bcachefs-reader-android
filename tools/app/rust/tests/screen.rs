@@ -8,7 +8,7 @@ use abfs_app::losses::{Count, Counts, Entry, Listed, Missing, Part, What};
 use abfs_app::rescue::{Offer, Rescue};
 use abfs_app::screen::Screen;
 use abfs_app::state::{Access, Disk, DiskState, Failure, Snapshot};
-use abfs_app::stick::{Reader, Stick};
+use abfs_app::stick::{Known, Reader, Stick};
 use abfs_fs_read::{Cause, Doubt, DoubtKind, SubvolInum};
 use abfs_ui::egui::{Context, RawInput, Theme, vec2};
 use abfs_ui::{Action, PAGE, Warning, texts};
@@ -239,7 +239,7 @@ fn a_stick_that_is_not_ours_is_on_the_screen_and_in_the_text() {
     let snapshot = Snapshot {
         sticks: vec![Stick {
             device: "usb:\n3".into(),
-            found: None,
+            known: Known::NotTouched,
             reader: Reader::Android,
         }],
         ..Snapshot::default()

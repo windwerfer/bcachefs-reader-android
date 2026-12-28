@@ -18,6 +18,12 @@ moved unchanged.
 - **The test image with snapshots is made by a program of ours** (`abfs-make-snapshots` in `tools/host-smoke`), as `bcachefs format` makes none and the other way needs a
   mount. It opens regular files only, and is not part of the app. Its files share data that is in the image already, so that it writes no file data.
 
+## 2026-12-28: taken by session names (that stick, after a review)
+
+- **Given back after every failure** once usb-storage was unbound: the claim, the first commands, a read, a stopped engine. Kept is only a disk with the mark
+  of a bcachefs, which is looked for once more, without the engine, if the error does not tell. The reason is on the screen, and the stick is not taken again before
+  the next plug-in. A card reader without a card is such a stick too, and gets the notification; a card put in later is Android's.
+
 ## 2026-12-28: taken by session names (a stick that Android or nobody reads)
 
 What happened until now, read in our code: Android starts our activity for a mass-storage device, or the user does. For each one `UsbVolumes.openAll`

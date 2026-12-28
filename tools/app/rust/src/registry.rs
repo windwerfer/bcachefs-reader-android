@@ -1143,8 +1143,18 @@ pub struct Opened {
 pub struct Refused {
     pub error: AppError,
     pub disk: Option<Box<Disk>>,
-    /// What else the disk has, if it was read and is not one of bcachefs.
-    pub not_ours: Option<Box<Found>>,
+    pub holds: Holds,
+}
+
+/// What is known of a disk that was not opened.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Holds {
+    /// It could not be read, or not far enough.
+    #[default]
+    NotKnown,
+    /// It has a mark of a bcachefs on all of it.
+    Bcachefs,
+    Other(Box<Found>),
 }
 
 impl From<AppError> for Refused {
@@ -1152,7 +1162,7 @@ impl From<AppError> for Refused {
         Refused {
             error,
             disk: None,
-            not_ours: None,
+            holds: Holds::NotKnown,
         }
     }
 }
@@ -1192,11 +1202,14 @@ impl Registry {
             .map_err(|e| foreign::refusal(dev.source.as_ref(), device, &e))?;
         let root_id = uuid_text(&sb.uuid);
         if self.volumes.iter().any(|v| v.uuid == sb.uuid) {
-            return Err(AppError::new(
+            let error = AppError::new(
                 Kind::Unsupported,
                 format!("{root_id}: a filesystem of this UUID is open already"),
-            )
-            .into());
+            );
+            return Err(Refused {
+                holds: Holds::Bcachefs,
+                ..error.into()
+            });
         }
         let lists = &self.lists;
         let refused = |e: &abfs_fs_read::Error, otherwise| {
@@ -1215,6 +1228,7 @@ impl Registry {
             disk.listed = lists_of(lists).refused(Key::of(&sb));
             Refused {
                 disk: Some(Box::new(disk)),
+                holds: Holds::Bcachefs,
                 ..error.into()
             }
         };

@@ -291,6 +291,7 @@ mod tests {
     use crate::losses::{Count, Counts, Listed};
     use crate::rescue::Offer;
     use crate::settings::Settings;
+    use crate::stick::Known;
 
     fn disk(id: &str, state: DiskState) -> Disk {
         Disk {
@@ -614,7 +615,7 @@ mod tests {
     fn stick(device: &str, reader: Reader) -> Stick {
         Stick {
             reader,
-            ..Stick::looked_at(device, Found::of(Foreign::Apfs))
+            ..Stick::looked_at(device, Known::Found(Found::of(Foreign::Apfs)))
         }
     }
 

@@ -246,6 +246,11 @@ pub const NOTHING_KNOWN_IN_PARTITIONS: &str =
 pub const BCACHEFS_IN_A_PARTITION: &str = "It has bcachefs in a partition. This version of bcachefs reader only \
     opens a disk that has bcachefs on all of it, without partitions.";
 
+/// Of a stick at which looking ended with the error @e.
+pub fn stick_failed(e: &str) -> String {
+    format!("It could not be looked at: {e}. To try again, unplug it and plug it in again.")
+}
+
 pub fn formatted_with(name: &str) -> String {
     format!("It is formatted with {name}.")
 }

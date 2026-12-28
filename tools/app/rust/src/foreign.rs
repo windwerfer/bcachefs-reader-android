@@ -10,7 +10,7 @@ use bcachefs_kernel::os::block_source::{BlockSource, SourceError};
 use bcachefs_kernel::sb::io::{BCACHE_MAGIC, BCHFS_MAGIC};
 
 use crate::error::{AppError, Kind, source_kind};
-use crate::registry::Refused;
+use crate::registry::{Holds, Refused};
 
 /// The start of the disk that is looked at: all marks but btrfs's are in it.
 const START_BYTES: usize = 8192;
@@ -487,6 +487,11 @@ fn parts(source: &dyn BlockSource, start: &Start) -> Result<Vec<Part>, SourceErr
     Ok(parts)
 }
 
+/// Whether the disk @source can be read as far as a mark of a bcachefs on all of it.
+pub fn is_bcachefs(source: &dyn BlockSource) -> bool {
+    Start::read(source, 0).is_ok_and(|start| start.is_bcachefs())
+}
+
 /// The error for the disk @source, named @device, whose bcachefs superblock could not be read for @e:
 /// what else is there, unless a read failed or there is a superblock of bcachefs after all.
 pub fn refusal(source: &dyn BlockSource, device: &str, e: &Error) -> Refused {
@@ -505,7 +510,10 @@ pub fn refusal(source: &dyn BlockSource, device: &str, e: &Error) -> Refused {
         Err(e) => return failed(e),
     };
     if start.is_bcachefs() {
-        return superblock;
+        return Refused {
+            holds: Holds::Bcachefs,
+            ..superblock
+        };
     }
     if let Err(e) = start.read_btrfs(source, 0) {
         return failed(e);
@@ -518,7 +526,7 @@ pub fn refusal(source: &dyn BlockSource, device: &str, e: &Error) -> Refused {
     let text = text(&marks, start.has_layout());
     let error = AppError::new(Kind::Unsupported, format!("{device}: {text}"));
     Refused {
-        not_ours: Some(Box::new(Found { marks, parts })),
+        holds: Holds::Other(Box::new(Found { marks, parts })),
         ..error.into()
     }
 }

@@ -7,6 +7,8 @@
 use std::time::{Duration, Instant};
 
 use abfs_android_glue::{Priority, log};
+use abfs_block_source::usb::Transport;
+use abfs_block_source::usb::usbfs::{OpenError, Usbfs, Watch};
 use abfs_ui::texts;
 
 use crate::foreign::Found;
@@ -43,12 +45,48 @@ pub enum Reader {
     Nobody,
 }
 
+/// A USB device as Android gave it to us.
+pub(crate) trait Device: Send + 'static {
+    type Disk: Transport + Send + 'static;
+    /// As [`Watch::is_gone_within`].
+    fn is_gone_within(&self, limit: Duration) -> bool;
+    /// As [`Watch::take`].
+    fn take(&self, name: &str) -> Result<Self::Disk, OpenError>;
+    /// As [`Watch::give_back`].
+    fn give_back(&self) -> Result<bool, OpenError>;
+}
+
+impl Device for Watch {
+    type Disk = Usbfs;
+
+    fn is_gone_within(&self, limit: Duration) -> bool {
+        Watch::is_gone_within(self, limit)
+    }
+
+    fn take(&self, name: &str) -> Result<Usbfs, OpenError> {
+        Watch::take(self, name)
+    }
+
+    fn give_back(&self) -> Result<bool, OpenError> {
+        Watch::give_back(self)
+    }
+}
+
+/// What we know of a disk that is not ours.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Known {
+    /// It was not looked at, so it can be tried again.
+    NotTouched,
+    /// The error that ended the look.
+    Unread(String),
+    Found(Found),
+}
+
 /// A USB disk that is not ours, as long as it is plugged in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stick {
     pub device: String,
-    /// None: it was not looked at.
-    pub found: Option<Found>,
+    pub known: Known,
     pub reader: Reader,
 }
 
@@ -57,22 +95,21 @@ impl Stick {
     pub(crate) fn left(device: &str) -> Stick {
         Stick {
             device: device.into(),
-            found: None,
+            known: Known::NotTouched,
             reader: Reader::Android,
         }
     }
 
     /// One that was looked at. What Android opens on every device is its business, also if we do not see it do
     /// so: a word of ours beside Android's own would be wrong with every such stick.
-    pub(crate) fn looked_at(device: &str, found: Found) -> Stick {
-        let reader = if found.is_androids() {
-            Reader::Android
-        } else {
-            Reader::NotKnown
+    pub(crate) fn looked_at(device: &str, known: Known) -> Stick {
+        let reader = match &known {
+            Known::Found(found) if found.is_androids() => Reader::Android,
+            _ => Reader::NotKnown,
         };
         Stick {
             device: device.into(),
-            found: Some(found),
+            known,
             reader,
         }
     }
@@ -85,12 +122,14 @@ impl Stick {
     }
 
     pub fn text(&self) -> String {
-        match (&self.found, self.reader) {
-            (None, _) => texts::STICK_NOT_TOUCHED.into(),
-            (Some(found), Reader::Android) => {
-                format!("{} {}", found.text(), texts::IN_THE_FILES_APP)
-            }
-            (Some(found), _) => found.text(),
+        let what = match &self.known {
+            Known::NotTouched => return texts::STICK_NOT_TOUCHED.into(),
+            Known::Unread(e) => texts::stick_failed(e),
+            Known::Found(found) => found.text(),
+        };
+        match self.reader {
+            Reader::Android => format!("{what} {}", texts::IN_THE_FILES_APP),
+            Reader::NotKnown | Reader::Nobody => what,
         }
     }
 }
