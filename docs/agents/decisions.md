@@ -6,6 +6,17 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: a stick with bcachefs and something else on it: the app asks
+
+Owner decision (Thomas, 2026-12-28), for the support of partitions (G27). Only Android or our app can have a USB stick at one time, never both. So:
+
+- **A stick with a bcachefs partition and another one:** the app asks whether the user wants to use the bcachefs partition or not.
+- **The question always has a checkbox,** "Don't ask again for this stick", with a note in brackets that this can be changed in the app's settings.
+- **The settings get a list of all known drives,** each with one of three choices: default (ask), ignore, always (open it with bcachefs reader).
+
+Adds to "a stick is opened only when Android has looked and found nothing" below: that entry stays the rule for every stick for which the user has not chosen otherwise.
+How the app learns of the bcachefs partition while Android has the stick, and when it is safe to take it, is for the plan (plan-partitions.md) to say; texts are not final.
+
 ## 2026-12-28: the Java and the contracts for the rule about sticks
 
 Owner decision (Thomas, 2026-12-28), on the entry below: the Java of the app may grow by 13 lines (1059 to 1072; no library, no permission), so that a stick
