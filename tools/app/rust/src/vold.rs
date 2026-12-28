@@ -86,6 +86,8 @@ impl Limits {
 /// How long Android must have said the same of a disk until it is free. The first time that we ask, a disk without a
 /// volume may be one that the user has formatted just now.
 const FIRST: Duration = Duration::from_secs(2);
+/// Not of one plugged in at most so long before we were started for it: nobody can have it formatted by then.
+const FRESH: Duration = Duration::from_secs(10);
 /// Later, as when we saw it come into the list: the program that reads the partitions took 0.03 s on the owner's tablet.
 const LATER: Duration = Duration::from_millis(500);
 /// When its volumes went, as they do while it is formatted.
@@ -157,7 +159,10 @@ impl History {
             from: now,
             limits: Limits::NEW,
             listed: None,
-            needs: FIRST,
+            needs: match age {
+                Some(age) if age <= FRESH => Duration::ZERO,
+                _ => FIRST,
+            },
             had_volumes: false,
             was_in_use: false,
             silent: None,
@@ -523,13 +528,24 @@ mod tests {
         let has = |volumes| disks(vec![disk(port, volumes)]);
         let without = has(&[]);
         let limit = Limits::NEW.found;
-        for age in [None, Some(Duration::from_millis(1800)), Some(LONG)] {
-            // The first that is heard of it, perhaps while it is formatted.
+        let just_now = Duration::from_millis(1800);
+        for (age, rest) in [
+            // Just plugged in: only what is left of the two seconds since then.
+            (Some(just_now), limit - just_now),
+            (Some(limit), Duration::ZERO),
+            (Some(FRESH), Duration::ZERO),
+            // Perhaps it is being formatted.
+            (Some(FRESH + MOMENT), FIRST),
+            (Some(LONG), FIRST),
+            (None, FIRST),
+        ] {
             for word in [&without, &has(&[6])] {
                 let mut history = History::new(age);
-                let end = history.began + FIRST;
-                assert_eq!(history.judge(word, port, history.began), Soon, "{age:?}");
-                assert_eq!(history.judge(word, port, end - MOMENT), Soon, "{age:?}");
+                let end = history.began + rest;
+                if !rest.is_zero() {
+                    assert_eq!(history.judge(word, port, history.began), Soon, "{age:?}");
+                    assert_eq!(history.judge(word, port, end - MOMENT), Soon, "{age:?}");
+                }
                 assert_eq!(history.judge(word, port, end), free, "{age:?}");
             }
             // One that is not in the list was not looked at, which has no end.

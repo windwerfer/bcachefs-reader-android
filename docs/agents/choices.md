@@ -27,7 +27,7 @@ How the owner's rule of the day ("a stick is opened only when Android has looked
   Android 10, 13, 15 and 16). It is asked only within the native calls `UsbVolumes.open` and `DiskService.notice`, on their Java threads.
 - **The states** (`VolumeInfo`, the same in 10 and 16): 6 is "cannot be mounted"; 0, 1, 7 and 8 are not decided yet; every other number, one we do not know too, is Android's.
 - **"Not in the list" is not "nothing found".** Not in the list is in doubt, as a check is. In the list without a volume is "nothing found" from 2 s after the
-  plug-in on, and only when Android has said the same for some time: 2 s the first time that we ask, as the user may have it formatted just now; 0.5 s later on, as when it came into the
+  plug-in on, and only when Android has said the same for some time: 2 s the first time that we ask, as the user may have it formatted just now, but not if it was plugged in at most 10 s before our start; 0.5 s later on, as when it came into the
   list; 30 s if it had volumes and they went. There is no better sign: vold makes the entry before it starts `sgdisk` (`VolumeManager::handleBlockEvent`,
   `Disk::create`), `DiskInfo.volumeCount` is 0 before and after and is closed to apps, and `onDiskScanned` is closed to apps that target Android 12 or later.
 - **The time of the plug-in** is the change time of the device's node: made at the plug-in, and set later only by transfers through usbfs, so that we wait too long at most, never too

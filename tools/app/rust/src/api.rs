@@ -1865,6 +1865,30 @@ mod tests {
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
     #[test]
+    fn a_stick_just_plugged_in_is_taken_two_seconds_after_that() {
+        use bcachefs_kernel::sb::io::BCHFS_MAGIC;
+        let _one = one_at_a_time();
+        let before = Duration::from_millis(1800);
+        let ours = Fake {
+            age: Some(before),
+            ..Fake::new(&[(4096 + 24, &BCHFS_MAGIC)])
+        };
+        open_usb_beside(&free, ours.clone(), "fresh").unwrap_err();
+        assert_eq!(ours.counts(), (1, 0));
+        let table = snapshot().timetables[0].clone();
+        let taken = table
+            .lines
+            .iter()
+            .find_map(|l| l.strip_suffix(" ms: taken"));
+        let after: u64 = taken.expect("a time").parse().expect("a number");
+        let after = before + Duration::from_millis(after);
+        println!("taken {} ms after the plug-in", after.as_millis());
+        let two = Duration::from_secs(2);
+        assert!(after >= two && after < before + two, "{table:?}");
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
     fn a_disk_that_gets_a_driver_before_it_is_taken_is_androids_to_judge() {
         let _one = one_at_a_time();
         for state in [0, 1] {
