@@ -18,6 +18,9 @@ Adds to "a stick is opened only when Android has looked and found nothing" below
 Added by the owner the same day: the question says why it is asked: only Android or our app can have the stick at one time, so the user can use either the other
 partition, named by its kind where the app knows it, or the bcachefs one.
 
+Also added the same day: if the app cannot know of a bcachefs partition because Android has mounted the other one, it does not guess. Its screen has a button for such a
+stick, "Check this stick for bcachefs partitions", with a warning that the stick is ejected from Android for it and that nothing should be writing to it.
+
 How the app learns of the bcachefs partition while Android has the stick, and when it is safe to take it, is for the plan (plan-partitions.md) to say; texts are not final.
 
 ## 2026-12-28: the Java and the contracts for the rule about sticks
