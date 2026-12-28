@@ -6,6 +6,13 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: we do not repair bcachefs
+
+Owner decision (Thomas, 2026-12-28), for all three readers. We stay very close to upstream and change its files only where that is absolutely necessary for the engine to run on our
+system. What Linux has as well is upstream's to change: reported if it is important, one report at a time, sent by the owner. If something hits our users really hard, we first look
+for a way around it in our own code, or have it changed upstream; a change of our own is the last resort. The tests with damaged images stay: our own code has to answer such an image
+with an error. Which patches of the present series stay under this rule is settled with the owner, at the latest with the next move of the pin.
+
 ## 2026-12-28: the switch for the pop-up is on the main screen
 
 Owner decision (Thomas, 2026-12-28), confirms the entry below after the log of the day showed that Android's pop-up came for a stick with exFAT and NTFS too, 1.3 s before Android
