@@ -23,6 +23,22 @@ moved unchanged.
 - **Given back after every failure** once usb-storage was unbound: the claim, the first commands, a read, a stopped engine. Kept is only a disk with the mark
   of a bcachefs, which is looked for once more, without the engine, if the error does not tell. The reason is on the screen, and the stick is not taken again before
   the next plug-in. A card reader without a card is such a stick too, and gets the notification; a card put in later is Android's.
+- **FAT or exFAT in a partition counts as Android's only if vold takes that type** (`Disk::readPartitions`, android16-release): in an MBR 06, 07, 0b, 0c and 0e, in a
+  GPT basic data. In any other nobody reads it. Partitions inside an extended one are not looked at.
+- **Of bcachefs and FAT on one stick** the screen says that the Files app does not show the files on bcachefs. As long as it is not known who reads a stick,
+  its title is "This stick is given back to Android".
+- **A stick that nobody reads is thought of again every 5 s**, while it is plugged in: one read of the app's table of mounts. If Android has a USB disk open then, the
+  notification goes. Which disk that is cannot be told, so the text says "if it is this one". One thread a stick does this, and sees the unplug.
+- **The wait of 5 s is not safe, and stays as it is until the owner has decided.** Measured by the manager on the owner's tablet (Android's log, 2026-12-28), without our app, a
+  stick with exFAT and NTFS, from the plug-in on: sgdisk at 1.17 s; exFAT checked from 1.22 s and mounted at 1.40 s; then fsck.ntfs from 1.42 s to 12.55 s, which writes, and only
+  then the mount. So "not mounted within 5 s" does not mean that Android has no use for a stick: one with NTFS alone, or a FAT or exFAT one with a long check, is taken from it in the
+  middle of a write. This Android opens NTFS too, which the published source does not.
+- **Looked at for it and not built:** counting the time from the plug-in by the change time of the device's node (usbfs sets that at transfers only, `usbdev_do_ioctl`), and
+  taking a stick within usb-storage's first second. Neither helps against the above; and Android started our activity 1.8 s after the plug-in.
+- **A sign that vold is checking a volume, read in Android's source, not tried:** `StorageManager.getVolumes()` gives each volume's state (`VolumeInfo.getState()`: 0 unmounted, 1 checking,
+  2 mounted, 6 cannot be mounted), also of volumes hidden from apps; `VolumeBase::mount` sets "checking" before the check begins. `StorageManagerService.getVolumes` asks for no permission
+  (read in 10, 13, 15 and 16). It is not in the public SDK, but marked `@UnsupportedAppUsage` without a limit by target version, as are `getDisks()`, `getState()`, `getType()` and `getDisk()`: an app can call
+  it, and Android may take it away. The public ways do not have it: the broadcasts and callbacks are sent only for visible volumes, or need a permission for system apps.
 
 ## 2026-12-28: taken by session names (a stick that Android or nobody reads)
 

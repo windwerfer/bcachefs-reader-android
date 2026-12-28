@@ -107,4 +107,5 @@ on this tablet.
   when the app releases the interface. The stick has no kernel driver until it is plugged in again (no
   `USBDEVFS_CONNECT`: choices.md, g5-s4-usbfs; review-goal5 finding 22). For a read-only app that is harmless, and it
   keeps the disk from the system (G30). What the system does with a stick left without a driver was not looked at.
+  Since 2026-12-28 this is so only for a stick with bcachefs: any other is given back with `USBDEVFS_CONNECT` (choices.md, session names).
 - Done through the smoke app, not the DocumentsProvider app (`tools/app`). That one has not run on the tablet (S9).

@@ -1,6 +1,6 @@
 # Block-source contract
 
-> **Status:** draft · **Last updated:** 2026-12-24
+> **Status:** draft · **Last updated:** 2026-12-28
 
 A block source is where the engine's bytes come from. There are two:
 
@@ -72,6 +72,7 @@ Through the trait the engine opens nothing itself. Read-only rests on these laye
    `UsbDeviceConnection` (usbfs) it reads the device's descriptors, unbinds the kernel's driver
    from the interface and claims it, then sends only bulk transfers carrying layer 1's
    allow-listed commands and the control requests of Bulk-Only (GET MAX LUN, reset, clear halt).
+   A disk on which no bcachefs was seen is released and given back to the kernel's driver.
 
 ## Error model
 
@@ -107,6 +108,7 @@ A source's constructor and its *read at* return a `Result`. The error says which
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-28 | none: the brief (names) | Read-only layer 5: a disk that is not ours is given back to the kernel's driver (factual) |
 | 2026-12-24 | none: the brief (d3-fix) | Read-only layer 4: the open option `errors` ([gaps](../gaps.md) G39; factual) |
 | 2026-12-24 | "how we write about bcachefs", "the notes on the engine are kept outside the repository" | Read-only layer 4: wording only |
 | 2026-12-23 | none: the brief (engine patch 0021) | Read-only layer 4: why `read_entire_journal` is set (factual) |

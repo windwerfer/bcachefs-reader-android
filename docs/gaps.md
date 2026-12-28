@@ -352,20 +352,27 @@ Withdrawn: it concerned tooling outside this repository.
   when it was plugged in (observation, not a log line: the runs started with the stick in).
   Other Android versions and vendors are not measured. Owner decision 2026-12-20: the app takes
   over the stick and detaches usb-storage; no NotificationListenerService in the MVP.
-- **Since 2026-12-28** (owner decision; [choices](agents/choices.md)) Android has 5 s to open a stick before we take it, and one
-  without bcachefs is given back to it. Built on a guess, that an app sees Android's mounts, and never run. If it is wrong, an
-  exFAT stick is taken from Android for a moment, as before, but then given back; no notification comes for it. Known limits:
+- **Since 2026-12-28** (owner decision; [choices](agents/choices.md)) Android has 5 s, from our start on, to open a stick before we take it, and one
+  on which we saw no bcachefs is given back to it, whatever failed. This was never run. It needs that an app sees Android's mounts: on the TB336FU, Android 16, the
+  app's process sees that of the SD card (`179:1 ... /mnt/media_rw/... exfat /dev/block/vold/public:179,1`, 2026-12-28); a USB stick's was not looked for yet. If it is not there, an
+  exFAT stick is taken from Android for a moment, as before, but then given back; no notification comes for it. Measured the same day with the bcachefs stick (Android's log):
+  1.0 s after the plug-in vold looks for partitions, after 1.8 s our activity starts. 
+- **The wait is not safe** (measured on the same tablet and day without our app, a stick with exFAT and NTFS): exFAT was mounted 1.40 s after the plug-in, but `fsck.ntfs` ran from 1.42 s to
+  12.55 s, and it writes; the mount came after it. A stick with NTFS alone, or one whose check takes long, is not mounted after 5 s, and our app then takes it in the middle of a
+  write. The notification "can't be read" also comes too early for it, and goes when Android has it. The way out is the owner's to decide; a sign that Android is checking: choices, session names.
+- Known limits:
   - stock Android offers to set up, that is to format, a disk that it does not know. A bcachefs stick is left to it for these 5 s, and a stick that
     nobody can read from when it is given back on;
   - with an exFAT stick connected too, a bcachefs or an Apple stick is not looked at, without a notification: the screen says what to do;
-  - a large stick whose check by Android takes longer than 5 s is taken in the middle of it;
+  - after "nobody reads it", any USB disk that Android opens ends the notification, also another one: the screen says "if it is this one";
   - a stick ejected in Android's settings but still plugged in is looked at, and so mounted again, if our app is started then;
   - if Android freezes or ends our process, the notification may outlast the unplug, until our app runs again (G29).
 - **To see on the tablet:** (1) exFAT stick, our app closed: whether the log has "Android has opened a USB disk" or, after 5 s, "given back"; no notification of ours, the files in the Files app;
   the same with the stick in before the app starts. (2) `cat /proc/PID/mountinfo` of our process (`run-as`, debug build) with the stick mounted: the
   line `/dev/block/vold/public:8,`. (3) How long after the plug-in it is there. (4) A stick with APFS or ext4: "given back to the system", the
   notification after about 10 s, gone at the unplug, also with our app in the background for some minutes; what Android says beside it. (5) The bcachefs stick:
-  opens after about 5 s; whether Android offers to set it up meanwhile. (6) A stick with a partition table and FAT.
+  opens after about 5 s; whether Android offers to set it up meanwhile. (6) A stick with a partition table and FAT. (7) A card reader without a card: given back, and what
+  the screen says. (8) A stick that nobody reads, formatted by Android: the notification goes.
 - The system's own handling of a mass-storage device (the kernel driver, vold, a "set up" or
   format notification) is outside our app. The owner's test stick must never be set up or formatted
   by the system; the procedure in plan-goal5 3.4 says so.
