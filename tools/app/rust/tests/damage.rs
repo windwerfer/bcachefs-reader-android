@@ -15,7 +15,8 @@
 //! - each such node of the unclean image unreadable, for good and the first time only. A wrong
 //!   answer needs the failed read known by then, and the sound disk is never called damaged;
 //! - the same with the place of the newest flush in its journal, without which an older state is read;
-//! - a journal too long to be read whole, with one of its buckets empty (`check_long_journal`).
+//! - a journal too long to be read whole, with one of its buckets empty or misnumbered (`check_long_journal`);
+//! - a block of the newest bucket lost, in a journal that is read whole (`check_journal_hole`).
 //!
 //! A file that cannot be trusted is not opened (plan-damage D2), so no case gives out a file with
 //! wrong bytes, or one the undamaged image does not have. What a second child reads of the same case
@@ -1726,6 +1727,39 @@ fn kinds_ended(name: &str, total: &Total) {
         "damage: kinds: ok: {name}: files held back: {}",
         tallies_text(&total.held)
     );
+}
+
+/// The unclean image as it was after a flush with room after it in its bucket, then a block lost and one more entry.
+/// The journal is read whole. If that entry was flushed, something that was saved is not shown: unread. If it is
+/// torn or was never flushed, a plain pull left it: all right.
+fn check_journal_hole(image: &Path, journal: &[Entry]) {
+    let bytes = std::fs::read(image).unwrap();
+    let sb = Sb::<Unvalidated>::from_bytes(&bytes[SB_AT..]).unwrap();
+    let bucket = usize::from(sb_member(sb, 0).unwrap().bucket_size.get()) * SECTOR;
+    let block = usize::from(sb.block_size.get()) * SECTOR;
+    let after = |e: &Entry| (e.at + e.len).next_multiple_of(block);
+    let room = |e: &Entry| after(e) + 2 * block <= e.at - e.at % bucket + bucket;
+    let last = journal.iter().rposition(|e| e.flush && room(e)).unwrap();
+    // One without keys, in one block.
+    let mut entry = bytes[journal[last].at..][..size_of::<Head<Jset>>()].to_vec();
+    // Its u64s: after the number, the version and the flags.
+    entry[offset_of!(Head<Jset>, seq) + 16..][..4].fill(0);
+    let gone = journal[last + 1..]
+        .iter()
+        .map(|e| (e.at as u64, vec![0; e.len]));
+    let after = after(&journal[last]) as u64;
+    for (flush, torn) in [(true, false), (true, true), (false, false)] {
+        let more = [
+            (after, vec![0; block]),
+            (after + block as u64, entry_after(&entry, 2, flush, torn)),
+        ];
+        let shown = open_own(image, gone.clone().chain(more).collect(), Vec::new());
+        let saved = flush && !torn;
+        let state = [DiskState::NoDamageRecorded, DiskState::Unread][usize::from(saved)];
+        assert_eq!(shown.state(), state, "flushed {flush}, torn {torn}");
+        shown.close();
+    }
+    println!("damage: unclean, a hole in the newest bucket: ok: unread if a flush is after it");
 }
 
 /// The unclean image with the newest flush of its journal saying that the entries before it are to be replayed too, as
@@ -4519,9 +4553,40 @@ fn journal_buckets(image: &Path, head: &[u8]) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// The bytes of the entry with the highest number in the journal bucket of 1 MiB that begins at @at in @image.
+fn last_entry(image: &Path, magic: u64, at: u64) -> Vec<u8> {
+    let mut bucket = vec![0u64; (1 << 20) / size_of::<u64>()];
+    let bytes = plain_bytes_mut(&mut bucket[..]);
+    let file = std::fs::File::open(image).unwrap();
+    file.read_exact_at(bytes, at).unwrap();
+    let last = bytes
+        .chunks(4096)
+        .enumerate()
+        .filter(|(_, block)| cast_plain::<Head<Jset>>(block).unwrap().magic.get() == magic)
+        .max_by_key(|(_, block)| cast_plain::<Head<Jset>>(block).unwrap().seq.get())
+        .unwrap()
+        .0;
+    let entry = Jset::<Unvalidated>::from_bytes(&bytes[last * 4096..]).unwrap();
+    let len = size_of_val(entry);
+    bytes[last * 4096..][..len].to_vec()
+}
+
+/// @entry as one written @more entries later, @flush or not; @torn: with a wrong checksum.
+fn entry_after(entry: &[u8], more: u64, flush: bool, torn: bool) -> Vec<u8> {
+    let mut room = vec![0u64; entry.len().div_ceil(size_of::<u64>())];
+    let made = plain_bytes_mut(&mut room[..]);
+    made[..entry.len()].copy_from_slice(entry);
+    let jset = Jset::<Unvalidated>::from_bytes_mut(made).unwrap();
+    jset.seq = (jset.seq.get() + more).into();
+    jset.set_no_flush(!flush);
+    jset.csum = csum_vstruct(None, jset.csum_type(), jset.nonce(), jset);
+    made[0] ^= u8::from(torn);
+    made[..entry.len()].to_vec()
+}
+
 /// A journal too long to be read whole, and one of its buckets begins with
 /// nothing: an older state may open. Wherever that bucket is, the newest state is shown
-/// or there is a word; and for one of them it is the look at the buckets that follow (`goes_on`), which says no damage.
+/// or there is a word; and for one of them it is the look at the buckets that follow (`journal_goes_on`), which says no damage.
 /// With nothing gone there is no word, though that look finds older entries and buckets never written.
 fn check_long_journal(image: &Path, copy: &Path) {
     let copied = Command::new("cp")
@@ -4587,30 +4652,76 @@ fn check_long_journal(image: &Path, copy: &Path) {
     assert_eq!((warning, state), (None, DiskState::NoDamageRecorded));
     assert_eq!(size.unwrap().unwrap(), STEPS);
 
+    // What a plain pull leaves of the writes that were under way: nothing that was saved is missing.
+    let magic = cast_plain::<SbHead>(&head[SB_AT..]).unwrap().jset_magic();
+    let entry = last_entry(copy, magic, buckets[newest].0);
+    let at = |n: usize| buckets[newest + n].0;
+    let torn = |n| (at(n), entry_after(&entry, n as u64, true, true));
+    let unsaved = |n| (at(n), entry_after(&entry, n as u64, false, false));
+    let left = [
+        ("the first entry of the next bucket torn", vec![torn(1)]),
+        (
+            "an empty bucket, then one that was not flushed",
+            vec![unsaved(2)],
+        ),
+        ("an empty bucket, then a torn one", vec![torn(2)]),
+        (
+            "a torn one, an empty bucket, then two not flushed",
+            vec![torn(1), unsaved(3), unsaved(4)],
+        ),
+    ];
+    let wrong: Vec<_> = left
+        .into_iter()
+        .filter_map(|(what, patches)| {
+            let (warning, state, size) = open(patches, Vec::new());
+            let right = warning.is_none() && state == DiskState::NoDamageRecorded;
+            let right = right && matches!(&size, Some(Ok(STEPS)));
+            (!right).then_some(what)
+        })
+        .collect();
+    assert!(wrong.is_empty(), "not shown as they are: {wrong:?}");
+    // The same place, but flushed: then what the empty bucket had was saved too.
+    unread(open(
+        vec![(at(2), entry_after(&entry, 2, true, false))],
+        Vec::new(),
+    ));
+
     let mut told = 0;
     let holes: Vec<usize> = used.into_iter().filter(|i| *i != newest).collect();
     for &hole in &holes {
-        let shown = open(vec![(buckets[hole].0, vec![0; 4096])], Vec::new());
-        match &shown {
-            (None, state, size) => {
-                assert_eq!(*state, DiskState::NoDamageRecorded, "bucket {hole}");
-                assert_eq!(
-                    size.as_ref().unwrap().as_ref().unwrap(),
-                    &STEPS,
-                    "bucket {hole}"
-                );
+        let mut high = [0; 4096];
+        first.read_exact_at(&mut high, buckets[hole].0).unwrap();
+        // Its number, too high by 65536.
+        high[offset_of!(Head<Jset>, seq) + 2] ^= 1;
+        for block in [vec![0; 4096], high.to_vec()] {
+            let shown = open(vec![(buckets[hole].0, block)], Vec::new());
+            match &shown {
+                (None, state, size) => {
+                    assert_eq!(*state, DiskState::NoDamageRecorded, "bucket {hole}");
+                    assert_eq!(
+                        size.as_ref().unwrap().as_ref().unwrap(),
+                        &STEPS,
+                        "bucket {hole}"
+                    );
+                }
+                (Some(warning), ..) if warning.ends_with(texts::DISK_UNREAD) => {
+                    unread(shown);
+                    told += 1;
+                }
+                (Some(_), state, _) => assert_eq!(*state, DiskState::DamageFound, "bucket {hole}"),
             }
-            (Some(warning), ..) if warning.ends_with(texts::DISK_UNREAD) => {
-                unread(shown);
-                told += 1;
-            }
-            (Some(_), state, _) => assert_eq!(*state, DiskState::DamageFound, "bucket {hole}"),
         }
     }
     assert!(told > 0, "no hole of {buckets:?} led to an older state");
-    // The newest entries may be in a bucket that cannot be read.
-    let next = buckets[(newest + 1) % buckets.len()].0;
-    unread(open(Vec::new(), vec![next]));
+    // The newest entries may be in a bucket that cannot be read, also in one that the engine does not try.
+    for next in (newest + 1..=newest + 32).step_by(3) {
+        unread(open(Vec::new(), vec![buckets[next % buckets.len()].0]));
+    }
+    // A block gone in the middle of the newest bucket.
+    unread(open(
+        vec![(buckets[newest].0 + 8 * 4096, vec![0; 4096])],
+        Vec::new(),
+    ));
     std::fs::remove_file(copy).unwrap();
     println!(
         "damage: a long journal: ok: {} buckets, the newest state shown; with one of the {} before the newest gone \
@@ -5214,6 +5325,7 @@ fn parts() -> Vec<Part> {
     }));
     parts.push(on("journal-wrong", SHORT, "unclean", |image, bytes, _| {
         check_journal_wrong(image, &journal(bytes));
+        check_journal_hole(image, &journal(bytes));
     }));
     parts.push(on("older-state", SHORT, "unclean", |image, bytes, _| {
         check_older_state(image, newest_flush(bytes));

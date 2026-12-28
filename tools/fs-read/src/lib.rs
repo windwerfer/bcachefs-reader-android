@@ -35,6 +35,7 @@ use bcachefs_kernel::util::alloc::Flags;
 use bcachefs_kernel::util::vstructs::Validated;
 
 mod damage;
+mod journal;
 mod read;
 mod rescue;
 mod trust;

@@ -515,10 +515,14 @@ Withdrawn: it concerned tooling outside this repository.
   journal, if its journals take more than 64 MiB (below that `read_entire_journal` opens it; choices, 2026-12-23).
   A journal in which no flush has a good checksum is kept in memory whole, up to 1/128 of the device: not measured.
 - **A stick pulled out without ejecting** (made images, 2026-12-28; the choices are the owner's):
-  - **A journal of more than 64 MiB** (a disk of more than 8 GiB) is not read whole, and with a block of it lost an
-    older state can open. The reader then looks at the first block of the 32
-    buckets after the newest one found; if one is newer or cannot be read, the disk and its files are *unread*. It does not show the newest
-    state then, and more than 32 empty buckets in a row hide it. Buckets out of order alone are no damage. No plain pull made here left such a bucket.
+  - **A lost block can hide the newest state:** an older one opens. After an open the reader looks for a newer flush that is whole, in the
+    rest of the bucket with the last entry replayed and in those of the 32 buckets after it that begin with a newer entry; if there is one,
+    or a part cannot be read, the disk and its files are *unread*. In a journal of more than 64 MiB (a disk of more than 8 GiB) that is on
+    average 15 reads and 0.9 MiB more at an open (buckets of 1 MiB). Torn entries and those never flushed are what a plain pull leaves, and
+    say nothing.
+  - **Still without a word:** the first block of the newest bucket lost, if the flushes after it are only in that bucket (100 of 100 made
+    images); and more than 32 lost buckets in a row. The newest state is not shown in any of these cases, only that it is missing. With
+    several devices, the rest of the newest bucket is not looked at on a device that does not hold the last entry replayed; not tested.
   - **Pulled out twice** during a write, a disk may not open (`fsck_errors_not_fixed`), though nothing is lost.
   - **A disk marked as clean** is read without its journal. If a stick loses the write that takes the mark away, though it said it was done,
     what was saved after it is not shown, without a word; used again and pulled out again, it may show a mixed state.
