@@ -108,7 +108,8 @@ fn what_is_no_part_of_the_disk_is_refused() {
     let large = Arc::new(Disk::new(vec![0; 1 << 16], 4096));
     assert!(Window::new(large.clone(), 512, 4096).is_err());
     assert!(Window::new(large.clone(), 4096, 512).is_err());
-    Window::new(large, 4096, 4096).expect("whole blocks of 4096");
+    let window = Window::new(large, 4096, 4096).expect("whole blocks of 4096");
+    assert_eq!(window.logical_block_size(), 4096);
 }
 
 #[test]
