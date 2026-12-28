@@ -15,7 +15,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   **The screens on the tablet** (2026-12-28, `scripts/ui-smoke.sh`, the app of 3f6d5ef): 10 of 11 parts passed; the screen off and on (d) failed at its
   last step, cause not known, the script says more now. D5 and D8 in the Files app have not been looked at on a device. What the app cannot notice is
   in G38, the screens' limits in G40.
-- **D9, the notifications,** seen on the tablet with the owner's stick (2026-12-28): the one of the disk is right, and its button opens the Files app. Not seen: the one of a refused file. Java: 842 lines before it, 1059 now.
+- **D9, the notifications,** seen on the tablet with the owner's stick (2026-12-28): the one of the disk is right, its button opens the Files app, and it goes and comes with the stick. Not seen: the one of a refused file. Java: 842 lines before it, 1059 now.
 - **Check A** (a key that names a snapshot which does not exist makes a folder damaged and a file unverified) is on `main`, reviewed twice; its limits are in
   G38.
 - **The damage test runs in 83 named parts**, a process each, four at a time (`scripts/host-smoke.sh`, `--damage-jobs N`); `--damage-short` runs 50 of them.
