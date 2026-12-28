@@ -328,7 +328,7 @@ settle() {
     before=$SCREEN
     sleep 0.4
   done
-  problem "the screen does not come to rest"
+  problem "the screen does not come to rest; it was: ${before:-not read}; and then: ${SCREEN:-not read}"
   return 1
 }
 # Whether more than @1 frames were drawn, waited for.

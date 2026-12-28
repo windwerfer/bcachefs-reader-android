@@ -12,10 +12,10 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 - **On `main`, reviewed and tested:** D1 to D6, D8 and D9 (the notifications; D5: damage told in other apps' lists; D6 and D8: the rescue, a place of its own in the Files app), D12 ("Open unverified files too"), S1 to S6: the app's own
   screens, "Open in the file browser", "Share", the settings file, the warning after a refusal; the page of the
   full report and the new advice; and `scripts/ui-smoke.sh` (S7).
-  **The first run on the tablet** (2026-12-25, `scripts/ui-smoke.sh`, the app of 998e6f5): 7 of 11 parts passed, the pictures look right. Two failed by the
-  script (corrected), one because Android asked which app opens a disk (corrected), one because the tablet stayed locked. D5 and D8 in the Files app
-  have not been looked at on a device. What the app cannot notice is in G38, the screens' limits in G40.
-- **D9** has not run on a device. Java: 842 lines before it, 1059 now.
+  **The screens on the tablet** (2026-12-28, `scripts/ui-smoke.sh`, the app of 3f6d5ef): 10 of 11 parts passed; the screen off and on (d) failed at its
+  last step, cause not known, the script says more now. D5 and D8 in the Files app have not been looked at on a device. What the app cannot notice is
+  in G38, the screens' limits in G40.
+- **D9, the notifications,** are not seen on a device: without a USB device Android refuses the service, so they need the stick. Java: 842 lines before it, 1059 now.
 - **Check A** (a key that names a snapshot which does not exist makes a folder damaged and a file unverified) is on `main`, reviewed twice; its limits are in
   G38.
 - **The damage test runs in 83 named parts**, a process each, four at a time (`scripts/host-smoke.sh`, `--damage-jobs N`); `--damage-short` runs 50 of them.
@@ -30,8 +30,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    with snapshots (G19); (b) the first one: sticks pulled out once and twice, whether an older state is ever shown without a word. Patches in the exchange
    artifact, folders `snapshots/` and `journal/`; a review of each, all gates, `main`. For (b) the manager decides on two proposals.
    Here: a worker in `/var/tmp/abfs/wt-names`, branch `names`: the name, and the notification for a stick that nobody can read (decisions of 2026-12-28).
-2. The tablet again (not reached on 2026-12-25: connection refused; the owner was asked for wireless debugging and for a yes to the run), `scripts/ui-smoke.sh` (tablet unlocked, no stick; it has to be unlocked once near the end). Then with the owner: D5, D8 and
-   D9 in the Files app with a damaged image or a stick, light and dark (G38).
+2. The tablet is reached over Wi-Fi again. With the owner: the bcachefs stick and the notifications; D5, D8 in the Files app with a damaged image,
+   light and dark (G38); an exFAT and an Apple stick once `names` is on `main`; `scripts/ui-smoke.sh` again, for d.
    After the work under way is on `main`: the package name `io.github.windwerfer.bcachefsreader`, then tell the owner to rename the repository to
    `bcachefs-reader-android` on GitHub, then links, scripts, push and backup commands, SonarCloud (decision of 2026-12-28).
 3. Small, open: the engine's own messages with file paths may reach logcat in release
