@@ -359,7 +359,7 @@ Withdrawn: it concerned tooling outside this repository.
   - a stick with exFAT and NTFS: the first volume in the list after 1.22 s and open after 1.40 s; then `fsck.ntfs`, which writes, until 12.55 s, and the second open after 12.7 s.
 - Known limits:
   - the list is not in Android's public SDK, and may be refused one day. Then the app's table of mounts must do, with 15 s of waiting: a check that takes longer and was never seen in
-    the list is cut off by us. That an app sees the mount of a USB stick there is not shown yet; that of the SD card it sees (`/mnt/media_rw`, 2026-12-28);
+    the list is cut off by us. An app sees the mount of a USB stick there (2026-12-28);
   - **a disk whose partitions Android has not read yet looks like one in which it found nothing:** both are in the list without a volume. Only time is between them: 2 s from the plug-in on, and the
     same answer for 2 s from our first question on (0.5 s if the disk came later, or for a stick plugged in at most 10 s before our start, as nobody can have it formatted by then). A disk that answers slower than that could be taken while Android reads its partitions; it has not written to it then,
     as it writes only to a volume, or when the user has it formatted;
@@ -375,6 +375,7 @@ Withdrawn: it concerned tooling outside this repository.
     nobody can read from when it is given back on;
   - a stick ejected in Android's settings but still plugged in is not told from one that Android still has to look at: not opened by us before it is plugged in again;
   - if Android freezes or ends our process, the notification may outlast the unplug, until our app runs again (G29).
+- **Seen on the tablet** (2026-12-28, devlog tablet-sticks): (1), (2) without the restart, (3) with the app running, and the mounts of (10); a stick pulled out during the wait. The rest is open.
 - **To see on the tablet.** Each stick has its times in the report of the app ("USB sticks") and in one line of the log a decision:
   (1) whether the list can be read ("Android's list of disks can be read"), and whether the text has "if that is this one": then the port is not known. (2) The bcachefs stick: opened
   about 2.3 s after the plug-in; the time of the plug-in against Android's log; and once more with our app ended and started again while the stick stays in: opened at once. (3) exFAT, and exFAT with NTFS: "not touched", the files in the Files app, also with the

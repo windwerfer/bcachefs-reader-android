@@ -23,13 +23,13 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   deliberate faults as the whole test; not measured again since. The full set stays the gate; whether a short one is used anywhere is the manager's decision.
 - **The disk's state** says damaged now also when a part of the journal to be replayed failed its checks (`Sign::Journal`).
 - **Two cloud computers** (cloud-jobs.md) compile and test. The queue of heavy jobs here is mostly taken by other projects.
-- **On the tablet:** no app of ours (the debug app was uninstalled on 2026-12-28).
+- **On the tablet:** the debug app of 78fc657, left there on 2026-12-28; the next script removes it.
 
 ## Exact next step
 1. On `main` since 2026-12-28, reviewed twice, all gates passed in the cloud (a60cd37): (a) a stick is opened only when Android has looked and found nothing
    (decision of 2026-12-28, G30; Java 1072 lines); (b) sticks pulled out without ejecting: an older state gets a word, a disk pulled out twice opens (G38).
-   Look at GitHub's checks and SonarCloud for this push. **Never run on a device yet: the round on the tablet with the owner is next.** G30 has the list of what
-   to see: two sticks, bcachefs with the app closed and open, exFAT and NTFS left alone, a stick pulled out during the wait; the times are in the app's report.
+   GitHub's checks and SonarCloud passed for 78fc657. **Seen on the tablet with the owner** (devlog tablet-sticks): the bcachefs stick, exFAT with NTFS left alone, a stick
+   pulled out during the wait. Still to see: the list in G30.
 2. The tablet is reached over Wi-Fi again. With the owner: D5, D8 in the Files app with a damaged image,
    light and dark (G38); `scripts/ui-smoke.sh` again, for d.
    Today's two sticks: bcachefs, and one with exFAT and NTFS partitions. Another day, the owner has them: a hub with a card reader in it, a card reader with
