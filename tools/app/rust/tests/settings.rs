@@ -26,7 +26,7 @@ fn wait_for(dir: &Path, text: &str) {
 fn the_kept_settings_hold_before_the_first_open_and_a_change_is_kept() {
     let dir = std::env::temp_dir().join(format!("abfs-app-{}-settings", std::process::id()));
     std::fs::create_dir(&dir).expect("a scratch directory");
-    let kept = "androidbcachefs settings, version 1\nasked for notifications: no\n\
+    let kept = "bcachefs reader settings, version 1\nasked for notifications: no\n\
         open unverified files too: on\nappearance: dark\n";
     std::fs::write(dir.join(FILE), kept).expect("written");
 

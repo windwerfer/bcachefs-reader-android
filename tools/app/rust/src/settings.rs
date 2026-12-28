@@ -68,7 +68,7 @@ impl Settings {
             Asked::Done => "yes",
         };
         format!(
-            "androidbcachefs settings, version 1\n\
+            "bcachefs reader settings, version 1\n\
              asked for notifications: {notices_asked}\n\
              open unverified files too: {unverified_too}\n\
              appearance: {appearance}\n"
@@ -412,7 +412,7 @@ mod tests {
     fn the_file_can_be_read_by_a_person() {
         assert_eq!(
             ON.text(),
-            "androidbcachefs settings, version 1\nasked for notifications: yes\nopen unverified files too: on\n\
+            "bcachefs reader settings, version 1\nasked for notifications: yes\nopen unverified files too: on\n\
              appearance: dark\n"
         );
         assert_eq!(Settings::DEFAULT, Settings::default());
