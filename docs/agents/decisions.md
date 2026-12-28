@@ -6,6 +6,19 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: a stick is opened only when Android has looked and found nothing
+
+Owner decision (Thomas, 2026-12-28), with the manager. Two seconds after the plug-in (or after our start, if its time is not known) the app asks Android's own list of
+disks and volumes, for every stick, also one it opened before, as it may have been formatted since:
+
+- the stick is not in the list: Android has not got to it yet (a hard disk that starts slowly): wait;
+- it is there without a volume, or Android could not mount what it found: ours to look at; without bcachefs it is given back, with the notification;
+- a volume is being checked or waits for that: wait, however long it takes, as Android may be writing to it;
+- a volume is mounted, or another app has the stick: left alone.
+
+Only if Android does not answer: 15 seconds, then a look. Reason: on the owner's tablet Android repaired an NTFS partition for 11 seconds before it mounted it, and a stick
+taken in that time would be left half repaired. How long each step took goes into the app's report, so that other devices can be tested without adb.
+
 ## 2026-12-28: a program of ours may put snapshots into a test image
 
 Owner decision (Thomas, 2026-12-28): `abfs-make-snapshots`, a small program for our tests only, may put subvolumes and snapshots into an image file that
