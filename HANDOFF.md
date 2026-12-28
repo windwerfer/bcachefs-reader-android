@@ -34,14 +34,13 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    Later, once that passed on the tablet: the same with sticks on the owner's second device, a Xiaomi phone (owner, 2026-12-28); say before what is installed and shown.
    **Renamed on GitHub by the owner on 2026-12-28:** `windwerfer/bcachefs-reader-android`; links, scripts and the README's first lines follow it, SonarCloud keeps its key. Never make a
    new repository `androidbcachefs`. The package name is `io.github.windwerfer.bcachefsreader` since 2026-12-28; on the tablet 10 of 11 parts of `ui-smoke.sh` passed under it (d: not unlocked in time).
-   **Partitions (G27), under way** ([plan-partitions](docs/agents/plan-partitions.md), approved; about 6 lines of Java), in `/var/tmp/abfs/wt-part`, branch `partitions`, rebased
-   on `main`, pushed as `test/partitions` (1b58957). P1 (table, window): reviewed, cured, all gates passed in the cloud. P2 (a bcachefs partition opens when Android leaves the
-   stick alone): built, its own tests passed. **Next: (a) all gates for 1b58957 in the cloud, `sonar-reports.sh` too; (b) a separate review of P2** (`Looked::choose`,
-   `may_be_androids` in `partitions.rs`, `foreign::content`, `register` in `api.rs`); (c) `main`; (d) the tablet with the owner's second stick, layout 1 (`second-stick/`, not in the
-   repository). Then **the app is quiet at a plug-in** (G41 and the two newest decisions; tell the owner the Java lines before it goes in), P3, P5 with the screen the owner decided.
+   **Partitions (G27)** ([plan-partitions](docs/agents/plan-partitions.md), about 6 lines of Java approved): P1 and P2 (a bcachefs partition opens when Android leaves the stick alone) are on `main`
+   since 2026-12-29, reviewed, all gates passed in the cloud (493865a, the same code). Never on a real stick. **Next: the tablet with the owner's second stick, layout 1** (`second-stick/`, not in the
+   repository; the owner runs the script), then layout 2 with the app; say before what shows. Then **the app is quiet at a plug-in** (G41, two decisions of 2026-12-28; tell the owner the Java lines
+   before it goes in), P3, P5 with the screen the owner decided.
    P4, first half, seen on the tablet (devlog tablet-eject): an ejected stick stays in Android's list and reachable. The owner ejects with the button in Android's notification.
    **Week from the owner's next quota on:** the decision "we do not repair bcachefs" (2026-12-28): all 21 patches stay for now; one run of the damage tests in the cloud without 0011
-   to 0021, then the owner decides which stay; 0021 stays (2026-12-29). The run looks above all for content that is wrong or missing with no warning (0014, 0016, 0017); proposed: keep 0020 until the engine has a process of its own; the rest goes with the next move of the pin. No new engine patch.
+   to 0021, then the owner decides which stay; 0021 stays (2026-12-29). The run looks above all for content that is wrong or missing with no warning (0014, 0016, 0017); 0020: question 3; the rest goes with the next move of the pin. No new engine patch.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
@@ -49,6 +48,9 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 ## Questions to the owner
 1. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right? To be looked at with the owner in the tablet run.
 2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
+3. Asked on 2026-12-29, after the owner's rules for all three readers ("How we speak" and files that cannot be verified, kept outside the repository): such files open without a setting
+   and are listed once; those in which a loss could go unnoticed open too, marked "parts may be missing"; patch 0020 goes if the run shows nothing unexpected; 0021 is the next report.
+   First a list of all our messages for the owner. Also open: a trial of the engine in a process of its own, after the partitions. Nothing of it is decided for this app or built.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 
