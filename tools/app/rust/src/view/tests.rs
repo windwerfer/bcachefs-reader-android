@@ -767,8 +767,8 @@ fn java_gets_what_it_needs_for_each_action() {
     let gone = texts::open_yourself("other");
     assert_eq!(open("other"), ["files", &gone, "other"]);
     for (form, title) in [
-        (Form::Default, "androidbcachefs: report\n"),
-        (Form::Full, "androidbcachefs: full report\n"),
+        (Form::Default, "bcachefs reader: report\n"),
+        (Form::Full, "bcachefs reader: full report\n"),
     ] {
         let share = for_java(Action::Share(form), &snapshot).expect("for Java");
         assert_eq!(share[..2], ["share", texts::NOT_SHARED]);

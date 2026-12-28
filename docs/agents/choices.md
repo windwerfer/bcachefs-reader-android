@@ -12,6 +12,10 @@ moved unchanged.
 - **`abfs-make-snapshots` is left out of SonarCloud's coverage** (decision of 2026-12-24): it only makes a test image, and `scripts/host-smoke.sh` checks what it made.
 - **The test image with snapshots is made by a program of ours** (`abfs-make-snapshots` in `tools/host-smoke`), as `bcachefs format` makes none and the other way needs a
   mount. It opens regular files only, and is not part of the app. Its files share data that is in the image already, so that it writes no file data.
+## 2026-12-28: taken by session names (the app's name)
+
+- **"bcachefs reader" has one place in Rust,** `texts::APP`, for the screens, the report and the message to other apps; a test compares it with the label
+  in `strings.xml`. The first line of the app's own settings file keeps the old name: no user sees it, and with another one the settings would be lost.
 
 ## 2026-12-25: taken by session check-a (keys of a snapshot that there is not, G38)
 

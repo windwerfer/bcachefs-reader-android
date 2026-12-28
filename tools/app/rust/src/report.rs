@@ -5,6 +5,7 @@
 //! the whole is at most [`TEXT_MAX`].
 
 use abfs_android_glue::{Kept, ROOM_MAX, Source, now, one_line, property, utc};
+use abfs_ui::texts;
 
 use crate::state::Snapshot;
 
@@ -48,10 +49,10 @@ pub(crate) fn to_share(form: Form, shown: &Snapshot, log: &Kept) -> String {
 
 fn of_at_most(most: usize, form: Form, shown: &Snapshot, log: &Kept) -> String {
     let title = match form {
-        Form::Default => "androidbcachefs: report",
-        Form::Full => "androidbcachefs: full report",
+        Form::Default => "report",
+        Form::Full => "full report",
     };
-    let mut lines = vec![title.to_string(), String::new()];
+    let mut lines = vec![format!("{}: {title}", texts::APP), String::new()];
     lines.extend(holds(form, log));
     lines.push(String::new());
     lines.push(format!("Made: {}", utc(now())));

@@ -3,7 +3,9 @@
 //! place to follow. Not here: why something failed, which comes with the error, and the words
 //! inside a report. No text says that a disk is sound, as the app does not check it whole.
 
-pub const APP: &str = "androidbcachefs";
+/// The app's name wherever a user sees it (decision of 2026-12-28); the one under its icon is `app_name` in its
+/// strings.xml.
+pub const APP: &str = "bcachefs reader";
 
 pub const NO_DISK: &str = "No bcachefs disk is open. Plug in a USB disk and allow access.";
 pub const LAST_FAILURE: &str = "Last failure";
@@ -220,8 +222,8 @@ pub const REFUSED_NOT_WHOLE: &str =
     "A file that is damaged or could not be read was not opened, or not read to its end.";
 pub const ABOUT_REFUSED: &str = "What this means";
 
-/// After why a file was refused, if this app has a warning about it, for the app that asked for it. The name is the one under
-/// the app's icon (`app_name` in its strings.xml).
+/// After why a file was refused, if this app has a warning about it, for the app that asked for it. The name is
+/// [`APP`].
 pub const APP_TELLS_MORE: &str = "The app \"bcachefs reader\" tells more.";
 /// After why a file that is open already is not read on, if files like it may open or could be allowed to.
 pub const OPEN_AGAIN: &str =
@@ -341,6 +343,13 @@ pub const NOT_WHOLE_RESCUE: &str = "The app that opened it got an error. It may 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_has_one_name() {
+        let label = include_str!("../../app/src/main/res/values/strings.xml");
+        assert!(label.contains(&format!("<string name=\"app_name\">{APP}</string>")));
+        assert!(APP_TELLS_MORE.contains(&format!("\"{APP}\"")));
+    }
 
     #[test]
     fn what_is_missing_is_said_with_at_least_if_there_may_be_more() {
