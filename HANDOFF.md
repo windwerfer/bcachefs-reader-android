@@ -29,6 +29,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 1. Under way since 2026-12-28 on the cloud computers, both on 31e7a17: (a) the second one: a folder with more than 1000 snapshots, and a kind of test image
    with snapshots (G19); (b) the first one: sticks pulled out once and twice, whether an older state is ever shown without a word. Patches in the exchange
    artifact, folders `snapshots/` and `journal/`; a review of each, all gates, `main`. For (b) the manager decides on two proposals.
+   Here: a worker in `/var/tmp/abfs/wt-names`, branch `names`: the name, and the notification for a stick that nobody can read (decisions of 2026-12-28).
 2. The tablet again (not reached on 2026-12-25: connection refused; the owner was asked for wireless debugging and for a yes to the run), `scripts/ui-smoke.sh` (tablet unlocked, no stick; it has to be unlocked once near the end). Then with the owner: D5, D8 and
    D9 in the Files app with a damaged image or a stick, light and dark (G38).
 3. Small, open: the engine's own messages with file paths may reach logcat in release
@@ -36,9 +37,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
 
 ## Questions to the owner
-1. The name: "bcachefs reader" (the icon) or "androidbcachefs" (the screens)? Recommended: "bcachefs reader" everywhere.
-2. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right?
-3. D9: no notification for a stick we cannot read (the decision of 2026-12-22 wants one)? The one for a refused file without a sound? Recommended: yes to both.
+1. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right? To be looked at with the owner in the tablet run.
+2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 

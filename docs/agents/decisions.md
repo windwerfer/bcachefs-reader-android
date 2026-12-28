@@ -6,6 +6,17 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: a notification for a stick that nobody can read, the name, and the order of the next work
+
+Owner decisions (Thomas, 2026-12-28):
+
+- **A stick that Android itself reads, exFAT for example, is left to Android:** no notification of ours, and we do not interfere.
+- **A stick that neither Android nor we can read gets a notification of ours:** it names the file system, for example one of Apple's, and says that it
+  cannot be read. Reason: Android says nothing then, and the user may think that it is a bcachefs stick. Narrows Q6 of 2026-12-22.
+- **The app is called "bcachefs reader" everywhere,** on the icon and on the screens. The repository and the package keep their names.
+- **The order of the next work:** the tablet test and what it shows; then partition tables (G27); the list of damaged files with view and
+  download; "check this disk"; the real stick on the tablet, which completes goal 6. After that the zip and the languages.
+
 ## 2026-12-25: no request in the app to keep a damaged disk for a report
 
 Owner decision (Thomas, 2026-12-25): the app does not ask the user to keep a damaged disk as it is until someone has looked at it. What
