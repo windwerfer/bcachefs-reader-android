@@ -27,9 +27,10 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 
 ## Exact next step
 1. Under way since 2026-12-28: (a) `main` (folders with many snapshots, the image kind `snapshots`, the app's name) passed all 9 gates and the licences on the second cloud
-   computer (59dc832) and is pushed: look at GitHub's checks and SonarCloud. (b) A worker in
-   `/var/tmp/abfs/wt-names`, branch `names`, cures the review of the notification for a stick that nobody can read (above all: give it back after every failure;
-   shorten the 5 s wait before a bcachefs stick opens). Then gates, `main`. (c) The first cloud computer: sticks pulled out once and twice; patches in folder
+   computer (59dc832) and is pushed: look at GitHub's checks and SonarCloud. (b) **Paused on the owner's word (2026-12-28): no builds and no coding here until told.** `/var/tmp/abfs/wt-names`, branch `names`: commits up
+   to e94f7ae tested; on top of them, NOT committed and not tested, 25 files: a stick is opened by Android's own list of volumes (decision of 2026-12-28).
+   Next: its tests, lint, android-build, docs-check, commits, a review, two sentences for the contracts (jni-boundary, block-source), gates, `main`, the tablet.
+   (c) The first cloud computer: sticks pulled out once and twice; patches in folder
    `journal/` of the exchange artifact; the manager decides on two proposals.
 2. The tablet is reached over Wi-Fi again. With the owner: D5, D8 in the Files app with a damaged image,
    light and dark (G38); an exFAT and an Apple stick once `names` is on `main`; `scripts/ui-smoke.sh` again, for d.
