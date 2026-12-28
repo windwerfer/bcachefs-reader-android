@@ -504,10 +504,26 @@ pub struct Listing {
     pub gaps: Vec<Error>,
 }
 
-/// A directory's names, by the engine's readdir; `.` and `..` are not in it.
+/// How many entries one call of the engine's readdir gives: a call holds something for each subvolume it finds, and
+/// has room for a limited number (docs/agents/choices.md, 2026-12-28).
+const READDIR_PIECE: usize = 128;
+
+/// A directory's names, by the engine's readdir, a piece at a time; `.` and `..` are not in it.
 struct Names {
     names: Vec<Vec<u8>>,
     pos: u64,
+    /// How many more this call may give.
+    room: usize,
+    /// This call ended for lack of room, at the entry at @pos, which is there.
+    full: bool,
+}
+
+impl Names {
+    /// Ready for the next call, from @pos on.
+    fn next_piece(&mut self) {
+        self.room = READDIR_PIECE;
+        self.full = false;
+    }
 }
 
 impl dirent::DirEmit for Names {
@@ -520,6 +536,11 @@ impl dirent::DirEmit for Names {
     }
 
     fn emit(&mut self, name: &[u8], _pos: u64, _ino: u64, _d_type: dirent::DType) -> bool {
+        self.full = self.room == 0;
+        if self.full {
+            return false;
+        }
+        self.room -= 1;
         self.names.push(name.to_vec());
         true
     }
@@ -820,8 +841,8 @@ impl Volume {
     }
 
     /// The names in the directory @dir, whose hash info is @hash, sorted; and in @listing why others are
-    /// missing. The engine's readdir ends at the first entry or node it fails at, so it is asked again from
-    /// behind that. An error as in [`Volume::list_dir`].
+    /// missing. The engine's readdir ends at the end of a piece, where it is asked again, and at the first entry
+    /// or node it fails at, so it is asked again from behind that. An error as in [`Volume::list_dir`].
     fn names(
         &self,
         dir: SubvolInum,
@@ -831,11 +852,16 @@ impl Volume {
         let mut names = Names {
             names: Vec::new(),
             pos: 0,
+            room: 0,
+            full: false,
         };
         loop {
+            names.next_piece();
             let begin = self.begin();
-            let Err(e) = dirent::readdir(self.engine(), dir, hash, &mut names) else {
-                break;
+            let e = match dirent::readdir(self.engine(), dir, hash, &mut names) {
+                Ok(()) if names.full => continue,
+                Ok(()) => break,
+                Err(e) => e,
             };
             let what = format!("readdir of {}:{}", dir.subvol, dir.inum);
             let failed = self.failed(begin, Error::engine(what, e));
