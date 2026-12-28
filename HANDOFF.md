@@ -26,10 +26,11 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 - **On the tablet:** the debug app of 3f6d5ef, left there on 2026-12-28; the next script removes it.
 
 ## Exact next step
-1. Under way since 2026-12-28 on the cloud computers, both on 31e7a17: (a) the second one: a folder with more than 1000 snapshots, and a kind of test image
-   with snapshots (G19); (b) the first one: sticks pulled out once and twice, whether an older state is ever shown without a word. Patches in the exchange
-   artifact, folders `snapshots/` and `journal/`; a review of each, all gates, `main`. For (b) the manager decides on two proposals.
-   Here: a worker in `/var/tmp/abfs/wt-names`, branch `names`: the name, and the notification for a stick that nobody can read (decisions of 2026-12-28).
+1. Under way since 2026-12-28: (a) local `main` (59dc832: folders with many snapshots, the image kind `snapshots`, the app's name) is reviewed and on
+   `test/snapshots-and-name`; the second cloud computer runs all gates on it: if they pass, push `main`, delete nothing. (b) A worker in
+   `/var/tmp/abfs/wt-names`, branch `names`, cures the review of the notification for a stick that nobody can read (above all: give it back after every failure;
+   shorten the 5 s wait before a bcachefs stick opens). Then gates, `main`. (c) The first cloud computer: sticks pulled out once and twice; patches in folder
+   `journal/` of the exchange artifact; the manager decides on two proposals.
 2. The tablet is reached over Wi-Fi again. With the owner: D5, D8 in the Files app with a damaged image,
    light and dark (G38); an exFAT and an Apple stick once `names` is on `main`; `scripts/ui-smoke.sh` again, for d.
    After the work under way is on `main`: the package name `io.github.windwerfer.bcachefsreader`, then tell the owner to rename the repository to
