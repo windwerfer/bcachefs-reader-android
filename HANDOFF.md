@@ -12,8 +12,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 - **On `main`, reviewed and tested:** D1 to D6, D8 and D9 (the notifications; D5: damage told in other apps' lists; D6 and D8: the rescue, a place of its own in the Files app), D12 ("Open unverified files too"), S1 to S6: the app's own
   screens, "Open in the file browser", "Share", the settings file, the warning after a refusal; the page of the
   full report and the new advice; and `scripts/ui-smoke.sh` (S7).
-  **The screens on the tablet** (2026-12-28, `scripts/ui-smoke.sh`, the app of 3f6d5ef): 10 of 11 parts passed; the screen off and on (d) failed at its
-  last step, cause not known, the script says more now. D5 and D8 in the Files app have not been looked at on a device. What the app cannot notice is
+  **The screens on the tablet** (2026-12-28, `scripts/ui-smoke.sh`, the app of 78fc657): all 11 parts passed; the screen off and on (d) failed once that morning, cause not known. D5 and D8 in the Files app have not been looked at on a device. What the app cannot notice is
   in G38, the screens' limits in G40.
 - **D9, the notifications,** seen on the tablet with the owner's stick (2026-12-28): the one of the disk is right, its button opens the Files app, and it goes and comes with the stick. Not seen: the one of a refused file. Java: 842 lines before it, 1059 with it.
 - **Check A** (a key that names a snapshot which does not exist makes a folder damaged and a file unverified) is on `main`, reviewed twice; its limits are in
@@ -23,7 +22,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   deliberate faults as the whole test; not measured again since. The full set stays the gate; whether a short one is used anywhere is the manager's decision.
 - **The disk's state** says damaged now also when a part of the journal to be replayed failed its checks (`Sign::Journal`).
 - **Two cloud computers** (cloud-jobs.md) compile and test. The queue of heavy jobs here is mostly taken by other projects.
-- **On the tablet:** the debug app of 78fc657, left there on 2026-12-28; the next script removes it.
+- **On the tablet:** no app of ours.
 
 ## Exact next step
 1. On `main` since 2026-12-28, reviewed twice, all gates passed in the cloud (a60cd37): (a) a stick is opened only when Android has looked and found nothing
@@ -31,7 +30,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    GitHub's checks and SonarCloud passed for 78fc657. **Seen on the tablet with the owner** (devlog tablet-sticks): the bcachefs stick, exFAT with NTFS left alone, a stick
    pulled out during the wait. Still to see: the list in G30.
 2. The tablet is reached over Wi-Fi again. With the owner: D5, D8 in the Files app with a damaged image,
-   light and dark (G38); `scripts/ui-smoke.sh` again, for d.
+   light and dark (G38).
    Today's two sticks: bcachefs, and one with exFAT and NTFS partitions. Another day, the owner has them: a hub with a card reader in it, a card reader with
    five slots (the app reads LUN 0 only), a USB hard disk. No Apple stick.
    Later, once that passed on the tablet: the same with sticks on the owner's second device, a Xiaomi phone (owner, 2026-12-28); say before what is installed and shown.
