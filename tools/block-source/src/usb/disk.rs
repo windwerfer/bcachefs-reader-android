@@ -38,6 +38,8 @@ pub enum InitError {
         command: &'static str,
         error: CodecError,
     },
+    /// There is no medium in it, as in a card reader without a card.
+    Empty,
 }
 
 impl fmt::Display for InitError {
@@ -45,6 +47,7 @@ impl fmt::Display for InitError {
         match self {
             InitError::Command { command, error } => write!(f, "{command}: {error}"),
             InitError::Answer { command, error } => write!(f, "{command}: {error}"),
+            InitError::Empty => write!(f, "no medium in it"),
         }
     }
 }
@@ -100,7 +103,10 @@ impl<T: Transport> UsbDisk<T> {
             .map_err(answer(Command::Inquiry))?;
 
         bot.command(Command::TestUnitReady, &mut [], READY_RETRIES)
-            .map_err(failed(Command::TestUnitReady))?;
+            .map_err(|error| match bot.is_empty() {
+                true => InitError::Empty,
+                false => failed(Command::TestUnitReady)(error),
+            })?;
 
         let mut buf = [0; CAPACITY_10_LEN as usize];
         let n = bot

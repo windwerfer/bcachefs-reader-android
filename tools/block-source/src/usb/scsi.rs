@@ -347,6 +347,9 @@ pub const ASCQ_BECOMING_READY: u8 = 0x01;
 /// ASC 0x28: not ready to ready change, medium may have changed.
 pub const ASC_MEDIUM_MAY_HAVE_CHANGED: u8 = 0x28;
 
+/// ASC 0x3a: no medium, as in a card reader without a card.
+pub const ASC_NO_MEDIUM: u8 = 0x3A;
+
 const SENSE_CODE_MASK: u8 = 0x7F;
 const SENSE_FIXED_CURRENT: u8 = 0x70;
 const SENSE_FIXED_DEFERRED: u8 = 0x71;

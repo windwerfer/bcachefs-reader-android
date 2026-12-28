@@ -204,11 +204,18 @@ fn abi_checks() -> String {
         ("USBDEVFS_CLEAR_HALT", USBDEVFS_CLEAR_HALT),
         ("USBDEVFS_DISCONNECT", USBDEVFS_DISCONNECT),
         ("USBDEVFS_CONNECT", USBDEVFS_CONNECT),
+        ("USBDEVFS_GETDRIVER", USBDEVFS_GETDRIVER),
+        (
+            "USBDEVFS_CONNINFO_EX(sizeof(struct usbdevfs_conninfo_ex))",
+            USBDEVFS_CONNINFO,
+        ),
     ];
     let sizes = [
         ("usbdevfs_ctrltransfer", size_of::<CtrlTransfer>()),
         ("usbdevfs_bulktransfer", size_of::<BulkTransfer>()),
         ("usbdevfs_ioctl", size_of::<DriverIoctl>()),
+        ("usbdevfs_getdriver", size_of::<GetDriver>()),
+        ("usbdevfs_conninfo_ex", size_of::<ConnInfo>()),
     ];
     let offsets = [
         (
@@ -269,6 +276,22 @@ fn abi_checks() -> String {
             offset_of!(DriverIoctl, ioctl_code),
         ),
         ("usbdevfs_ioctl", "data", offset_of!(DriverIoctl, data)),
+        (
+            "usbdevfs_getdriver",
+            "driver",
+            offset_of!(GetDriver, driver),
+        ),
+        (
+            "usbdevfs_conninfo_ex",
+            "busnum",
+            offset_of!(ConnInfo, busnum),
+        ),
+        (
+            "usbdevfs_conninfo_ex",
+            "num_ports",
+            offset_of!(ConnInfo, num_ports),
+        ),
+        ("usbdevfs_conninfo_ex", "ports", offset_of!(ConnInfo, ports)),
     ];
     let mut c = String::from(
         "#include <stddef.h>\n#include <linux/ioctl.h>\n#include <linux/usbdevice_fs.h>\n",
@@ -341,6 +364,60 @@ fn usb_usbfs_watch_sees_the_unplug() {
     let begin = Instant::now();
     assert!(watch.is_gone_within(long));
     assert!(begin.elapsed() < long);
+}
+
+#[test]
+fn usb_usbfs_a_program_is_told_from_the_kernels_drivers() {
+    for (name, is) in [
+        ("usbfs\0", Bound::Program),
+        ("usbfs", Bound::Program),
+        ("usbfs2\0", Bound::Kernel),
+        ("usb-storage\0", Bound::Kernel),
+        ("uas\0usbfs\0", Bound::Kernel),
+        ("\0", Bound::Kernel),
+    ] {
+        assert_eq!(bound_as(name.as_bytes()), is, "{name:?}");
+    }
+}
+
+#[test]
+fn usb_usbfs_the_port_has_the_name_of_sys() {
+    let at = |num_ports, ports| ConnInfo {
+        busnum: 2,
+        num_ports,
+        ports,
+        ..ConnInfo::default()
+    };
+    for (info, name) in [
+        (at(1, [1, 0, 0, 0, 0, 0, 0]), Some("2-1")),
+        (at(3, [1, 4, 12, 0, 0, 0, 0]), Some("2-1.4.12")),
+        (at(0, [0; 7]), None),
+        (at(8, [1; 7]), None),
+    ] {
+        assert_eq!(port_of(&info).as_deref(), name);
+    }
+    // What is no usbfs does not tell.
+    let scratch = Scratch::new("port", &stick());
+    let file = File::open(&scratch.0).unwrap();
+    let watch = Watch::new(file.as_fd()).unwrap();
+    assert_eq!(watch.port(), None);
+    assert_eq!(watch.bound(), Ok(Bound::Kernel));
+}
+
+#[test]
+fn usb_usbfs_the_age_is_that_of_the_node_unless_the_clock_is_wrong() {
+    let scratch = Scratch::new("age", &stick());
+    let file = File::options().write(true).open(&scratch.0).unwrap();
+    let watch = Watch::new(file.as_fd()).unwrap();
+    let now = std::time::SystemTime::now();
+    let second = Duration::from_secs(1);
+    file.set_modified(now - second).unwrap();
+    let age = watch.age().unwrap();
+    assert!(age >= second && age < 60 * second, "{age:?}");
+    for wrong in [now + 3600 * second, std::time::UNIX_EPOCH] {
+        file.set_modified(wrong).unwrap();
+        assert_eq!(watch.age(), None);
+    }
 }
 
 /// What is no usbfs takes no driver: an error, not a disk that nobody has without a word.

@@ -10,4 +10,4 @@ description = "Our block sources for the engine (docs/contracts/block-source.md)
 bcachefs-kernel = { path = "../../bcachefs-tools/fs" }
 
 [target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
-rustix = { version = "1.1.4", features = ["event"] }
+rustix = { version = "1.1.4", features = ["event", "fs", "time"] }

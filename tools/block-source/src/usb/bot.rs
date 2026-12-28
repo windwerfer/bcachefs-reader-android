@@ -11,8 +11,8 @@ use bcachefs_kernel::os::block_source::SourceError;
 use bcachefs_kernel::util::errno::Errno;
 
 use super::scsi::{
-    ASC_MEDIUM_MAY_HAVE_CHANGED, ASC_NOT_READY, ASCQ_BECOMING_READY, Command, KEY_NOT_READY,
-    KEY_UNIT_ATTENTION, SENSE_LEN, Sense,
+    ASC_MEDIUM_MAY_HAVE_CHANGED, ASC_NO_MEDIUM, ASC_NOT_READY, ASCQ_BECOMING_READY, Command,
+    KEY_NOT_READY, KEY_UNIT_ATTENTION, SENSE_LEN, Sense,
 };
 use super::{CodecError, Pipe, TransferError, Transport, exact, field, os_error};
 
@@ -276,6 +276,7 @@ pub struct Bot<T> {
     block_size: u32,
     tag: u32,
     open: bool,
+    is_empty: bool,
     failed: Option<SourceError>,
 }
 
@@ -291,12 +292,18 @@ impl<T: Transport> Bot<T> {
             block_size: 512,
             tag: 0,
             open: false,
+            is_empty: false,
             failed: None,
         }
     }
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Whether the command that failed last did so as there is no medium.
+    pub fn is_empty(&self) -> bool {
+        self.is_empty
     }
 
     /// The block length reads are counted in, from the capacity.
@@ -347,6 +354,7 @@ impl<T: Transport> Bot<T> {
                 return Ok(n);
             }
             let sense = self.request_sense(command)?;
+            self.is_empty = sense.key == KEY_NOT_READY && sense.asc == ASC_NO_MEDIUM;
             let wait = match self.action(&sense) {
                 SenseAction::Gone => {
                     let why = format!("{}: the medium may have changed", command.name());

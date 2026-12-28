@@ -11,8 +11,10 @@ use std::ptr;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::fstat;
 use rustix::io::{Errno, fcntl_dupfd_cloexec, pread};
 use rustix::ioctl::{Ioctl, IoctlOutput, Opcode, ioctl, opcode};
+use rustix::time::{ClockId, clock_gettime};
 
 use super::descriptors::{BotInterface, DescriptorError, find_bot};
 use super::{Pipe, TransferError, Transport};
@@ -46,9 +48,29 @@ struct DriverIoctl {
     data: *mut c_void,
 }
 
+/// `struct usbdevfs_getdriver`: the name of the driver bound to @interface, with a NUL.
+#[repr(C)]
+struct GetDriver {
+    interface: c_uint,
+    driver: [u8; 256],
+}
+
+/// `struct usbdevfs_conninfo_ex`: where the device is plugged in.
+#[repr(C)]
+#[derive(Default)]
+struct ConnInfo {
+    size: u32,
+    busnum: u32,
+    devnum: u32,
+    speed: u32,
+    num_ports: u8,
+    ports: [u8; 7],
+}
+
 const GROUP: u8 = b'U';
 const USBDEVFS_CONTROL: Opcode = opcode::read_write::<CtrlTransfer>(GROUP, 0);
 const USBDEVFS_BULK: Opcode = opcode::read_write::<BulkTransfer>(GROUP, 2);
+const USBDEVFS_GETDRIVER: Opcode = opcode::write::<GetDriver>(GROUP, 8);
 const USBDEVFS_CLAIMINTERFACE: Opcode = opcode::read::<c_uint>(GROUP, 15);
 const USBDEVFS_RELEASEINTERFACE: Opcode = opcode::read::<c_uint>(GROUP, 16);
 const USBDEVFS_IOCTL: Opcode = opcode::read_write::<DriverIoctl>(GROUP, 18);
@@ -57,6 +79,11 @@ const USBDEVFS_CLEAR_HALT: Opcode = opcode::read::<c_uint>(GROUP, 21);
 const USBDEVFS_DISCONNECT: Opcode = opcode::none(GROUP, 22);
 /// Sent the same way: the kernel looks for a driver for the interface again.
 const USBDEVFS_CONNECT: Opcode = opcode::none(GROUP, 23);
+
+/// `USBDEVFS_CONNINFO_EX` with the size of our structure; since Linux 5.2.
+const USBDEVFS_CONNINFO: Opcode = opcode::read::<ConnInfo>(GROUP, 32);
+/// What the kernel calls the driver of an interface that a program has claimed through usbfs.
+const USBFS_DRIVER: &str = "usbfs";
 
 /// `bmRequestType` of BOT's class requests: class, to the interface; OUT or IN.
 const REQUEST_CLASS_INTERFACE_OUT: u8 = 0x21;
@@ -170,6 +197,8 @@ pub enum OpenError {
     Interface(DescriptorError),
     /// The interface is found only as alternate setting @alt, which is not selected (G31).
     AltSetting { interface: u8, alt: u8 },
+    /// Another program has claimed @interface.
+    InUse { interface: u8 },
     /// The kernel's driver could not be unbound from @interface.
     Disconnect { interface: u8, errno: i32 },
     /// @interface could not be claimed.
@@ -201,6 +230,9 @@ impl fmt::Display for OpenError {
                 "USB interface {interface}: Bulk-Only SCSI only as alternate setting {alt}, \
                  which is not read"
             ),
+            OpenError::InUse { interface } => {
+                write!(f, "USB interface {interface}: another app is using it")
+            }
             OpenError::Disconnect { interface, errno } => write!(
                 f,
                 "USB interface {interface}: the kernel's driver cannot be unbound: {}",
@@ -253,6 +285,10 @@ impl Usbfs {
                 interface,
                 alt: alt_setting,
             });
+        }
+        // If that cannot be told, the disconnect has its own answer.
+        if matches!(bound_to(fd.as_fd(), interface), Ok(Bound::Program)) {
+            return Err(OpenError::InUse { interface });
         }
         disconnect_driver(fd.as_fd(), interface).map_err(|e| OpenError::Disconnect {
             interface,
@@ -403,6 +439,48 @@ fn disconnect_driver(fd: BorrowedFd<'_>, interface: u8) -> Result<(), Errno> {
     }
 }
 
+/// Who has the interface of a disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bound {
+    /// A driver of the kernel's: the system may use the disk.
+    Kernel,
+    /// A program, through usbfs.
+    Program,
+    Nobody,
+}
+
+/// Who has @interface of the device on @fd.
+fn bound_to(fd: BorrowedFd<'_>, interface: u8) -> Result<Bound, Errno> {
+    let mut asked = GetDriver {
+        interface: c_uint::from(interface),
+        driver: [0; 256],
+    };
+    // SAFETY: GETDRIVER takes a usbdevfs_getdriver.
+    match unsafe { call::<USBDEVFS_GETDRIVER, _>(fd, &mut asked) } {
+        Ok(_) => Ok(bound_as(&asked.driver)),
+        Err(Errno::NODATA) => Ok(Bound::Nobody),
+        Err(e) => Err(e),
+    }
+}
+
+/// Who a driver with the name @driver, which ends with a NUL, is.
+fn bound_as(driver: &[u8]) -> Bound {
+    let name = driver.split(|byte| *byte == 0).next();
+    if name == Some(USBFS_DRIVER.as_bytes()) {
+        Bound::Program
+    } else {
+        Bound::Kernel
+    }
+}
+
+/// The kernel's name for the place @info, as in the paths of its /sys: the bus, then the ports on the way
+/// (`1-1.4`). None for what is not plugged in anywhere.
+fn port_of(info: &ConnInfo) -> Option<String> {
+    let ports = info.ports.get(..usize::from(info.num_ports))?;
+    let ports: Vec<String> = ports.iter().map(u8::to_string).collect();
+    (!ports.is_empty()).then(|| format!("{}-{}", info.busnum, ports.join(".")))
+}
+
 /// A USB device that is not read: nothing of it is claimed, so whoever else has it is not disturbed. It tells
 /// when the device is unplugged, on our own duplicate of the connection's descriptor, and can give the disk
 /// back to the kernel's driver.
@@ -416,6 +494,37 @@ impl Watch {
     pub fn new(fd: BorrowedFd<'_>) -> Result<Watch, OpenError> {
         let fd = fcntl_dupfd_cloexec(fd, 0).map_err(|e| OpenError::Dup(e.raw_os_error()))?;
         Ok(Watch { fd })
+    }
+
+    /// How long the device is plugged in, at least, by the time of change of its node: that is when the node was
+    /// made, or the last transfer that a program asked for (`usbdev_do_ioctl`). None if the clock cannot be right.
+    pub fn age(&self) -> Option<Duration> {
+        let node = fstat(&self.fd).ok()?;
+        let made = Duration::new(
+            u64::try_from(node.st_mtime).ok()?,
+            u32::try_from(node.st_mtime_nsec).ok()?,
+        );
+        let now = Duration::try_from(clock_gettime(ClockId::Realtime)).ok()?;
+        let since_start = Duration::try_from(clock_gettime(ClockId::Boottime)).ok()?;
+        now.checked_sub(made).filter(|age| *age <= since_start)
+    }
+
+    /// Who has the disk now. Sends nothing to the device.
+    pub fn bound(&self) -> Result<Bound, OpenError> {
+        let fd = self.fd.as_fd();
+        let raw = read_descriptors(fd).map_err(|e| OpenError::Descriptors(e.raw_os_error()))?;
+        let interface = find_bot(&raw).map_err(OpenError::Interface)?.interface;
+        // One that cannot be told is taken for the kernel's.
+        Ok(bound_to(fd, interface).unwrap_or(Bound::Kernel))
+    }
+
+    /// Where the device is plugged in, as the kernel's /sys names it; None if the kernel does not tell. Sends
+    /// nothing to the device.
+    pub fn port(&self) -> Option<String> {
+        let mut info = ConnInfo::default();
+        // SAFETY: the opcode has the size of our usbdevfs_conninfo_ex, and no more is written.
+        unsafe { call::<USBDEVFS_CONNINFO, _>(self.fd.as_fd(), &mut info) }.ok()?;
+        port_of(&info)
     }
 
     /// The device's disk taken from the kernel's driver.
