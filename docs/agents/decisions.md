@@ -6,6 +6,11 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-29: patch 0021 stays for now
+
+Owner decision (Thomas, 2026-12-29), an exception to the entry below: patch 0021 stays until it has been reported upstream. A USB stick pulled out while it is written to is
+common, and the patch changes one line. The other patches from 0011 on are settled after the test without them.
+
 ## 2026-12-28: we do not repair bcachefs
 
 Owner decision (Thomas, 2026-12-28), for all three readers. We stay very close to upstream and change its files only where that is absolutely necessary for the engine to run on our

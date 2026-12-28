@@ -41,7 +41,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    repository). Then **the app is quiet at a plug-in** (G41 and the two newest decisions; tell the owner the Java lines before it goes in), P3, P5 with the screen the owner decided.
    P4, first half, seen on the tablet (devlog tablet-eject): an ejected stick stays in Android's list and reachable. The owner ejects with the button in Android's notification.
    **Week from the owner's next quota on:** the decision "we do not repair bcachefs" (2026-12-28): all 21 patches stay for now; one run of the damage tests in the cloud without 0011
-   to 0021, then the owner decides which stay (look closely at 0017, 0020, 0021: first a way in our own code); the rest goes with the next move of the pin. No new engine patch.
+   to 0021, then the owner decides which stay; 0021 stays (2026-12-29). The run looks above all for content that is wrong or missing with no warning (0014, 0016, 0017); proposed: keep 0020 until the engine has a process of its own; the rest goes with the next move of the pin. No new engine patch.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
