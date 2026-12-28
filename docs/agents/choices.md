@@ -5,10 +5,23 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-28: taken by session partitions-p1 (the partition table, after a review, G27)
+
+- **The copy of a GPT at the end of the disk stands in for the first only if it is of the same table,** as far as the first can tell: if the first
+  header is right (checksum and place), the disk GUID, the number and size of the entries and their checksum have to agree. Else the last copy is
+  an old one, and the table is damaged. If the first is right but of a kind that is not read, such as one with 256 entries, it is *not supported*.
+- **If the first header is of no use, the last copy counts, but may be from an earlier use of the stick.** `Table::partitions` gives that word
+  (`Age::MaybeOld`) together with the partitions, so that nobody gets them without it; the screen is to say it (P2).
+- **A disk that is gone is told before every other error;** else the first copy's error, if both cannot be read.
+- **The other of the two header sizes is tried only if there is no header at all at the disk's own size,** no longer after a damaged one.
+- **A partition that is not whole blocks of the disk is told as that** (`Wrong::NotWholeBlocks`), as the window would refuse it.
+- **An entry EE of 0 blocks in the MBR is no entry,** as before: the GPT behind it is not looked at.
+
 ## 2026-12-28: the first line of the settings file has the app's name
 
 "bcachefs reader settings, version 1", with the new package name. Replaces the point below that kept the old name: a new package is a new app for Android, so there are no
 settings to lose, and nothing has been released.
+
 ## 2026-12-28: taken by session partitions-p1 (the partition table, G27)
 
 - **What is in a partition of a damaged table is named by a call of its own** (`table::gpt_entries_unchecked`): the first copy of a GPT whatever its
