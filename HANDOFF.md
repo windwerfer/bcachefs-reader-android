@@ -26,7 +26,9 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 - **No app of ours is on the tablet:** the script removed it.
 
 ## Exact next step
-1. Nothing is under way: both cloud computers are idle, no worktree, no branch. A next job for them: cloud-jobs.md; mind the weekly quota.
+1. Under way since 2026-12-28 on the cloud computers, both on 31e7a17: (a) the second one: a folder with more than 1000 snapshots, and a kind of test image
+   with snapshots (G19); (b) the first one: sticks pulled out once and twice, whether an older state is ever shown without a word. Patches in the exchange
+   artifact, folders `snapshots/` and `journal/`; a review of each, all gates, `main`. For (b) the manager decides on two proposals.
 2. The tablet again (not reached on 2026-12-25: connection refused; the owner was asked for wireless debugging and for a yes to the run), `scripts/ui-smoke.sh` (tablet unlocked, no stick; it has to be unlocked once near the end). Then with the owner: D5, D8 and
    D9 in the Files app with a damaged image or a stick, light and dark (G38).
 3. Small, open: the engine's own messages with file paths may reach logcat in release
