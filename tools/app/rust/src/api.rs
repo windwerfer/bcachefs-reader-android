@@ -27,7 +27,7 @@ use crate::report::{self, Form};
 use crate::rescue::{Rescue, Switches, locked as switches_of};
 use crate::rows::{Table, doc_table, root_table};
 use crate::settings::{self, Asked, Settings};
-use crate::state::{Failure, Refusals, Snapshot};
+use crate::state::{Disk, Failure, Refusals, Snapshot};
 use crate::stick::{Device, Known, Reader, Stick};
 use crate::vold::{self, Ask, History, Verdict, Word};
 
@@ -269,6 +269,9 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
                 "not opened"
             };
             decided(&name, &mut history, what);
+            if opened.is_err() && usb.is_gone_within(Duration::ZERO) {
+                is_no_longer_ours(device);
+            }
             return remembered(&name, opened);
         }
     };
@@ -325,11 +328,25 @@ fn is_no_longer_ours(device: &str) {
     ours().retain(|name| name != device);
 }
 
+/// The one of @disks with the root @root_id is closed, as Java does when it was unplugged.
+fn let_go(disks: &[Disk], root_id: &str) {
+    let closed = disks.iter().find(|disk| disk.root_id == root_id);
+    if let Some(device) = closed.and_then(|disk| disk.device.strip_prefix("usb:")) {
+        is_no_longer_ours(device);
+    }
+}
+
 /// What @ask says of the disks that are not ours.
 fn asked(ask: Ask<'_>) -> Word {
     let mut word = ask();
-    if let Word::Disks { attached, .. } = &mut word {
-        let ours = ours();
+    if let Word::Disks {
+        attached: Some(attached),
+        ..
+    } = &mut word
+    {
+        let mut ours = ours();
+        // One that was unplugged: another device can get its name.
+        ours.retain(|name| attached.contains(name));
         attached.retain(|name| !ours.contains(name));
     }
     word
@@ -691,7 +708,9 @@ fn check_image_name(name: &str) -> Result<()> {
 /// The volume @root_id closed and its root removed; logged, as the one sign of it over adb.
 pub fn close(root_id: String) -> Result<()> {
     let shown = root_id.clone();
+    let disks = snapshot().disks;
     on_engine(move |r| r.close(&root_id))?;
+    let_go(&disks, &shown);
     log(Priority::Info, &format!("root {shown}: closed"));
     Ok(())
 }
@@ -1057,18 +1076,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn another_list_of_disks_wakes_the_notices() {
-        let disk = Disk {
+    fn open_disk(device: &str) -> Disk {
+        Disk {
             root_id: "id".into(),
             title: "Stick".into(),
-            device: "usb:1".into(),
+            device: device.into(),
             size: 4096,
             access: Access::Open,
             state: DiskState::NoDamageRecorded,
             not_removed_safely: false,
             listed: None,
-        };
+        }
+    }
+
+    #[test]
+    fn another_list_of_disks_wakes_the_notices() {
+        let disk = open_disk("usb:1");
         // In the snapshot, but no longer in the registry: as after a close.
         assert_wakes_the_notices(|| {
             shown().disks = vec![disk.clone()];
@@ -1147,7 +1170,7 @@ mod tests {
     }
 
     fn disks(list: Vec<vold::Disk>) -> Word {
-        let attached = Vec::new();
+        let attached = Some(Vec::new());
         Word::Disks { list, attached }
     }
 
@@ -1268,6 +1291,8 @@ mod tests {
         bound: Bound,
         /// A driver comes right after the next answer that there is none.
         driver_comes: bool,
+        /// It is pulled out when it is taken next.
+        is_pulled: bool,
         takes: usize,
         given_back: usize,
         /// The threads that waited for the unplug.
@@ -1305,6 +1330,7 @@ mod tests {
                 asked: Arc::new(Mutex::new(Asked {
                     bound: Bound::Kernel,
                     driver_comes: false,
+                    is_pulled: false,
                     takes: 0,
                     given_back: 0,
                     waited: std::collections::HashSet::new(),
@@ -1381,6 +1407,7 @@ mod tests {
                 _ => {}
             }
             asked.takes += 1;
+            asked.is_unplugged |= asked.is_pulled;
             if let Some(refuses) = self.refuses {
                 let e = refuses();
                 if e.is_unbound() {
@@ -1865,7 +1892,7 @@ mod tests {
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
     #[test]
-    fn a_stick_just_plugged_in_is_taken_two_seconds_after_that() {
+    fn a_stick_just_plugged_in_is_taken_without_the_two_seconds_of_the_first_look() {
         use bcachefs_kernel::sb::io::BCHFS_MAGIC;
         let _one = one_at_a_time();
         let before = Duration::from_millis(1800);
@@ -1884,7 +1911,8 @@ mod tests {
         let after = before + Duration::from_millis(after);
         println!("taken {} ms after the plug-in", after.as_millis());
         let two = Duration::from_secs(2);
-        assert!(after >= two && after < before + two, "{table:?}");
+        let same = Duration::from_millis(500);
+        assert!(after >= before + same && after < before + two, "{table:?}");
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -1910,7 +1938,7 @@ mod tests {
         use bcachefs_kernel::sb::io::BCHFS_MAGIC;
         let _one = one_at_a_time();
         let two = || {
-            let attached = ["we-have", "unmatched"].map(String::from).to_vec();
+            let attached = Some(["we-have", "unmatched"].map(String::from).to_vec());
             let list = vec![disk(&[])];
             Word::Disks { list, attached }
         };
@@ -1925,7 +1953,24 @@ mod tests {
         open_usb_beside(&two, unmatched.clone(), "unmatched").unwrap_err();
         assert_eq!(unmatched.counts(), (1, 1));
         unmatched.unplug("unmatched");
-        is_no_longer_ours("we-have");
+        // Unplugged, which is seen at the next question: the name can be another device's then.
+        let is_ours = || ours().iter().any(|name| name == "we-have");
+        assert!(is_ours());
+        asked(&free);
+        assert!(!is_ours());
+        // Closed.
+        open_usb_beside(&free, have.clone(), "we-have").unwrap_err();
+        assert!(is_ours());
+        let_go(&[open_disk("usb:we-have")], "another");
+        assert!(is_ours());
+        let_go(&[open_disk("usb:we-have")], "id");
+        assert!(!is_ours());
+        // Pulled out while it is opened.
+        let pulled = Fake::new(&[(4096 + 24, &BCHFS_MAGIC)]);
+        pulled.asked().is_pulled = true;
+        open_usb_beside(&free, pulled.clone(), "we-have").unwrap_err();
+        assert_eq!(pulled.counts(), (1, 0));
+        assert!(!is_ours());
     }
 
     /// Runs itself in a process of its own, as the engine stops for all.

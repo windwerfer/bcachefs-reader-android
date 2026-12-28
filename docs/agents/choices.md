@@ -27,10 +27,10 @@ How the owner's rule of the day ("a stick is opened only when Android has looked
   Android 10, 13, 15 and 16). It is asked only within the native calls `UsbVolumes.open` and `DiskService.notice`, on their Java threads.
 - **The states** (`VolumeInfo`, the same in 10 and 16): 6 is "cannot be mounted"; 0, 1, 7 and 8 are not decided yet; every other number, one we do not know too, is Android's.
 - **"Not in the list" is not "nothing found".** Not in the list is in doubt, as a check is. In the list without a volume is "nothing found" from 2 s after the
-  plug-in on, and only when Android has said the same for some time: 2 s the first time that we ask, as the user may have it formatted just now, but not if it was plugged in at most 10 s before our start; 0.5 s later on, as when it came into the
+  plug-in on, and only when Android has said the same for some time: 2 s the first time that we ask, as the user may have it formatted just now; 0.5 s if it was plugged in at most 10 s before our start, and later on, as when it came into the
   list; 30 s if it had volumes and they went. There is no better sign: vold makes the entry before it starts `sgdisk` (`VolumeManager::handleBlockEvent`,
   `Disk::create`), `DiskInfo.volumeCount` is 0 before and after and is closed to apps, and `onDiskScanned` is closed to apps that target Android 12 or later.
-- **The time of the plug-in** is the change time of the device's node: made at the plug-in, and set later only by transfers through usbfs, so that we wait too long at most, never too
+- **The time of the plug-in** is the older of the times of change of the device's node (`st_mtime`, `st_ctime`): made at the plug-in, and set later only by transfers through usbfs (`usbdev_do_ioctl`: in Linux 5.15 and 6.1 the first alone, in 6.6 both), so that we wait too long at most, never too
   short. It counts from our start on if the clock was set back since, or says more than the time since the tablet started. A smaller step of the clock in between is not seen.
 - **The disk is found by its port:** `DiskInfo.toString()` has the path in `/sys`, with the port in it (`1-1.4`); ours is from `USBDEVFS_CONNINFO_EX` (Linux 5.2). If one is not known, any USB disk
   of Android may be ours: all must be free, and there must be as many in the list as USB devices with a disk are plugged in (`UsbManager.getDeviceList`), without those that we have. The label is not looked at: it is the vendor that the disk gives by SCSI (`Disk::readMetadata`), not the USB device's, so another one proves nothing.

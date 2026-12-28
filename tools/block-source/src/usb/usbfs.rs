@@ -502,6 +502,13 @@ fn port_of(info: &ConnInfo) -> Option<String> {
     (!ports.is_empty()).then(|| format!("{}-{}", info.busnum, ports.join(".")))
 }
 
+/// How long ago the older of the times @changed of a node was @now; None if that cannot be, the kernel having started
+/// @since_start ago.
+fn age_of(changed: [Duration; 2], now: Duration, since_start: Duration) -> Option<Duration> {
+    let made = changed.into_iter().min()?;
+    now.checked_sub(made).filter(|age| *age <= since_start)
+}
+
 /// A USB device that is not read: nothing of it is claimed, so whoever else has it is not disturbed. It tells
 /// when the device is unplugged, on our own duplicate of the connection's descriptor, and can give the disk
 /// back to the kernel's driver.
@@ -517,17 +524,22 @@ impl Watch {
         Ok(Watch { fd })
     }
 
-    /// How long the device is plugged in, at least, by the time of change of its node: that is when the node was
-    /// made, or the last transfer that a program asked for (`usbdev_do_ioctl`). None if the clock cannot be right.
+    /// How long the device is plugged in, at least, by its node: that is made at the plug-in, and its times say when,
+    /// until a program asks for a transfer (`usbdev_do_ioctl`). That sets the time of change of its data alone in Linux 5.15 and 6.1,
+    /// and both in 6.6. None if the clock cannot be right.
     pub fn age(&self) -> Option<Duration> {
         let node = fstat(&self.fd).ok()?;
-        let made = Duration::new(
+        let modified = Duration::new(
             u64::try_from(node.st_mtime).ok()?,
             u32::try_from(node.st_mtime_nsec).ok()?,
         );
+        let changed = Duration::new(
+            u64::try_from(node.st_ctime).ok()?,
+            u32::try_from(node.st_ctime_nsec).ok()?,
+        );
         let now = Duration::try_from(clock_gettime(ClockId::Realtime)).ok()?;
         let since_start = Duration::try_from(clock_gettime(ClockId::Boottime)).ok()?;
-        now.checked_sub(made).filter(|age| *age <= since_start)
+        age_of([modified, changed], now, since_start)
     }
 
     /// Who has the disk now. Sends nothing to the device.

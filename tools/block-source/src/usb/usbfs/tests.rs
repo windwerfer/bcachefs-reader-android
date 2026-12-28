@@ -423,10 +423,29 @@ fn usb_usbfs_the_age_is_that_of_the_node_unless_the_clock_is_wrong() {
     file.set_modified(now - second).unwrap();
     let age = watch.age().unwrap();
     assert!(age >= second && age < 60 * second, "{age:?}");
-    for wrong in [now + 3600 * second, std::time::UNIX_EPOCH] {
-        file.set_modified(wrong).unwrap();
-        assert_eq!(watch.age(), None);
+    // The other time, which this has set to now, is the older one.
+    file.set_modified(now + 3600 * second).unwrap();
+    assert!(watch.age().unwrap() < 60 * second);
+    file.set_modified(std::time::UNIX_EPOCH).unwrap();
+    assert_eq!(watch.age(), None);
+}
+
+#[test]
+fn usb_usbfs_the_age_is_not_that_of_a_transfer() {
+    let at = Duration::from_secs;
+    let (made, now, since_start) = (at(1000), at(4600), at(5000));
+    for (changed, age) in [
+        ([made, made], Some(at(3600))),
+        // A transfer five seconds ago, with Linux 5.15 and 6.1.
+        ([at(4595), made], Some(at(3600))),
+        ([made, at(4595)], Some(at(3600))),
+        // With 6.6, or a node made then.
+        ([at(4595), at(4595)], Some(at(5))),
+        ([now + at(1), now + at(1)], None),
+    ] {
+        assert_eq!(age_of(changed, now, since_start), age, "{changed:?}");
     }
+    assert_eq!(age_of([made, made], now, at(3599)), None);
 }
 
 /// What is no usbfs takes no driver: an error, not a disk that nobody has without a word.

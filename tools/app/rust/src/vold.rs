@@ -29,10 +29,10 @@ pub struct Disk {
 /// What Android says of all USB disks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Word {
-    /// Those in its list, and the names of the USB devices with a disk that are plugged in.
+    /// Those in its list, and the names of the USB devices with a disk that are plugged in; None: not known.
     Disks {
         list: Vec<Disk>,
-        attached: Vec<String>,
+        attached: Option<Vec<String>>,
     },
     /// Only whether it has one mounted, whichever it is.
     Mounted(bool),
@@ -86,9 +86,9 @@ impl Limits {
 /// How long Android must have said the same of a disk until it is free. The first time that we ask, a disk without a
 /// volume may be one that the user has formatted just now.
 const FIRST: Duration = Duration::from_secs(2);
-/// Not of one plugged in at most so long before we were started for it: nobody can have it formatted by then.
+/// For one plugged in at most so long before we were started for it [`LATER`] is enough: nobody can have it formatted by then.
 const FRESH: Duration = Duration::from_secs(10);
-/// Later, as when we saw it come into the list: the program that reads the partitions took 0.03 s on the owner's tablet.
+/// Later, as when we saw it come into the list, or it may have come just now: the program that reads the partitions took 0.03 s on the owner's tablet.
 const LATER: Duration = Duration::from_millis(500);
 /// When its volumes went, as they do while it is formatted.
 const VOLUMES_GONE: Duration = Duration::from_secs(30);
@@ -160,7 +160,7 @@ impl History {
             limits: Limits::NEW,
             listed: None,
             needs: match age {
-                Some(age) if age <= FRESH => Duration::ZERO,
+                Some(age) if age <= FRESH => LATER,
                 _ => FIRST,
             },
             had_volumes: false,
@@ -288,10 +288,15 @@ impl History {
             };
         }
         let sure = port.is_some() && mine.iter().all(|disk| disk.port.is_some());
-        // Then this one may be among those that are not in the list yet.
-        let is_missing = !sure && list.len() < attached.len();
+        // If that is so, this one may be among those that are not in the list yet.
+        let missing = match attached {
+            _ if sure => None,
+            Some(attached) if list.len() >= attached.len() => None,
+            Some(_) => Some("not all that are plugged in are in it"),
+            None => Some("how many are plugged in is not known"),
+        };
         let volumes: Vec<i32> = mine.iter().flat_map(|disk| disk.volumes.clone()).collect();
-        let says = in_words(&mine, &volumes, sure, is_missing);
+        let says = in_words(&mine, &volumes, sure, missing);
         let since = match self.listed.take() {
             Some((before, since)) if before == says => since,
             before => {
@@ -318,7 +323,7 @@ impl History {
         self.was_in_use |= volumes.iter().any(|state| *state != UNMOUNTABLE);
         if volumes.iter().any(is_used) {
             Verdict::Androids { sure }
-        } else if volumes.iter().any(is_pending) || is_missing {
+        } else if volumes.iter().any(is_pending) || missing.is_some() {
             Verdict::Busy
         } else if is_settled && is_same {
             Verdict::Free { sure: true }
@@ -350,8 +355,8 @@ impl History {
 }
 
 /// What Android's list says of the disks @mine, with volumes in the states @volumes: not @sure, if this one may be
-/// another; @is_missing, if some that are plugged in are not in the list.
-fn in_words(mine: &[&Disk], volumes: &[i32], sure: bool, is_missing: bool) -> String {
+/// another; @missing, why it may be one that is not in the list.
+fn in_words(mine: &[&Disk], volumes: &[i32], sure: bool, missing: Option<&str>) -> String {
     let ids: Vec<&str> = mine.iter().map(|disk| disk.id.as_str()).collect();
     let states: Vec<String> = volumes.iter().map(|state| state_in_words(*state)).collect();
     let states = match states.is_empty() {
@@ -359,11 +364,7 @@ fn in_words(mine: &[&Disk], volumes: &[i32], sure: bool, is_missing: bool) -> St
         false => format!("volumes: {}", states.join(", ")),
     };
     let perhaps = if sure { "" } else { ", if that is this one" };
-    let missing = if is_missing {
-        "; not all that are plugged in are in it"
-    } else {
-        ""
-    };
+    let missing = missing.map_or(String::new(), |why| format!("; {why}"));
     format!(
         "Android's list has {}{perhaps}; {states}{missing}",
         ids.join(" and ")
@@ -470,7 +471,7 @@ mod tests {
     }
 
     fn disks(list: Vec<Disk>) -> Word {
-        let attached = Vec::new();
+        let attached = Some(Vec::new());
         Word::Disks { list, attached }
     }
 
@@ -530,10 +531,11 @@ mod tests {
         let limit = Limits::NEW.found;
         let just_now = Duration::from_millis(1800);
         for (age, rest) in [
-            // Just plugged in: only what is left of the two seconds since then.
-            (Some(just_now), limit - just_now),
-            (Some(limit), Duration::ZERO),
-            (Some(FRESH), Duration::ZERO),
+            // Just plugged in: the rest of the two seconds since then, and never at once, as it may have come just now.
+            (Some(Duration::from_millis(500)), limit - LATER),
+            (Some(just_now), LATER),
+            (Some(limit), LATER),
+            (Some(FRESH), LATER),
             // Perhaps it is being formatted.
             (Some(FRESH + MOMENT), FIRST),
             (Some(LONG), FIRST),
@@ -542,10 +544,8 @@ mod tests {
             for word in [&without, &has(&[6])] {
                 let mut history = History::new(age);
                 let end = history.began + rest;
-                if !rest.is_zero() {
-                    assert_eq!(history.judge(word, port, history.began), Soon, "{age:?}");
-                    assert_eq!(history.judge(word, port, end - MOMENT), Soon, "{age:?}");
-                }
+                assert_eq!(history.judge(word, port, history.began), Soon, "{age:?}");
+                assert_eq!(history.judge(word, port, end - MOMENT), Soon, "{age:?}");
                 assert_eq!(history.judge(word, port, end), free, "{age:?}");
             }
             // One that is not in the list was not looked at, which has no end.
@@ -590,27 +590,30 @@ mod tests {
 
     #[test]
     fn a_disk_not_to_be_told_apart_waits_until_all_are_in_the_list() {
-        let judge = |port, list: Vec<Disk>, attached: usize| {
+        let judge = |port, list: Vec<Disk>, attached: Option<Vec<String>>| {
             let mut history = History::new(None);
-            let attached = vec!["one".to_string(); attached];
             let word = Word::Disks { list, attached };
             history.judge(&word, port, history.began);
             history.judge(&word, port, history.began + LONG)
         };
+        let some = |n| Some(vec!["one".to_string(); n]);
         let free = Verdict::Free { sure: true };
         let known = || disk(Some("1-1"), &[]);
         let unknown = || disk(None, &[]);
-        assert_eq!(judge(None, vec![known()], 2), Verdict::Busy);
-        assert_eq!(judge(None, vec![known()], 1), free);
-        assert_eq!(judge(None, vec![known(), unknown()], 2), free);
+        assert_eq!(judge(None, vec![known()], some(2)), Verdict::Busy);
+        assert_eq!(judge(None, vec![known()], some(1)), free);
+        assert_eq!(judge(None, vec![known(), unknown()], some(2)), free);
+        // How many there are cannot be told.
+        assert_eq!(judge(None, vec![known(), unknown()], None), Verdict::Busy);
+        assert_eq!(judge(Some("1-1"), vec![known()], None), free);
         // This one's place is known, and the only disk there is may be it.
-        assert_eq!(judge(Some("1-1"), vec![unknown()], 2), Verdict::Busy);
-        assert_eq!(judge(Some("1-1"), vec![unknown()], 1), free);
-        assert_eq!(judge(Some("1-1"), vec![known()], 2), free);
+        assert_eq!(judge(Some("1-1"), vec![unknown()], some(2)), Verdict::Busy);
+        assert_eq!(judge(Some("1-1"), vec![unknown()], some(1)), free);
+        assert_eq!(judge(Some("1-1"), vec![known()], some(2)), free);
         // Another one that Android has open holds it up in any case.
         let used = || disk(None, &[2]);
         assert_eq!(
-            judge(None, vec![used()], 2),
+            judge(None, vec![used()], some(2)),
             Verdict::Androids { sure: false }
         );
     }

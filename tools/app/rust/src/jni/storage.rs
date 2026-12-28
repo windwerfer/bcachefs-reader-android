@@ -5,7 +5,7 @@
 
 use std::ffi::CStr;
 use std::ptr;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use abfs_android_glue::{Priority, log};
 use jni_sys::{jclass, jint, jmethodID, jobject, jvalue};
@@ -42,18 +42,32 @@ pub(super) fn ask(env: &Env) -> Word {
                     "Android's list of disks cannot be read: the table of mounts is looked at",
                 );
             } else {
-                // SAFETY: a valid env; may be called with or without an exception pending.
-                unsafe { (env.f().ExceptionClear)(env.0) };
+                forget_thrown(env);
             }
             vold::mounted()
         }
     }
 }
 
+/// What Java has thrown forgotten, and not told again.
+fn forget_thrown(env: &Env) {
+    // SAFETY: a valid env; may be called with or without an exception pending.
+    unsafe { (env.f().ExceptionClear)(env.0) };
+}
+
 fn said(env: &Env) -> Jni<Word> {
     let app = application(env)?;
-    // Before the disks: one that is plugged in in between is in the list at most.
-    let attached = attached(env, service(env, app, "usb")?)?;
+    // Before the disks: one that is plugged in in between is in the list at most. Not known is an answer too.
+    let attached = service(env, app, "usb").and_then(|manager| attached(env, manager));
+    let attached = attached.ok().or_else(|| {
+        static TOLD: AtomicBool = AtomicBool::new(false);
+        if TOLD.swap(true, Ordering::Relaxed) {
+            forget_thrown(env);
+        } else {
+            env.clear("Android's list of USB devices");
+        }
+        None
+    });
     let list = disks(env, service(env, app, "storage")?)?;
     Ok(Word::Disks { list, attached })
 }
