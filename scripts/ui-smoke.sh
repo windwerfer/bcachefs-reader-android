@@ -410,11 +410,16 @@ press() {
 }
 
 # The part of the screen the app draws on, as OUT/@1.png. Only with the app in front, before and after.
+# Packed on the tablet: 16 MB as they are take longer than ADB_CALL_S over a slow Wi-Fi.
 picture() {
   in_front && settle || return 1
-  if ! timeout "$ADB_CALL_S" "$ADB" exec-out screencap < /dev/null | python3 -I -c '
-import struct, sys, zlib
-raw = sys.stdin.buffer.read()
+  if ! timeout "$ADB_CALL_S" "$ADB" exec-out 'screencap | gzip -1' < /dev/null | python3 -I -c '
+import gzip, struct, sys, zlib
+packed = sys.stdin.buffer.read()
+try:
+    raw = gzip.decompress(packed)
+except (EOFError, OSError, zlib.error) as e:
+    sys.exit(f"screencap: {len(packed)} bytes came: {e}")
 left, top, right, bottom = map(int, sys.argv[1].split(","))
 width, height, form = struct.unpack_from("<3I", raw)
 head = len(raw) - width * height * 4
