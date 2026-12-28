@@ -6,6 +6,12 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: a program of ours may put snapshots into a test image
+
+Owner decision (Thomas, 2026-12-28): `abfs-make-snapshots`, a small program for our tests only, may put subvolumes and snapshots into an image file that
+`bcachefs format` made ([test-images](../contracts/test-images.md), rule 3). Reason: `bcachefs format` makes none, and the other way needs a mount and
+administrator rights. It opens regular files only, never a device, and is not in the app.
+
 ## 2026-12-28: the repository will be called bcachefs-reader-android
 
 Owner decision (Thomas, 2026-12-28), changes "the repository keeps its name" in the entry below: the repository gets the name

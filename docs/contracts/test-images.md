@@ -1,6 +1,6 @@
 # Test-images contract
 
-> **Status:** draft · **Last updated:** 2026-12-20
+> **Status:** draft · **Last updated:** 2026-12-28
 
 ## Images are files
 
@@ -14,6 +14,8 @@
 3. **No privileges.** Images are made without root, sudo, loop devices or a mount. Files get into
    an image at format time, by `bcachefs format --source=DIR` on the image file (upstream
    `src/commands/format.rs` and `src/copy_fs.rs` at 66f0d49), as `scripts/make-test-image.sh` does.
+   One exception: `abfs-make-snapshots` (`tools/host-smoke`) may put subvolumes and snapshots into the
+   formatted image afterwards, by the engine's own code. It opens regular files only, and is not in the app.
 4. **An image is made by a script** in `scripts/`, from pinned tools, so that anyone can make it
    again. The script records what the image contains (names, sizes, a hash of each file), and that
    record is what a test compares against.
@@ -41,6 +43,7 @@
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-28 | "a program of ours may put snapshots into a test image" | Rule 3: the exception for `abfs-make-snapshots` |
 | 2026-12-20 | owner approved 2026-12-19 (plan-goal5) | Real USB disks: a pointer to usb-stick.md |
 | 2026-12-16 | factual correction | Images on the tablet: the adb set-up is described in android-build.md, not here |
 | 2026-12-16 | "tablet clean-up" | Images on the tablet: how the script sends them (`adb shell -T`, run-as) and removes them (uninstall unless `--keep`) |
