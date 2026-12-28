@@ -514,6 +514,14 @@ Withdrawn: it concerned tooling outside this repository.
 - **What does not open:** a disk whose tree of snapshots is lost; and a disk not shut down whose superblock lists no
   journal, if its journals take more than 64 MiB (below that `read_entire_journal` opens it; choices, 2026-12-23).
   A journal in which no flush has a good checksum is kept in memory whole, up to 1/128 of the device: not measured.
+- **A stick pulled out without ejecting** (made images, 2026-12-28; the choices are the owner's):
+  - **A journal of more than 64 MiB** (a disk of more than 8 GiB) is not read whole, and with a block of it lost an
+    older state can open. The reader then looks at the first block of the 32
+    buckets after the newest one found; if one is newer or cannot be read, the disk and its files are *unread*. It does not show the newest
+    state then, and more than 32 empty buckets in a row hide it. Buckets out of order alone are no damage. No plain pull made here left such a bucket.
+  - **Pulled out twice** during a write, a disk may not open (`fsck_errors_not_fixed`), though nothing is lost.
+  - **A disk marked as clean** is read without its journal. If a stick loses the write that takes the mark away, though it said it was done,
+    what was saved after it is not shown, without a word; used again and pulled out again, it may show a mixed state.
 - **Not used as a sign:** the device's checksum counter, as the torn journal entry of a normal unplug adds to it.
 - **"Found" can also be an inconsistency that harmed no answer:** in the test many cases have the damage known and every
   answer right.

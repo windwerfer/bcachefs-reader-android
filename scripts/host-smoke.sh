@@ -389,6 +389,7 @@ fi
 # every case is a line in the log. The test has named parts, four at a time (--damage-jobs N); how many
 # are through is compared with how many there are. --damage-short runs a set of them only, and says so.
 "$ROOT/scripts/make-test-image.sh" --kind unclean "$ABFS/images/unclean" | tail -n 1
+"$ROOT/scripts/make-test-image.sh" --kind long-journal "$ABFS/images/long-journal" | tail -n 1
 DAMAGE_LOG=$ABFS/images/damage.log
 # Whether the log says that each part asked is through, and, unless the short set was asked, that this is all.
 damage_whole() {

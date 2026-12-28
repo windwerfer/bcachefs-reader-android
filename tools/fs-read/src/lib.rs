@@ -651,9 +651,11 @@ impl Volume {
         };
         vol.look();
         vol.whole = vol.doubt_of_the_open();
-        let whole = vol.whole.as_ref().map(|doubt| doubt.kind);
-        if whole == Some(DoubtKind::Unverified) {
-            vol.watch.get_mut().journal_wrong();
+        let watch = vol.watch.get_mut();
+        match vol.whole.as_ref().map(|doubt| doubt.kind) {
+            Some(DoubtKind::Unverified) => watch.journal_wrong(),
+            Some(DoubtKind::Unread) => watch.journal_unread(),
+            _ => {}
         }
         Ok(vol)
     }

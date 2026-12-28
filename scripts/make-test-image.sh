@@ -16,6 +16,8 @@
 #   unclean     the many tree, the format killed partway through copying it: a filesystem in use,
 #               not shut down, its journal to be replayed. It holds a part of the tree, another one
 #               on each run, so it has no manifest
+#   long-journal  the smoke tree on 9 GiB, a sparse file of some MiB: a journal of 72 MiB, more than the app
+#               has the engine read whole. No sha256, which would read all of it
 #   links       the smoke tree and links/: symlinks to directories (direct, chained, to its own
 #               directory and the root) and symlinks to leave out (broken, escaping, absolute, loops)
 #   snapshots   the smoke tree, put in as the others; then filled by tools/host-smoke's
@@ -52,6 +54,7 @@ case "$KIND" in
   encrypted) FORMAT_OPTS=(--encrypted --no_passphrase) ;;
   many | unclean) FORMAT_OPTS=() ;;
   links | snapshots) FORMAT_OPTS=() ;;
+  long-journal) FORMAT_OPTS=(); IMAGE_MIB=9216 ;;
   usb-stick) FORMAT_OPTS=(); IMAGE_MIB=256 ;;
   *) echo "make-test-image: unknown kind $KIND; $USAGE" >&2; exit 2 ;;
 esac
@@ -196,5 +199,5 @@ EOF
 fi
 
 python3 -I "$ROOT/scripts/tree-manifest.py" "$TREE" > "$OUT/$KIND.manifest"
-sha256sum "$IMG" | cut -d' ' -f1 > "$IMG.sha256"
+[[ "$KIND" = long-journal ]] || sha256sum "$IMG" | cut -d' ' -f1 > "$IMG.sha256"
 echo "make-test-image: $IMG ($IMAGE_MIB MiB, $KIND), $(wc -l < "$OUT/$KIND.manifest") manifest entries"

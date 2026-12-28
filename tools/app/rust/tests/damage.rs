@@ -14,7 +14,8 @@
 //!   missing. As above: the failed read does not explain it;
 //! - each such node of the unclean image unreadable, for good and the first time only. A wrong
 //!   answer needs the failed read known by then, and the sound disk is never called damaged;
-//! - the same with the place of the newest flush in its journal, without which an older state is read.
+//! - the same with the place of the newest flush in its journal, without which an older state is read;
+//! - a journal too long to be read whole, with one of its buckets empty (`check_long_journal`).
 //!
 //! A file that cannot be trusted is not opened (plan-damage D2), so no case gives out a file with
 //! wrong bytes, or one the undamaged image does not have. What a second child reads of the same case
@@ -82,6 +83,7 @@ use std::ffi::{CString, OsStr};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
 use std::mem::offset_of;
+use std::ops::Range;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
@@ -130,6 +132,7 @@ use bcachefs_kernel::posix::logged_ops_format::LoggedOpTruncate;
 use bcachefs_kernel::posix::mode::umode_t;
 use bcachefs_kernel::posix::{dirent, inode, logged_ops, namei, str_hash};
 use bcachefs_kernel::sb::errors_format::SbErrorId;
+use bcachefs_kernel::sb::members::sb_member;
 use bcachefs_kernel::snapshots::format::Subvolume;
 use bcachefs_kernel::util::alloc::Flags;
 use bcachefs_kernel::util::vstructs::{Head, Unvalidated, cast_plain, plain_bytes_mut};
@@ -150,6 +153,7 @@ const OPTION_ENV: &str = "ABFS_DAMAGE_OPTION_CHILD";
 /// Set for the child that writes: the image, a copy made for it, and the place in [`CUTS`].
 const WRITER_ENV: &str = "ABFS_DAMAGE_WRITER";
 const CUT_ENV: &str = "ABFS_DAMAGE_CUT";
+const STEPS_ENV: &str = "ABFS_DAMAGE_STEPS";
 /// Set for the child that runs one part: its name, and the directory of the run ([`Dir`]).
 const PART_ENV: &str = "ABFS_DAMAGE_PART";
 const DIR_ENV: &str = "ABFS_DAMAGE_DIR";
@@ -740,7 +744,8 @@ fn with_history(sb: &mut Vec<u8>) {
     sb.splice(after..after, entries);
 }
 
-/// @image's superblocks with @change made and their checksums made again, as patches.
+/// @image's superblocks with @change made and their checksums made again, as patches; of an image of which
+/// @image is the beginning only, those in it.
 fn superblocks(image: &[u8], change: impl Fn(&mut Sb<Unvalidated>)) -> Vec<Patch> {
     superblocks_with(image, |_| (), change)
 }
@@ -754,6 +759,7 @@ fn superblocks_with(
     let layout = &cast_plain::<SbHead>(&image[SB_AT..]).unwrap().layout;
     layout.sb_offset[..layout.nr_superblocks.into()]
         .iter()
+        .filter(|at| (at.get() as usize) < image.len() / SECTOR)
         .map(|at| {
             let at = at.get() as usize * SECTOR;
             let len = size_of_val(Sb::<Unvalidated>::from_bytes(&image[at..]).unwrap());
@@ -888,18 +894,20 @@ fn remade(rng: &mut Rng, image: &[u8], node: &Node) -> Case {
     }
 }
 
+/// Where the section @of of the superblock @sb is in it; None if it has none.
+fn section(sb: &[u8], of: SbFieldType) -> Option<Range<usize>> {
+    let word = |at: usize| u32::from_le_bytes(sb[at..at + 4].try_into().unwrap());
+    let mut at = size_of::<SbHead>();
+    while at < sb.len() && word(at + 4) != of.0 {
+        at += word(at) as usize * size_of::<u64>();
+    }
+    (at < sb.len()).then(|| at..at + word(at) as usize * size_of::<u64>())
+}
+
 /// Where the root of @btree is noted in the superblock @sb, by its entry's place; None if the disk was not
 /// closed.
 fn root_entry(sb: &[u8], btree: Btree) -> Option<usize> {
-    let word = |at: usize| u32::from_le_bytes(sb[at..at + 4].try_into().unwrap());
-    let mut at = size_of::<SbHead>();
-    while at < sb.len() && word(at + 4) != SbFieldType::clean.0 {
-        at += word(at) as usize * size_of::<u64>();
-    }
-    if at >= sb.len() {
-        return None;
-    }
-    let end = at + word(at) as usize * size_of::<u64>();
+    let Range { start: mut at, end } = section(sb, SbFieldType::clean)?;
     // The section's own header, its length and its type, then its fields. Entries as in the journal: 16
     // bits the length in u64s, 8 the btree, 8 the level, 8 the type.
     at += size_of::<u64>() + size_of::<SbFieldClean>();
@@ -4425,6 +4433,193 @@ fn writer(image: &Path, cut: Cut) -> ExitCode {
     }
 }
 
+/// The file that [`steps_writer`] makes, and how often it writes it.
+const STEPS_FILE: &str = "steps";
+const STEPS: u64 = 2700;
+
+/// The child that writes an empty file into the image file @image and gives it the sizes 1 to [`STEPS`], each one
+/// saved before the next. It ends there without a shutdown, as an unplugged stick: what it saved is in the
+/// journal only.
+fn steps_writer(image: &Path) -> ! {
+    abfs_fs_read::init();
+    let dev = CString::new(image.to_str().unwrap()).unwrap();
+    let fs = OpenFs::open(
+        [dev.as_c_str()].into_iter(),
+        &mut OptsGiven::default(),
+        None,
+    )
+    .unwrap();
+    let trans = btree_trans!(&fs);
+    let mut made = 0;
+    trans
+        .commit_do(None, CommitFlags::NO_ENOSPC, |t| {
+            let (mut dir, mut file) = Default::default();
+            inode::init_early(&fs, &mut file);
+            namei::create_trans(
+                t,
+                SubvolInum::ROOT,
+                &mut dir,
+                &mut file,
+                &mut Subvolume::default(),
+                Some(OsStr::new(STEPS_FILE)),
+                Owner::ROOT,
+                umode_t(0o100644),
+                Default::default(),
+                None,
+                None,
+                SubvolInum::default(),
+                namei::CreateFlags::empty(),
+            )?;
+            made = file.bi_inum;
+            Ok(())
+        })
+        .unwrap();
+    let inum = SubvolInum {
+        subvol: 1,
+        inum: made,
+    };
+    for size in 1..=STEPS {
+        trans
+            .commit_do(None, CommitFlags::NO_ENOSPC, |t| {
+                let mut iter = BtreeIter::uninit(t.trans());
+                let mut bi = inode::peek(t, &mut iter, inum, BtreeIterFlags::INTENT)?;
+                bi.bi_size = size;
+                inode::write(t, &mut iter, &mut bi)
+            })
+            .unwrap();
+        fs.journal_flush().unwrap();
+    }
+    std::process::exit(0);
+}
+
+/// Where the buckets of the journal of the filesystem in @image begin, in the order they are written in, and the
+/// number of the entry each begins with, 0 for none. @head is the image's beginning.
+fn journal_buckets(image: &Path, head: &[u8]) -> Vec<(u64, u64)> {
+    let sb = Sb::<Unvalidated>::from_bytes(&head[SB_AT..]).unwrap();
+    let magic = sb.jset_magic();
+    let file = std::fs::File::open(image).unwrap();
+    let first = |at| {
+        let mut block = [0u64; 512];
+        let bytes = plain_bytes_mut(&mut block[..]);
+        file.read_exact_at(bytes, at).unwrap();
+        let entry = cast_plain::<Head<Jset>>(bytes).unwrap();
+        let seq = entry.seq.get();
+        if entry.magic.get() == magic { seq } else { 0 }
+    };
+    let size = u64::from(sb_member(sb, 0).unwrap().bucket_size.get()) * SECTOR as u64;
+    let sb = &head[SB_AT..][..size_of_val(sb)];
+    let runs = &sb[section(sb, SbFieldType::journal_v2).unwrap()][size_of::<u64>()..];
+    let word = |at: &[u8]| u64::from_le_bytes(at.try_into().unwrap());
+    let buckets = runs.as_chunks::<16>().0.iter().flat_map(|run| {
+        let (start, nr) = run.split_at(8);
+        word(start)..word(start) + word(nr)
+    });
+    buckets
+        .map(|bucket| (bucket * size, first(bucket * size)))
+        .collect()
+}
+
+/// A journal too long to be read whole, and one of its buckets begins with
+/// nothing: an older state may open. Wherever that bucket is, the newest state is shown
+/// or there is a word; and for one of them it is the look at the buckets that follow (`goes_on`), which says no damage.
+/// With nothing gone there is no word, though that look finds older entries and buckets never written.
+fn check_long_journal(image: &Path, copy: &Path) {
+    let copied = Command::new("cp")
+        .arg("--sparse=always")
+        .args([image, copy])
+        .status();
+    assert!(copied.unwrap().success());
+    let wrote = Command::new(std::env::current_exe().unwrap())
+        .env(STEPS_ENV, copy)
+        .stdout(Stdio::null())
+        .status();
+    assert!(wrote.unwrap().success());
+    let mut head = vec![0; 1 << 20];
+    std::fs::File::open(copy)
+        .unwrap()
+        .read_exact_at(&mut head, 0)
+        .unwrap();
+    let buckets = journal_buckets(copy, &head);
+    let newest = (0..buckets.len()).max_by_key(|i| buckets[*i].1).unwrap();
+    let used: Vec<usize> = (0..buckets.len()).filter(|i| buckets[*i].1 != 0).collect();
+    assert!(buckets.len() > 64 && used.len() > 4, "{buckets:?}");
+    // What is shown, and why the file is not given out if it is not.
+    let open = |patches: Vec<Patch>, bad: Vec<u64>| {
+        static SEQ: AtomicU64 = AtomicU64::new(1 << 20);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let own = superblocks(&head, |sb| sb.seq = seq.into());
+        let faults = Faults {
+            patches: [patches, own].concat(),
+            bad,
+            ..Faults::default()
+        };
+        let shown = Shown::open(copy, faults);
+        let (warning, state) = (shown.warning(&shown.top()), shown.state());
+        let listed = shown.list(&shown.top()).unwrap();
+        let file = listed.into_iter().find(|row| row.0 == STEPS_FILE);
+        let size = file.map(|row| shown.read(&row.1).map(|data| data.len() as u64));
+        shown.close();
+        (warning, state, size)
+    };
+    let unread =
+        |(warning, state, size): (Option<String>, DiskState, Option<Result<u64, AppError>>)| {
+            assert!(
+                warning
+                    .as_ref()
+                    .is_some_and(|w| w.ends_with(texts::DISK_UNREAD)),
+                "{warning:?}"
+            );
+            assert_eq!(state, DiskState::Unread);
+            let refused = size.is_none_or(|size| size.is_err_and(|e| e.kind == Kind::Unread));
+            assert!(refused, "the file of an older state is given out");
+        };
+
+    let (warning, state, size) = open(Vec::new(), Vec::new());
+    assert_eq!((warning, state), (None, DiskState::NoDamageRecorded));
+    assert_eq!(size.unwrap().unwrap(), STEPS);
+
+    // Old entries with empty buckets between them, where the newest ones are not: nothing is missing.
+    let mut old = vec![0; 4096];
+    let first = std::fs::File::open(copy).unwrap();
+    first.read_exact_at(&mut old, buckets[used[0]].0).unwrap();
+    let free = buckets.iter().skip(newest + 1).step_by(2);
+    let (warning, state, size) = open(free.map(|b| (b.0, old.clone())).collect(), Vec::new());
+    assert_eq!((warning, state), (None, DiskState::NoDamageRecorded));
+    assert_eq!(size.unwrap().unwrap(), STEPS);
+
+    let mut told = 0;
+    let holes: Vec<usize> = used.into_iter().filter(|i| *i != newest).collect();
+    for &hole in &holes {
+        let shown = open(vec![(buckets[hole].0, vec![0; 4096])], Vec::new());
+        match &shown {
+            (None, state, size) => {
+                assert_eq!(*state, DiskState::NoDamageRecorded, "bucket {hole}");
+                assert_eq!(
+                    size.as_ref().unwrap().as_ref().unwrap(),
+                    &STEPS,
+                    "bucket {hole}"
+                );
+            }
+            (Some(warning), ..) if warning.ends_with(texts::DISK_UNREAD) => {
+                unread(shown);
+                told += 1;
+            }
+            (Some(_), state, _) => assert_eq!(*state, DiskState::DamageFound, "bucket {hole}"),
+        }
+    }
+    assert!(told > 0, "no hole of {buckets:?} led to an older state");
+    // The newest entries may be in a bucket that cannot be read.
+    let next = buckets[(newest + 1) % buckets.len()].0;
+    unread(open(Vec::new(), vec![next]));
+    std::fs::remove_file(copy).unwrap();
+    println!(
+        "damage: a long journal: ok: {} buckets, the newest state shown; with one of the {} before the newest gone \
+         never an older one without a word, {told} times by the entries after it",
+        buckets.len(),
+        holes.len()
+    );
+}
+
 /// A size change that its writer did not finish: the file is given out only if it is whole, as it was
 /// or as it was to be. The images are copies of @image in the directory @dir, written by the engine.
 fn check_cut_off(image: &Path, tree: &Path, dir: &Path) {
@@ -4551,7 +4746,7 @@ const SMALL: [&str; 4] = ["smoke", "compressed", "links", "encrypted"];
 /// Into how many parts the unreadable nodes of the unclean image go.
 const UNREAD_PARTS: usize = 8;
 /// How many parts there are, without those of [`SOUND_ENV`]: one that gets lost is noticed.
-const NR_PARTS: usize = 83;
+const NR_PARTS: usize = 84;
 /// How many parts run at a time unless `--jobs` says otherwise.
 const JOBS: usize = 4;
 
@@ -5010,6 +5205,10 @@ fn parts() -> Vec<Part> {
         let (image, tree) = place("smoke");
         check_cut_off(&image, &tree, &images().join("cut-off"));
     }));
+    parts.push(part("long-journal", SHORT, &[], |_| {
+        let image = images().join("long-journal/long-journal.img");
+        check_long_journal(&image, &Dir::of_run().0.join("long-journal.img"));
+    }));
     parts.push(on("torn", SHORT, "unclean", |image, bytes, _| {
         check_torn(image, &journal(bytes));
     }));
@@ -5382,6 +5581,9 @@ fn main() -> ExitCode {
     if let Some(image) = std::env::var_os(WRITER_ENV) {
         let cut: usize = std::env::var(CUT_ENV).unwrap().parse().unwrap();
         return writer(Path::new(&image), CUTS[cut]);
+    }
+    if let Some(image) = std::env::var_os(STEPS_ENV) {
+        steps_writer(Path::new(&image));
     }
     if let Some(image) = std::env::var_os(RAW_ENV) {
         raw_child(Path::new(&image));

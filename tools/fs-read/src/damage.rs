@@ -57,6 +57,8 @@ pub enum Sign {
     Stray,
     /// A part of the journal that the open replayed failed its checks: the engine counts no error for it.
     Journal,
+    /// The journal has newer entries than what the open replayed: an older state is shown.
+    JournalUnread,
 }
 
 impl Sign {
@@ -65,9 +67,12 @@ impl Sign {
     /// ([`Sign::LostBtree`]).
     fn is_of_index(&self) -> bool {
         match self {
-            Sign::LostBtree(_) | Sign::Flag(_) | Sign::Refused | Sign::Stray | Sign::Journal => {
-                true
-            }
+            Sign::LostBtree(_)
+            | Sign::Flag(_)
+            | Sign::Refused
+            | Sign::Stray
+            | Sign::Journal
+            | Sign::JournalUnread => true,
             Sign::Error(name) => !is_data_error(name),
             Sign::ReadFailed | Sign::WrongData => false,
         }
@@ -85,6 +90,7 @@ impl fmt::Display for Sign {
             Sign::WrongData => f.write_str("the data of a file is wrong"),
             Sign::Stray => f.write_str("a key of a snapshot that there is not"),
             Sign::Journal => f.write_str("a part of the journal failed its checks"),
+            Sign::JournalUnread => f.write_str("the newest part of the journal was not read"),
         }
     }
 }
@@ -97,7 +103,7 @@ pub enum Origin {
     /// Met since the open.
     Found,
     /// Met since the open, and a failed read of the device explains it: a cable, an unplugged
-    /// device or a bad sector. Not known to be damage.
+    /// device or a bad sector; or [`Sign::JournalUnread`]. Not known to be damage.
     Unread,
     /// An error in a file's data, for the log only: the bytes may be right when they are read again. If
     /// they are not, the read fails and [`Sign::WrongData`] says so.
@@ -211,7 +217,7 @@ impl Damage {
 /// The errors that are not signs. The superblock does not name a compression type or option that is
 /// in use: no data is wrong. The numbers of the journal's entries do not rise from bucket to bucket: a stick
 /// pulled out can leave an empty one behind, and what is missing in it, or newer than what was found, is a sign of its
-/// own.
+/// own (`journal_entries_missing`, [`Sign::JournalUnread`]).
 const NOT_DAMAGE: [SbErrorId; 3] = [
     SbErrorId::compression_opt_not_marked_in_sb,
     SbErrorId::compression_type_not_marked_in_sb,
@@ -765,6 +771,10 @@ impl Watch {
         self.damage.add(Sign::Journal, Origin::Found);
     }
 
+    pub(crate) fn journal_unread(&mut self) {
+        self.damage.add(Sign::JournalUnread, Origin::Unread);
+    }
+
     pub(crate) fn failed(&self) -> Option<&FailedReads> {
         self.failed.as_deref()
     }
@@ -919,6 +929,7 @@ mod tests {
             &Sign::Refused,
             &Sign::Stray,
             &Sign::Journal,
+            &Sign::JournalUnread,
         ] {
             let both = (State::Damaged, State::Damaged);
             assert_eq!(of(sign, false), both, "{sign}");

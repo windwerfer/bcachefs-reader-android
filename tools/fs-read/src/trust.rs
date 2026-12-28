@@ -14,13 +14,15 @@ use bcachefs_kernel::btree::bkey::prelude::*;
 use bcachefs_kernel::btree::bkey::{BkeyI, BkeySC, POS_MIN, SPOS_MAX, pos, spos};
 use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags, BtreeNodeIter};
 use bcachefs_kernel::btree_trans;
+use bcachefs_kernel::c::req_op_REQ_OP_READ;
 use bcachefs_kernel::data::extents::{Allocation, BkeyVExtents};
 use bcachefs_kernel::data::ptrs::{BkeyVPtrs, BtreePtrs};
 use bcachefs_kernel::data::reflink::Indirect;
 use bcachefs_kernel::data::reflink_format::ReflinkP;
 use bcachefs_kernel::errcode::{BchError, Errcode};
-use bcachefs_kernel::format::{BTREE_MAX_DEPTH, Bpos, Btree, Error as LostData};
+use bcachefs_kernel::format::{BTREE_MAX_DEPTH, Bpos, Btree, Error as LostData, Jset};
 use bcachefs_kernel::fs::{Fs, FsFlag};
+use bcachefs_kernel::os::bio::{Bio, BioBox, BioSubmit, Buffer, io_buf};
 use bcachefs_kernel::posix::dirent::{self, Dirent, DirentTarget};
 use bcachefs_kernel::posix::inode::{self, InodeUnpacked};
 use bcachefs_kernel::posix::inode_format::InodeFlags;
@@ -28,10 +30,13 @@ use bcachefs_kernel::posix::logged_ops_format::{
     LoggedOpFinsert, LoggedOpFinsertState, LoggedOpTruncate, LoggedOpsInum,
 };
 use bcachefs_kernel::posix::namei;
+use bcachefs_kernel::sb::members::{DevIoRef, DevReadRefKind};
 use bcachefs_kernel::snapshots::format::Subvolume;
 use bcachefs_kernel::snapshots::snapshot::{SnapshotIdState, is_ancestor};
 use bcachefs_kernel::snapshots::subvolume;
+use bcachefs_kernel::util::alloc::Flags;
 use bcachefs_kernel::util::errno::Errno;
+use bcachefs_kernel::util::vstructs::{Head, cast_plain};
 
 use crate::damage::{Origin, Sign, btree_name, says_node_unreadable, worse};
 use crate::{Cause, Error, Result, SECTOR_BYTES, SubvolInum, Volume};
@@ -867,9 +872,32 @@ impl Volume {
         }
     }
 
+    /// Whether the journal has an entry that is newer than all that was read of it at the open: a block that is lost
+    /// can hide it ([`goes_on`]). Not asked of a journal that was read whole. A read that fails is noted.
+    fn journal_goes_on(&self) -> bool {
+        let fs = self.engine();
+        if fs.flags.get(FsFlag::clean_recovery) || fs.opts.read_entire_journal.get() {
+            return false;
+        }
+        let rings: Vec<_> = fs
+            .online_members()
+            .map(|dev| {
+                let ring = dev.with_journal_ring(|r| (r.buckets().to_vec(), r.seqs().to_vec()));
+                (dev, ring)
+            })
+            .collect();
+        let seqs = rings.iter().flat_map(|(_, (_, seqs))| seqs);
+        let newest = seqs.copied().max().unwrap_or(0);
+        rings.iter().any(|(dev, (buckets, seqs))| {
+            let first_seq = |i: usize| first_seq(fs, dev, buckets[i]);
+            seqs.len() > SEARCHED_BUCKETS && goes_on(seqs, newest, first_seq)
+        })
+    }
+
     /// What the open met that no single file explains: a journal whose newest changes were not all
     /// read, or not verified. Damage that the disk only recorded earlier is not one.
     pub(crate) fn doubt_of_the_open(&self) -> Option<Doubt> {
+        let goes_on = self.journal_goes_on();
         let watch = self.watch.borrow();
         let journal = |origin| {
             let mut signs = watch.damage().signs(origin);
@@ -877,6 +905,10 @@ impl Volume {
         };
         if self.journal_unread() || journal(Origin::Unread) {
             let why = "the journal could not be read whole";
+            return Some(Doubt::new(DoubtKind::Unread, why));
+        }
+        if goes_on {
+            let why = "the journal has newer entries than those found";
             return Some(Doubt::new(DoubtKind::Unread, why));
         }
         let unverified = self.engine().journal_keys_get().is_some_and(|journal| {
@@ -890,6 +922,39 @@ impl Volume {
     }
 }
 
+/// A journal with no more buckets than that on a device was read whole.
+const SEARCHED_BUCKETS: usize = 32;
+/// So many buckets in a row that do not begin with a newer entry end the look for one: what a stick lost
+/// may lie between. Each is one read of a block.
+const LOOK_ON: usize = 32;
+
+/// Whether one of the @LOOK_ON buckets after the newest one read begins with an entry newer than @newest. @seqs
+/// has the newest entry the engine found in each bucket of the ring, 0 for none; @first_seq reads the first of
+/// one. The buckets are written in the order of the ring, so what is newer begins there.
+fn goes_on(seqs: &[u64], newest: u64, first_seq: impl Fn(usize) -> Option<u64>) -> bool {
+    let nr = seqs.len();
+    let Some(last) = (0..nr).filter(|i| seqs[*i] != 0).max_by_key(|i| seqs[*i]) else {
+        return false;
+    };
+    let after = (1..nr).take(LOOK_ON).map(|n| (last + n) % nr);
+    after.filter_map(first_seq).any(|seq| seq > newest)
+}
+
+/// The number of the journal entry that the bucket @bucket of @dev begins with; None if there is none, or it
+/// cannot be read.
+fn first_seq(fs: &Fs, dev: &DevIoRef<DevReadRefKind>, bucket: u64) -> Option<u64> {
+    let buf = io_buf(fs.block_bytes() as usize, Flags::empty()).ok()?;
+    let vecs = Buffer::nr_vecs(&buf);
+    let mut bio = BioBox::<Bio<Buffer<_>>>::new::<BchError, _>(vecs, req_op_REQ_OP_READ, |b| {
+        b.init_from(|bio| Ok(Buffer::fill(bio, buf)))
+    })
+    .ok()?;
+    let sector = bucket * dev.bucket_bytes() / SECTOR_BYTES;
+    bio.submit_wait(dev.bdev(), sector).ok()?;
+    let entry = cast_plain::<Head<Jset>>(bio.buf())?;
+    (entry.magic.get() == fs.jset_magic()).then(|| entry.seq.get())
+}
+
 /// Whether the engine's error @name is one of the journal's own.
 fn is_journal_error(name: &str) -> bool {
     name.starts_with("jset_") || name.starts_with("journal_entr")
@@ -898,6 +963,42 @@ fn is_journal_error(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_journal_goes_on_if_a_bucket_soon_after_the_newest_begins_with_a_newer_entry() {
+        // @first: what is on the disk; @found: what the engine read of it.
+        let look = |first: &[u64], found: &[u64]| {
+            let newest = found.iter().copied().max().unwrap();
+            let reads = std::cell::Cell::new(0);
+            let on = goes_on(found, newest, |i| {
+                reads.set(reads.get() + 1);
+                Some(first[i]).filter(|seq| *seq != 0)
+            });
+            (on, reads.get())
+        };
+        // 64 buckets, written once round and on to bucket 20; bucket 21 is the oldest.
+        let seq = |i: u64| if i <= 20 { 1000 + 10 * i } else { 360 + 10 * i };
+        let whole: Vec<u64> = (0..64).map(seq).collect();
+        let upto = |last: usize| -> Vec<u64> {
+            let read = |i: usize| if i <= last { whole[i] + 9 } else { 0 };
+            (0..64).map(read).collect()
+        };
+        assert_eq!(look(&whole, &upto(20)), (false, LOOK_ON));
+        let mut hole = whole.clone();
+        hole[18] = 0;
+        assert_eq!(look(&hole, &upto(17)), (true, 2));
+        // The end of the ring lies between.
+        let mut turned = whole.clone();
+        turned.rotate_right(45);
+        turned[63] = 0;
+        let mut found = upto(17);
+        found.rotate_right(45);
+        assert_eq!(look(&turned, &found), (true, 2));
+        // Written up to bucket 20 only, and nothing found at all.
+        let first_round: Vec<u64> = (0..64).map(|i| if i <= 20 { seq(i) } else { 0 }).collect();
+        assert_eq!(look(&first_round, &upto(20)), (false, LOOK_ON));
+        assert_eq!(look(&whole, &[0; 64]), (false, 0));
+    }
 
     #[test]
     fn damaged_wins_over_unverified_and_that_over_unread() {
