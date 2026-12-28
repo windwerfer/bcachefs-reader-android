@@ -18,6 +18,10 @@
 #               on each run, so it has no manifest
 #   links       the smoke tree and links/: symlinks to directories (direct, chained, to its own
 #               directory and the root) and symlinks to leave out (broken, escaping, absolute, loops)
+#   snapshots   the smoke tree, put in as the others; then filled by tools/host-smoke's
+#               abfs-make-snapshots, on the image file only: a subvolume work/, whose files share data with
+#               random-1m.bin; 1100 snapshots of it in snapshots/, the second half after a file of it was
+#               changed, one removed and one made; and 1100 empty subvolumes in subvolumes/
 #   usb-stick   the smoke tree and a large file: OUTDIR/tree and usb-stick.manifest are what the
 #               owner puts on the test stick (docs/usb-stick.md); this script writes only files
 # usage: scripts/make-test-image.sh [--kind KIND] [OUTDIR]
@@ -47,7 +51,7 @@ case "$KIND" in
   # then the passphrase set.
   encrypted) FORMAT_OPTS=(--encrypted --no_passphrase) ;;
   many | unclean) FORMAT_OPTS=() ;;
-  links) FORMAT_OPTS=() ;;
+  links | snapshots) FORMAT_OPTS=() ;;
   usb-stick) FORMAT_OPTS=(); IMAGE_MIB=256 ;;
   *) echo "make-test-image: unknown kind $KIND; $USAGE" >&2; exit 2 ;;
 esac
@@ -58,6 +62,12 @@ OUT=$(scratch_dir OUTDIR "$OUT")
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ABFS/target}
 (cd "$ROOT/bcachefs-tools" && cargo build --locked --release --quiet --bin bcachefs)
 BCACHEFS=$CARGO_TARGET_DIR/release/bcachefs
+if [[ "$KIND" = snapshots ]]; then
+  # More in one folder than one call of the engine's readdir listed (tools/fs-read, READDIR_PIECE).
+  SNAPSHOTS=1100
+  (cd "$ROOT/tools" && RUSTC_BOOTSTRAP=$ENGINE_RUSTC_BOOTSTRAP \
+    cargo build --locked --release --quiet -p abfs-host-smoke --bin abfs-make-snapshots)
+fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT/tree"
@@ -121,6 +131,9 @@ if kind == "links":
         ("loop-b", "loop-a/"),
     ]:
         os.symlink(target, os.path.join(tree, "links", name))
+if kind == "snapshots":
+    os.mkdir(os.path.join(tree, "snapshots"))
+    os.mkdir(os.path.join(tree, "subvolumes"))
 if kind == "usb-stick":
     # Many full-size USB reads in a row, over many of the engine's extents; an odd length.
     put("large-128m.bin", noise("large-128m", (128 << 20) + 4097))
@@ -159,6 +172,27 @@ if [[ "$KIND" = encrypted ]]; then
   echo "androidbcachefs test passphrase" > "$OUT/passphrase"
   # set-passphrase reads the new passphrase twice from stdin.
   cat "$OUT/passphrase" "$OUT/passphrase" | "$BCACHEFS" set-passphrase "$IMG" > /dev/null
+fi
+if [[ "$KIND" = snapshots ]]; then
+  "$CARGO_TARGET_DIR/release/abfs-make-snapshots" "$IMG" "$SNAPSHOTS"
+  # The same in the tree, as abfs-make-snapshots has it: blocks of random-1m.bin.
+  python3 -I - "$TREE" "$SNAPSHOTS" <<'EOF'
+import os, sys
+tree, count = sys.argv[1], int(sys.argv[2])
+with open(os.path.join(tree, "random-1m.bin"), "rb") as f:
+    data = f.read()
+def put(folder, files):
+    os.mkdir(os.path.join(tree, folder))
+    for name, blocks in files.items():
+        with open(os.path.join(tree, folder, name), "wb") as f:
+            f.write(b"".join(data[at * 4096:(at + 1) * 4096] for at in blocks))
+before = {"same.bin": (0, 1), "changed.bin": (2, 3), "gone.bin": (4, 5)}
+after = {"same.bin": (0, 1), "changed.bin": (2, 6), "new.bin": (7, 8)}
+put("work", after)
+for nr in range(count):
+    put("snapshots/%04d" % nr, before if nr < count // 2 else after)
+    put("subvolumes/%04d" % nr, {})
+EOF
 fi
 
 python3 -I "$ROOT/scripts/tree-manifest.py" "$TREE" > "$OUT/$KIND.manifest"
