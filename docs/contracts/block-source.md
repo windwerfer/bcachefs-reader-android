@@ -72,7 +72,10 @@ Through the trait the engine opens nothing itself. Read-only rests on these laye
    `UsbDeviceConnection` (usbfs) it reads the device's descriptors, unbinds the kernel's driver
    from the interface and claims it, then sends only bulk transfers carrying layer 1's
    allow-listed commands and the control requests of Bulk-Only (GET MAX LUN, reset, clear halt).
-   A disk on which no bcachefs was seen is released and given back to the kernel's driver.
+   Before that it asks usbfs who has the interface and at which port the device is, which sends nothing to
+   the device. An interface that another program has claimed is left alone; one without a driver is claimed
+   without unbinding anything. A disk on which no bcachefs was seen is released and given back to the
+   kernel's driver.
 
 ## Error model
 
@@ -108,6 +111,7 @@ A source's constructor and its *read at* return a `Result`. The error says which
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-28 | the Java and the contracts for the rule about sticks (owner, 2026-12-28) | Read-only layer 5: who has the interface is asked before it is claimed |
 | 2026-12-28 | none: the brief (names) | Read-only layer 5: a disk that is not ours is given back to the kernel's driver (factual) |
 | 2026-12-24 | none: the brief (d3-fix) | Read-only layer 4: the open option `errors` ([gaps](../gaps.md) G39; factual) |
 | 2026-12-24 | "how we write about bcachefs", "the notes on the engine are kept outside the repository" | Read-only layer 4: wording only |

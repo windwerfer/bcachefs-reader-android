@@ -34,21 +34,22 @@ From Rust to Java:
 | Whether a document is below another; that a disk is known to be worse than was told, or its rescue place changed | a boolean |
 | When the screen is drawn next | a `long`: 0 at once, above 0 ask again in so many milliseconds, below 0 never: show the text instead |
 | What the user pressed that needs Android | texts: the kind, what to tell the user if no app takes it, and what it is about (`files`: a root id, for the file browser; `share`: the report); also the one question for a permission (`permission`: its name) |
-| A notification | texts: which of the two (`disks`, `refused`), its channel's name, title, text, and for each button its name and a root id; the first alone: it goes. Never the name of a file |
+| A notification | texts: which of the two (`disks`, `refused`), its channel's name, title, text, and for each button its name and a root id; the first alone: it goes. Never the name of a file. In its place also `open` and a USB device's name: that device was left to Android and is to be opened now |
+| What Android says of USB disks | Rust asks Android, only within `UsbVolumes.open` and `DiskService.notice` and on their Java threads: `StorageManager` for its USB disks (id, port, states of their volumes), `UsbManager` for the names of the attached devices with a disk. The first is not in Android's public SDK; if it fails, Rust reads the app's table of mounts |
 | An error | see *Errors* |
 
-Nothing else crosses: no raw pointers, no callbacks into Java from engine threads, no shared mutable state. A new kind of call changes this contract.
+Nothing else crosses: no raw pointers, no callbacks into Java from engine threads or threads of Rust's own, no shared mutable state. A new kind of call changes this contract.
 
 ## The calls
 
 | Java (`org.androidbcachefs.`) | What | Throws |
 |---|---|---|
 | `UsbVolumes.filesDir(path)` | right after the library is loaded, before any call that could open a file: the kept settings are read | nothing: logged, the settings are the defaults |
-| `UsbVolumes.open(fd, device)` | open the USB disk, register its filesystem; its root id | `IOException` |
+| `UsbVolumes.open(fd, device)` | open the USB disk, register its filesystem; its root id. A disk that Android or another app uses, or may be using, is left alone, and the screen says why | `IOException` |
 | `UsbVolumes.close(rootId)` | close it, remove its root | `IOException` |
 | `UsbVolumes.notOpened(device, allowed)` | why a plugged-in device is not open | nothing |
 | `UsbVolumes.worse()` | waits until a disk is known to be worse than was told, or its rescue place comes, goes or shows other files; then Java notifies the roots and the open folders. False: it cannot wait | nothing: logged |
-| `DiskService.notice()` | waits until a notification is to be shown, changed or removed; Java does that before it asks again. Null: it cannot wait | nothing: logged |
+| `DiskService.notice()` | waits until a notification is to be shown, changed or removed, or a stick left to Android can be opened; Java does that before it asks again, and opens only that device, only if it is allowed already. Null: it cannot wait | nothing: logged |
 | `DiskService.front(inFront)` | whether the activity is on the screen: then a refused file has no notification, and that of the disks is given again | nothing: logged |
 | `DiskService.answered()` | the user answered the question for notifications: it does not come again | nothing: logged |
 | `MainActivity.status()` | the plain text: shown if the screens cannot be drawn, and the view's description | nothing |
@@ -115,21 +116,21 @@ The boundary has no call that writes, creates, renames or deletes anything on th
 
 ## Checks
 
-The Android smoke test (roadmap goal 3), `scripts/android-smoke.sh`: the app passes its files directory through the boundary
-(`tools/android-smoke`), Rust opens the image read-only and hands the engine its descriptor, and the manifest of every directory and file
-read must match the host's. It checks the threading rule (the app must still be alive after its result), not the error kinds or the
-poisoning (G11).
+The Android smoke test (roadmap goal 3), `scripts/android-smoke.sh`: the app passes its files directory through the boundary (`tools/android-smoke`), Rust opens the
+image read-only and hands the engine its descriptor, and the manifest of every directory and file read must match the host's. It checks the threading rule (the app
+must still be alive after its result), not the error kinds or the poisoning (G11).
 
-On the host: `tools/android-glue/tests/poison.rs` forces a panic on the engine thread and on the calling thread (the poisoning);
-`tools/app/rust/tests/image.rs` (run by `scripts/host-smoke.sh`) checks the app's calls below JNI, their rows and error kinds, and handles
-across a close and a reopen of the same filesystem; `scripts/android-build.sh` checks that the app's library exports every call (the
-debug-only one in the debug library only). The tests in `tools/app/rust/src/view/` check the screen's calls below JNI, without OpenGL. The
-JNI layer itself runs only on Android: `scripts/usb-provider-smoke.sh` runs it on the tablet ([works](../works.md#provider-smoke-test)).
+On the host: `tools/android-glue/tests/poison.rs` forces a panic on the engine thread and on the calling thread (the poisoning); `tools/app/rust/tests/image.rs` (run
+by `scripts/host-smoke.sh`) checks the app's calls below JNI, their rows and error kinds, and handles across a close and a reopen of the same filesystem;
+`scripts/android-build.sh` checks that the app's library exports every call (the debug-only one in the debug library only). The tests in `tools/app/rust/src/view/`
+check the screen's calls below JNI, without OpenGL. The JNI layer itself runs only on Android: `scripts/usb-provider-smoke.sh` runs it on the tablet
+([works](../works.md#provider-smoke-test)).
 
 ## Revision history
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-28 | the Java and the contracts for the rule about sticks (owner, 2026-12-28) | *What crosses*: `open`, and what Rust asks Android of USB disks; *The calls*: `UsbVolumes.open`, `DiskService.notice` |
 | 2026-12-25 | a notification for the connected stick and its service (owner, 2026-12-22, Q6), and one that leads to the warning (owner, 2026-12-24; plan-damage D9) | *What crosses*, *The calls*, *Threading*: `DiskService.notice`, `front`, `answered`; the question for a permission |
 | 2026-12-25 | rescue on request (owner, 2026-12-23, R4 and R6; plan-damage D8) | *What crosses*, *The calls*: `UsbVolumes.worse` also tells of the rescue place; no new call |
 | 2026-12-25 | a damaged folder opens (owner, 2026-12-22; plan-damage D5 and section 7) | *What crosses*: a listing's warning; *The calls*, *Threading*: `UsbVolumes.worse` |
