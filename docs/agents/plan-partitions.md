@@ -25,7 +25,7 @@ Marks: **read** (in the code or file named), **supposed** (nobody checked it), *
 | GPT, both copies wrong | nothing is opened from it: "The partition table of this stick is damaged." What is in it is named as far as today |
 | MBR | has no checksum: the checks below, then the filesystem's own checksums. A GPT header without EE in the MBR is a leftover, as today (plan-goal6 4.2) |
 | Entry that starts or ends past the disk | not opened, and said: "Partition 2 is not completely on this stick." Not cut to fit: such a filesystem would look damaged |
-| Entries that overlap | opened, and noted in the report: reading harms neither, and the filesystem's checksums tell which one is whole (choice) |
+| Entries that overlap | none of these is opened, and it is said: the table contradicts itself, and we do not guess which one is right |
 | Extended partition (MBR 05, 0F, 85) | not followed at first, and said (section 2) |
 | Entry of length 0 or starting at 0; GPT entries not of 128 bytes, or more than 128 | skipped: no partition, or the disk itself; refused: no tool that we know makes them (supposed) |
 
@@ -36,18 +36,19 @@ Marks: **read** (in the code or file named), **supposed** (nobody checked it), *
 ## 2. Which partitions, and several of them
 
 - **By bcachefs's mark, whatever the type.** Tools often leave the type of another system (supposed). Android goes by the type, so both count: the mark for what we open, the type for who may have the stick.
-- **Several filesystems on one stick:** each is a disk of its own on the screen and in the Files app (choice). A root id is the filesystem's UUID (`id.rs`), so no id has to name a partition. Two with one UUID, as after a copy: the second is refused as today ("open already"). **Members of one filesystem:** the engine takes a list of sources (`open_engine`), the app gives it one (G32). At first such a partition is only told as that. Members on one stick could follow (P7); over several sticks it stays G32.
-- **Logical partitions of an MBR:** not at first (choice). About 80 lines with tests (estimate): a chain of sectors, so it needs a limit of steps, a check that each lies inside the extended partition, and that none comes twice. Only needed for more than four partitions. Until then the screen says that there are some.
+- **Several filesystems on one stick:** each is a disk of its own on the screen and in the Files app (choice). A root id is the filesystem's UUID (`id.rs`), so no id has to name a partition. Two with one UUID, as after a copy: the second is refused as today ("open already"). **Members of one filesystem:** the engine takes a list of sources (`open_engine`), the app gives it one (G32). At first such a partition is only told as that. Members on one stick could follow (P7); over several sticks it stays G32. **Logical partitions of an MBR:** not at first (choice). About 80 lines with tests (estimate): a chain of sectors, so it needs a limit of steps, a check that each lies inside the extended partition, and that none comes twice. Only needed for more than four partitions. Until then the screen says that there are some.
 - **How it looks.** Name: the label, else the UUID, as today. Place: "usb:/dev/bus/usb/001/004, partition 2". Size: the partition's. The notification lists several disks already, with at most 3 buttons (`notices.rs`, `note_of`). `Snapshot::failure` has room for one reason and becomes a list. The report gets the table: which copy was used, and of each partition number, type, start, length and what is in it; no names, no GUIDs.
 - **Reading at once** is safe: `UsbDisk` holds a lock from a command to its answer (`usb/disk.rs:57-66, 206-207`), so all readers queue. What two copies at once cost in speed is not measured. A transfer that cannot be recovered ends the reads of all of them. **Unplug:** all go at once. Java knows one root id for a device and closes that one (`UsbVolumes.java`). So Rust keeps which roots came from which device, and `close` of one closes all of them; `open` gives the first one's id. If one opens and another fails, the stick is ours; only if no bcachefs was seen anywhere is it given back.
 
 ## 3. The rule about sticks
 
+**In doubt: safe and unintrusive** (owner, 2026-12-28). Other sticks go on working while our app is open or in the background: for a stick that Android has, the app only asks Android's list, sends nothing to the stick, and shows a card on its own screen: no window, no notification. It takes a stick only if the port tells for certain that it is this one (`vold.rs:276-290`); what other sticks do then does not matter. **To solve in P5:** today `UsbVolumes.openAll` asks for the USB permission for every stick, also one that Android reads. That is a question the user of an exFAT stick does not need.
+
 The USB interface belongs to the kernel's driver or to us, for the whole stick, never for a partition (read: `devio.c:782-812`). Android makes a volume of MBR types 06, 07, 0B, 0C, 0E and of GPT "basic data"; if there is none, it tries the whole disk (read: `Disk.cpp:377-423`). It mounts FAT and exFAT (`PublicVolume.cpp:114-127`), the owner's tablet NTFS too (G30).
 
 | On the stick, beside bcachefs in a partition | Android | We |
 |---|---|---|
-| nothing, or what Android does not open: ext4, APFS, EFI's small FAT partition, on many devices NTFS | no volume, or "cannot be opened" | open it by ourselves, as today (`vold.rs:322-329`); no question (section 7, 1) |
+| nothing, or what Android does not open: ext4, APFS, EFI's small FAT partition, on many devices NTFS | no volume, or "cannot be opened" | open it by ourselves, as today (`vold.rs:322-329`); no question, as nothing is taken from Android |
 | exFAT, FAT, on some devices NTFS | has the stick | **the mixed stick:** the rest of this section |
 | the same, but Android's list cannot be read | not known | not taken: without the list no ejecting can be seen. If Android shows no mount for 15 s we look, as today; what has something of Android's is given back (choice) |
 
@@ -57,7 +58,7 @@ The USB interface belongs to the kernel's driver or to us, for the whole stick, 
 
 | Source | Tells | Enough? |
 |---|---|---|
-| Android's list: a volume's id (`public:8,50`), state, kind and UUID of its filesystem (read: `VolumeInfo.java:528-546`) | which partition numbers Android has; one that it "cannot open" beside one that is open; a missing number (2 is there, 1 is not) | no: a hint that there is more, never what. A bcachefs of type "Linux" behind an exFAT partition leaves no trace at all |
+| Android's list: a volume's id (`public:8,50`), state, kind and UUID of its filesystem (read: `VolumeInfo.java:528-546`) | which partition numbers Android has; one that it "cannot open" beside one that is open; a missing number (2 is there, 1 is not) | no: at most that there is more, never what. A bcachefs of type "Linux" behind an exFAT partition leaves no trace at all |
 | The number of volumes; sizes | only the volumes that Android made, not the partitions; the size of the disk (`SMS.java:1488`), and we found no way to that of a mounted partition | no |
 | **We have read the stick before** | that it had bcachefs then, and in which partition | **yes**, for "had, when this app last read it" |
 
@@ -69,14 +70,13 @@ So there are two cases. **Not known to us:** the app does not guess: no question
 
 | Android says of the stick | After "Check this stick" or "Use bcachefs", or with "always" |
 |---|---|
-| being checked, being formatted, being ejected | wait, without limit; never taken |
+| being checked, being formatted, being ejected | wait; never taken |
 | open | "Eject it in Android's storage settings, and leave it plugged in. Then it opens here." |
 | was open, now **all** its volumes are unmounted or "cannot be opened", unchanged for 2 s (choice), and the kernel's driver still has it | asked once more, then taken |
 | unmounted, but we never saw it open | not taken: a volume is "unmounted" also just before its check (read: `VolumeBase.cpp:194, 232`). "Unplug it, plug it in again with this app open, then eject it." |
 | the volumes have gone, or have other ids | Android starts anew, as after formatting: all from the beginning |
 
-- **Why that is safe** (read): Android sets "being ejected", unmounts, and only then says "unmounted", and keeps the volume in its list (`VolumeBase.cpp:244-261`, `SMS.java:4152`). The kernel empties the disk's cache when its driver is unbound (`usbstorage.c:945-949`). Nobody has seen it on a device: P4 does.
-- **What stays:** somebody presses "mount" in the instant between our last question and the taking. That cannot be closed. **To change:** the app stops asking once Android has opened a stick (`api.rs:570-572`); it has to go on, every 2 s while a yes waits.
+- **Why that is safe** (read): Android sets "being ejected", unmounts, and only then says "unmounted", and keeps the volume in its list (`VolumeBase.cpp:244-261`, `SMS.java:4152`). The kernel empties the disk's cache when its driver is unbound (`usbstorage.c:945-949`). Nobody has seen it on a device: P4 does. **What stays:** somebody presses "mount" in the instant between our last question and the taking. That cannot be closed. **To change:** the app stops asking once Android has opened a stick (`api.rs:570-572`); it has to go on, every 2 s while a yes waits, else every 5 s with "always", else not at all.
 - **Taking without an eject** would be a pull-out, not an eject. What the kernel already has it still writes out ([choices](choices.md), 2026-12-28, read in Linux 5.15). But a copy in progress ends in the middle, so that file is incomplete, and a check or repair is cut off, which can damage the filesystem. Not proposed, not even with a warning.
 - **Could "always" be faster than Android?** No: on the tablet Android has the first volume 1.22 s after the plug-in, our app starts at 1.8 s (G30). From then on taking would cut something off. An app that is already running gets no permission for the stick before that start (supposed).
 
@@ -98,7 +98,7 @@ So there are two cases. **Not known to us:** the app does not guess: no question
 
 - **A stick is a known one** if vendor, product, serial number (also: none), size, and all volumes that Android shows, by number and UUID, are as stored. Anything else is a stick that we do not know, so a formatted one gets no wrong answer. Two sticks that agree in all of it are copies: they share an entry. Nothing can be cut off by that, as 3.2 holds for every choice. **After taking,** bcachefs's UUID is compared. Another one: the entry goes back to "default" and is stored anew. None any more: the entry goes, the stick is given back, and the screen says so.
 - **A stick with only bcachefs** shows no volume. Without a serial number it is known only by reading it; as Android has no use for it, that is allowed. If it is one to ignore, it is given back.
-- **Stored** in a second small text file in the app's own folder, beside `settings.txt` (`settings.rs`; that file is read back only to the letter, so a list does not fit in it): for each drive its name, the choice, the identifiers above, and the day it was last seen. At most 32, the oldest without a choice goes first (choice). It is in no backup (`AndroidManifest.xml`, `allowBackup`), not in the report and not in the log. **Which drives are in the list** (section 7, 3): those on which this app found bcachefs, and those with a choice. Not every stick that was ever plugged in: it would be a diary of other people's sticks, with nothing to choose. **"Remove from the list"** at each entry; the stick is then as one never seen.
+- **Stored** in a second small text file in the app's own folder, beside `settings.txt` (`settings.rs`; that file is read back only to the letter, so a list does not fit in it): for each drive its name, the choice, the identifiers above, and the day it was last seen. At most 32, the oldest without a choice goes first (choice). It is in no backup (`AndroidManifest.xml`, `allowBackup`), not in the report and not in the log. **Which drives are in the list:** those on which this app found bcachefs, and those with a choice. Not every stick that was ever plugged in: it would be a diary of other people's sticks, with nothing to choose. **"Remove from the list"** at each entry; the stick is then as one never seen.
 
 ### 3.5 What the choices mean, and the screens
 
@@ -120,7 +120,7 @@ So there are two cases. **Not known to us:** the app does not guess: no question
 |---|---|
 | the other's kind is known: Android's list names it (`exfat`, `vfat` = FAT, `ntfs`) | as above |
 | not known; several others | "... a bcachefs partition and another partition that Android uses." "... and other partitions (exFAT, NTFS)." Several without kinds: "... and other partitions that Android uses." |
-| the app cannot be sure that there is bcachefs: a stick it has not read | no question, but the button below. With a hint (3.1) before it: "This stick has another partition that Android can't open." |
+| the app cannot be sure that there is bcachefs: a stick it has not read | no question, but the button below. No hint either: what 3.1 has would be a guess |
 
 "This stick has a bcachefs partition" is what the app remembers of a stick that agrees in all of 3.4. If it is gone, that shows only after taking: "There is no bcachefs on this stick any more. It is given back to Android." **The checkbox** stores with "Use bcachefs" *always*, with "Leave it to Android" *ignore*. Without it nothing is stored, and the answer holds until the unplug. A check has no checkbox: a drive gets its entry once bcachefs was found.
 
@@ -129,7 +129,7 @@ So there are two cases. **Not known to us:** the app does not guess: no question
 | Then | Text |
 |---|---|
 | the eject card: after the button or "Use bcachefs", and at each plug-in with "always" | "**Eject the stick in Android first.** This app can't do that for you. Eject it in Android's storage settings, but leave it plugged in. This app then goes on by itself." **[Open Android's settings]** **[Not now]** |
-| waiting, without limit, until the eject, "Not now" or the unplug | "Waiting until the stick is ejected. Leave it plugged in." While Android checks it: "Android is still checking this stick. Please wait." |
+| waiting, at most 2 minutes after the last press (Android's own check not counted), until the eject, "Not now" or the unplug; then the card is as before, so that a later eject is not taken for a yes. With "always" as long as it is plugged in | "Waiting until the stick is ejected. Leave it plugged in." While Android checks it: "Android is still checking this stick. Please wait." |
 | bcachefs found | it opens at once: "bcachefs found: Backup, partition 2. Android can't use the stick until you give it back." **[Give back to Android]** No second question: the user has just asked for it and ejected the stick. The drive is in the list now, and the question with its checkbox comes at the next plug-in |
 | nothing found | "No bcachefs partition found. The stick is given back to Android; its files are in the Files app again in a moment." If no driver took it: "Unplug the stick and plug it in again to use it in Android." |
 
@@ -187,14 +187,14 @@ One worker each; every step also passes `scripts/ci.sh`. Lines are estimates of 
 | P2 | **The first use:** a stick that Android does not open, with bcachefs in a partition, opens; of several the first, the others are named. Image script, contracts, texts | `gpt-one`, `mbr-one`, `mbr-old-super` in `host-smoke.sh` | 150 |
 | P3 | Several filesystems on one stick | `gpt-two` | 200 |
 | P4 | Tablet round with the owner: layouts 1 and 2, and what Android's list says of an ejected stick | written in the devlog; decides whether P5 can be built as planned | 0 |
-| P5 | The mixed stick: the button "Check this stick", the eject card, taking, giving back; the Java | `gpt-exfat`; then the tablet | 300 |
+| P5 | The mixed stick, and no permission question for sticks that Android reads: the button "Check this stick", the eject card, taking, giving back; the Java | `gpt-exfat`; then the tablet | 300 |
 | P6 | Known drives: recognising, the file, the question, the list in the settings | tests of 3.4 and 3.5; the screens on the tablet | 450 |
 | P7 | Logical partitions; then members of one filesystem on one stick | an image of each | 180 |
 | P8 | The fuzz target, on a cloud computer | runs without a finding; length and count in the devlog | 60 |
 
 ## 7. Questions for the owner
 
-1. **A stick with bcachefs and another partition that Android cannot open,** for example ext4. Android has no use for such a stick, so there is nothing to choose between. (a) It opens by itself, without a question. (b) The app asks here too. **Recommended: a.** The question then comes only where a yes takes something away from Android.
-2. **Ejecting by hand, also with "always".** Android does not let an app eject a stick, and taking it without that could damage the other partition. So after "Check this stick for bcachefs partitions" or "Use bcachefs", and at each plug-in with "always", you eject the stick in Android's settings and leave it plugged in; then it opens in our app. (a) Build it so, with a button that opens Android's settings and one that gives the stick back; about 6 more lines of Java, and the written rules between Java and Rust and for reading disks change to match. (b) The same without the two buttons and without new Java: you find the settings yourself, and unplug the stick to give it back. **Recommended: a.**
-3. **Which drives are in the list in the settings?** (a) Those on which our app has found bcachefs, and those for which you made a choice. (b) Every USB drive that was ever plugged in. **Recommended: a:** the list stays short, and the app keeps no record of other people's sticks.
-4. **A second stick for the test.** It is erased completely, by you on the PC, with commands that we give you; your bcachefs stick is not used for it. (a) You name a stick of 8 GB or more that may be erased. (b) No stick: then all this is tested with image files only, and ejecting on the tablet cannot be tried. **Recommended: a.**
+All else is decided by the rule in section 3: no question if Android cannot use the stick anyway; ejecting by hand, also with "always"; only drives with bcachefs or a choice in the list.
+
+1. **Two more buttons need about 6 lines of Java.** One opens Android's storage settings, where you eject the stick; the other gives a stick back to Android without unplugging it. The written rules between Java and Rust, for reading disks and for test images change to match this plan. (a) Approved. (b) No new Java: you find the settings yourself, and unplug the stick to give it back; only the written rules change. **Recommended: a.**
+2. **A second stick for the test.** It is erased completely, by you on the PC, with commands that we give you; your bcachefs stick is not used for it. (a) You name a stick of 8 GB or more that may be erased. (b) No stick: then all this is tested with image files only, and ejecting on the tablet cannot be tried. **Recommended: a.**
