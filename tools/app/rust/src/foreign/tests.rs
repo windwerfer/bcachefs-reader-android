@@ -519,8 +519,11 @@ fn a_disk_is_told_by_what_is_in_its_partitions() {
             sector,
             &[(apple, bcachefs()), (BASIC_DATA, fat())],
         ));
-        let stick = Stick::looked_at("usb:1", Known::Found(mixed));
-        assert_eq!(stick.reader, Reader::Android);
+        assert!(mixed.is_androids());
+        let stick = Stick {
+            reader: Reader::Android,
+            ..Stick::looked_at("usb:1", Known::Found(mixed))
+        };
         let said = [
             texts::BCACHEFS_IN_A_PARTITION,
             texts::OTHERS_IN_THE_FILES_APP,

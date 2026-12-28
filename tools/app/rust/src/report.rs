@@ -8,6 +8,7 @@ use abfs_android_glue::{Kept, ROOM_MAX, Source, now, one_line, property, utc};
 use abfs_ui::texts;
 
 use crate::state::Snapshot;
+use crate::vold::Timetable;
 
 /// The commit the library was built from, given by scripts/android-build.sh.
 const BUILD: Option<&str> = option_env!("ABFS_BUILD");
@@ -18,7 +19,9 @@ const UPSTREAM: &str = include_str!("../../../../UPSTREAM");
 pub const TEXT_MAX: usize = 256 << 10;
 /// Of them for all but the lines of the log, and of these for the lines about disks.
 const HEAD_MAX: usize = 32 << 10;
-const DISKS_MAX: usize = 24 << 10;
+const DISKS_MAX: usize = 20 << 10;
+/// And for those about when Android did what with a stick.
+const STICKS_MAX: usize = 7 << 10;
 const _: () = assert!(HEAD_MAX + 2 * ROOM_MAX <= TEXT_MAX);
 /// The most bytes of a report that is shared. Android passes about 1 MiB at a time, for all that an app
 /// has under way; the text is in UTF-16 there, and twice in the intent (`migrateExtraStreamToClipData`).
@@ -26,6 +29,8 @@ pub const SHARED_MAX: usize = 96 << 10;
 const _: () = assert!(2 * HEAD_MAX <= SHARED_MAX);
 /// Of the log's part, for the lines that say what it is.
 const ABOUT_LOG_MAX: usize = 512;
+
+const STICKS: &str = "USB sticks, the last ones since the app started, the newest first";
 
 /// Which report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +63,13 @@ fn of_at_most(most: usize, form: Form, shown: &Snapshot, log: &Kept) -> String {
     lines.push(format!("Made: {}", utc(now())));
     lines.extend(about(property));
     lines.extend([String::new(), "Disks".to_string()]);
-    lines.extend(disks(shown));
+    lines.extend(at_most(DISKS_MAX, &shown.lines(), "disks"));
+    if !shown.timetables.is_empty() {
+        lines.extend([String::new(), STICKS.to_string()]);
+        let tables = shown.timetables.iter();
+        let all: Vec<String> = tables.flat_map(Timetable::text).collect();
+        lines.extend(at_most(STICKS_MAX, &all, "sticks"));
+    }
     lines.extend([String::new(), "Log".to_string()]);
     let before: usize = lines.iter().map(|line| line.len() + 1).sum();
     lines.extend(log_lines(form, log, most.saturating_sub(before)));
@@ -99,21 +110,20 @@ fn holds(form: Form, log: &Kept) -> Vec<String> {
     lines
 }
 
-/// The lines on @shown that fit in [`DISKS_MAX`], and how many do not.
-fn disks(shown: &Snapshot) -> Vec<String> {
-    let all = shown.lines();
+/// The lines of @all, about @what, that fit in @max bytes, and how many do not.
+fn at_most(max: usize, all: &[String], what: &str) -> Vec<String> {
     let mut bytes = 0;
     let mut lines: Vec<String> = all
         .iter()
         .map(|line| one_line(line))
         .take_while(|line| {
             bytes += line.len() + 1;
-            bytes <= DISKS_MAX
+            bytes <= max
         })
         .collect();
     let left = all.len() - lines.len();
     if left > 0 {
-        lines.push(format!("{left} more lines about disks are left out"));
+        lines.push(format!("{left} more lines about {what} are left out"));
     }
     lines
 }
@@ -258,6 +268,35 @@ mod tests {
     }
 
     #[test]
+    fn a_report_has_the_timetables_of_the_last_sticks() {
+        let mut shown = Snapshot::default();
+        let nothing = text(Form::Default, &shown, &Kept::new());
+        assert!(!nothing.contains(STICKS), "{nothing}");
+        for (device, line) in [
+            ("a", "1 ms: x"),
+            ("b", "2 ms: x"),
+            ("c", "3 ms: x"),
+            ("d", "4 ms: x"),
+            ("e", "5 ms: x"),
+            ("c", "6 ms: y\nz"),
+        ] {
+            shown.keep(Timetable {
+                device: device.into(),
+                lines: vec![line.into()],
+            });
+        }
+        for form in FORMS {
+            let report = text(form, &shown, &Kept::new());
+            let lines = section(&report, STICKS);
+            assert_eq!(lines[..2], ["c", "- 6 ms: y\u{fffd}z"], "{report}");
+            assert_eq!(
+                lines[2..],
+                ["e", "- 5 ms: x", "d", "- 4 ms: x", "b", "- 2 ms: x"]
+            );
+        }
+    }
+
+    #[test]
     fn only_the_full_report_has_the_engines_messages_and_it_warns() {
         // As the engine writes them, to where Android's stderr is read.
         let stderr = "data read error at /diary/private.txt offset 0\n\
@@ -331,6 +370,10 @@ mod tests {
         let long = "\u{202e}".repeat(LINE_MAX);
         let shown = Snapshot {
             opening: vec![long.clone(); 1000],
+            timetables: vec![Timetable {
+                device: long.clone(),
+                lines: vec![long.clone(); 1000],
+            }],
             ..Snapshot::default()
         };
         for text_of_log in ["x", long.as_str()] {

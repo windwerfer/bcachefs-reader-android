@@ -236,6 +236,22 @@ pub const STICK_LEFT: &str = "This stick is left to Android";
 pub const STICK_NOT_TOUCHED: &str = "Android has opened a USB disk, so this app does not touch this stick. Look for \
     its files in the Files app. If this stick has bcachefs, unplug the other USB disks, then open this app again by \
     its icon.";
+pub const STICK_ANDROIDS: &str =
+    "Android has opened this stick. Look for its files in the Files app.";
+pub const STICK_WAITS: &str = "Waiting until Android has finished with this stick";
+/// Also of one that was ejected in Android's settings: Android says the same of it.
+pub const STICK_CHECKED: &str = "Android is still looking at it or checks it, which can take a while. Leave it plugged in. If you have \
+    ejected it, you can unplug it.";
+/// The end of the two minutes for that.
+pub const STICK_UNFINISHED: &str = "Android has not finished with this stick";
+pub const STICK_TRY_AGAIN: &str = "This app does not touch it now. To try again, open this app again by its icon. If you \
+    have ejected it, unplug it and plug it in again.";
+pub const STICK_EMPTY: &str = "No card in the card reader";
+pub const STICK_PUT_IN: &str = "Unplug the card reader, put the card in, then plug it in again. If it has several \
+    slots, this app reads only the first one.";
+pub const STICK_IN_USE: &str = "Another app is using this stick";
+pub const STICK_APPS: &str = "This app does not touch it. To open it here, close the other app, then open this app \
+    again by its icon.";
 pub const IN_THE_FILES_APP: &str = "Look for its files in the Files app.";
 /// Of a stick that has nothing of Android's as far as we saw: it was formatted since, or the disk is another one.
 pub const MAYBE_IN_THE_FILES_APP: &str = "Android has opened a USB disk since this app looked: if it is this one, look \

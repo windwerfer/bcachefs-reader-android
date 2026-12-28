@@ -18,6 +18,31 @@ moved unchanged.
 - **The test image with snapshots is made by a program of ours** (`abfs-make-snapshots` in `tools/host-smoke`), as `bcachefs format` makes none and the other way needs a
   mount. It opens regular files only, and is not part of the app. Its files share data that is in the image already, so that it writes no file data.
 
+## 2026-12-28: taken by session names (Android's list of disks)
+
+How the owner's rule of the day ("a stick is opened only when Android has looked and found nothing") is built. It replaces the wait of 5 s in the two entries below.
+
+- **Rust asks Android by JNI, without Java:** `StorageManager.getDisks()` and `getVolumes()`, with the `Application` from `ActivityThread.currentApplication()`
+  (`tools/app/rust/src/jni/storage.rs`). None of it is in the public SDK; all is `@UnsupportedAppUsage` without a limit by target version, and asks for no permission (read in
+  Android 10, 13, 15 and 16). It is asked only within the native calls `UsbVolumes.open` and `DiskService.notice`, on their Java threads.
+- **The states** (`VolumeInfo`, the same in 10 and 16): 6 is "cannot be mounted"; 0, 1, 7 and 8 are not decided yet; every other number, one we do not know too, is Android's.
+- **"Not in the list" is not "nothing found".** Not in the list is in doubt, as a check is. In the list without a volume is "nothing found" from 2 s after the
+  plug-in on, and not within 0.5 s of its coming, if we saw it come. There is no better sign: vold makes the entry before it starts `sgdisk` (`VolumeManager::handleBlockEvent`,
+  `Disk::create`), `DiskInfo.volumeCount` is 0 before and after and is closed to apps, and `onDiskScanned` is closed to apps that target Android 12 or later.
+- **The time of the plug-in** is the change time of the device's node: made at the plug-in, and set later only by transfers through usbfs, so that we wait too long at most, never too
+  short. It counts from our start on if the clock was set back since, or says more than the time since the tablet started. A smaller step of the clock in between is not seen.
+- **The disk is found by its port:** `DiskInfo.toString()` has the path in `/sys`, with the port in it (`1-1.4`); ours is from `USBDEVFS_CONNINFO_EX` (Linux 5.2). If one is not known, any USB disk
+  of Android may be ours, and all must be free. The label is not looked at: it is the vendor that the disk gives by SCSI (`Disk::readMetadata`), not the USB device's, so another one proves nothing.
+- **An empty card slot is a disk without a volume** (a guess from vold's source): it holds up nothing. "No medium" (sense 2/3A) is told from a disk that cannot be read, and gets no notification.
+- **Another app has it** if usbfs is the driver (`USBDEVFS_GETDRIVER`): asked before the kernel's driver is unbound, which would take it from the app too. Between the two calls another app could still come.
+- **A stick that is left to Android is opened later without a new plug-in:** the notifications' thread looks every 2 s for 2 minutes, and `notice` answers `{"open"}` when
+  Android has no use for it. Java then opens the attached sticks again (4 lines more). One that Android has opened is not looked at again before the app is opened again: its volumes also go when the user has Android format it.
+- **If the list fails once, it is not asked again** before the app's next start, as each call would fail with an exception. The log says so once, and the report at each stick.
+- **What a stick taken from Android loses:** `USBDEVFS_DISCONNECT` ends in `del_gendisk`, which writes what is waiting (`fsync_bdev`, `sync_filesystem`) and the disk's cache (`SYNCHRONIZE CACHE`) first
+  (read by the manager in Linux 5.15, the tablet's version). So what was handed to the kernel is written; what is cut off is a program in the middle of its work, as `fsck.ntfs`. "Torn away from it,
+  writes in hand included" in the entry of session names below says too much.
+- **The timetable in the report** is of the last four sticks since the app started: times, states, and Android's number of the disk (`disk:8,0`). Not the label, which has the maker's name, nor names or UUIDs of volumes.
+
 ## 2026-12-28: taken by session names (that stick, after a review)
 
 - **Given back after every failure** once usb-storage was unbound: the claim, the first commands, a read, a stopped engine. Kept is only a disk with the mark

@@ -11,6 +11,7 @@ use crate::losses::Listed;
 use crate::rescue::Offer;
 use crate::settings::Settings;
 use crate::stick::Stick;
+use crate::vold::Timetable;
 
 /// What is known of a disk's damage. The later one wins if several are true.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -256,7 +257,12 @@ pub struct Snapshot {
     pub unsaved: bool,
     /// Of the open disks those that can have the rescue place, and whether it is on.
     pub rescues: Vec<Offer>,
+    /// In the report only: of the last sticks, the newest first.
+    pub timetables: Vec<Timetable>,
 }
+
+/// The most of [`Snapshot::timetables`].
+const TIMETABLES_MAX: usize = 4;
 
 impl Snapshot {
     /// The text for the app's screen. A refused file is in it too: where no screen can be drawn there is no
@@ -306,6 +312,13 @@ impl Snapshot {
             Some(Failure::Other { why, device }) => Some((why, device)),
             Some(Failure::Disk(_)) | None => None,
         }
+    }
+
+    /// @table kept, in place of the one that its device had.
+    pub(crate) fn keep(&mut self, table: Timetable) {
+        self.timetables.retain(|old| old.device != table.device);
+        self.timetables.insert(0, table);
+        self.timetables.truncate(TIMETABLES_MAX);
     }
 
     pub(crate) fn lines(&self) -> Vec<String> {

@@ -240,7 +240,7 @@ fn a_stick_that_is_not_ours_is_on_the_screen_and_in_the_text() {
         sticks: vec![Stick {
             device: "usb:\n3".into(),
             known: Known::NotTouched,
-            reader: Reader::Android,
+            reader: Reader::Perhaps,
         }],
         ..Snapshot::default()
     };

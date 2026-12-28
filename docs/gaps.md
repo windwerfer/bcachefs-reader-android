@@ -352,27 +352,34 @@ Withdrawn: it concerned tooling outside this repository.
   when it was plugged in (observation, not a log line: the runs started with the stick in).
   Other Android versions and vendors are not measured. Owner decision 2026-12-20: the app takes
   over the stick and detaches usb-storage; no NotificationListenerService in the MVP.
-- **Since 2026-12-28** (owner decision; [choices](agents/choices.md)) Android has 5 s, from our start on, to open a stick before we take it, and one
-  on which we saw no bcachefs is given back to it, whatever failed. This was never run. It needs that an app sees Android's mounts: on the TB336FU, Android 16, the
-  app's process sees that of the SD card (`179:1 ... /mnt/media_rw/... exfat /dev/block/vold/public:179,1`, 2026-12-28); a USB stick's was not looked for yet. If it is not there, an
-  exFAT stick is taken from Android for a moment, as before, but then given back; no notification comes for it. Measured the same day with the bcachefs stick (Android's log):
-  1.0 s after the plug-in vold looks for partitions, after 1.8 s our activity starts. 
-- **The wait is not safe** (measured on the same tablet and day without our app, a stick with exFAT and NTFS): exFAT was mounted 1.40 s after the plug-in, but `fsck.ntfs` ran from 1.42 s to
-  12.55 s, and it writes; the mount came after it. A stick with NTFS alone, or one whose check takes long, is not mounted after 5 s, and our app then takes it in the middle of a
-  write. The notification "can't be read" also comes too early for it, and goes when Android has it. The way out is the owner's to decide; a sign that Android is checking: choices, session names.
+- **Since 2026-12-28** (owner decision, "a stick is opened only when Android has looked and found nothing"; [choices](agents/choices.md)) the app asks Android's
+  own list of disks and volumes before it touches a stick (`tools/app/rust/src/vold.rs`), and one on which we saw no bcachefs is given back to Android, whatever
+  failed. **This was never run on a device.** Measured on the TB336FU, Android 16, without this code (Android's log, from the plug-in on):
+  - the bcachefs stick: Android looks for partitions after 1.03 s, our activity starts after 1.8 s;
+  - a stick with exFAT and NTFS: the first volume in the list after 1.22 s and open after 1.40 s; then `fsck.ntfs`, which writes, until 12.55 s, and the second open after 12.7 s.
 - Known limits:
-  - stock Android offers to set up, that is to format, a disk that it does not know. A bcachefs stick is left to it for these 5 s, and a stick that
+  - the list is not in Android's public SDK, and may be refused one day. Then the app's table of mounts must do, with 15 s of waiting: a check that takes longer
+    is cut off by us. That an app sees the mount of a USB stick there is not shown yet; that of the SD card it sees (`/mnt/media_rw`, 2026-12-28);
+  - **a disk whose partitions Android has not read yet looks like one in which it found nothing:** both are in the list without a volume. Only the 2 s from the plug-in on, and 0.5 s
+    from the disk's coming into the list if we saw that, are between them. A disk that answers slowly after it came into the list could be taken in that time;
+    Android then has not written to it, as it writes only to a volume;
+  - a stick on which Android is not decided 2 minutes after our start for it is not touched, and the screen says to open the app again; so is one whose disk never comes into the list;
+  - which of several USB disks is ours is told by the port. If that cannot be read, all of Android's must be free: a bcachefs stick beside
+    an open exFAT stick is then not opened, and the screen says what to do. Then, too, a disk that is not in the list yet is not noticed if another one is there and free;
+  - a card reader with several slots is one device: if Android has one of its cards open, the others are not looked at. Without a card in its first slot it is given back, and the screen says so, without a notification. A
+    card in another slot is not looked at by us (G28), and the reader has to be unplugged and plugged in again after a card was put in;
+  - a bcachefs stick that is still plugged in after our app was ended has no driver, so it is not in Android's list and is not opened before it is plugged in again;
+  - stock Android offers to set up, that is to format, a disk that it does not know. A bcachefs stick is left to it for the first 2 s, and a stick that
     nobody can read from when it is given back on;
-  - with an exFAT stick connected too, a bcachefs or an Apple stick is not looked at, without a notification: the screen says what to do;
-  - after "nobody reads it", any USB disk that Android opens ends the notification, also another one: the screen says "if it is this one";
-  - a stick ejected in Android's settings but still plugged in is looked at, and so mounted again, if our app is started then;
+  - a stick ejected in Android's settings but still plugged in is not told from one that Android still has to look at: not opened by us before it is plugged in again;
   - if Android freezes or ends our process, the notification may outlast the unplug, until our app runs again (G29).
-- **To see on the tablet:** (1) exFAT stick, our app closed: whether the log has "Android has opened a USB disk" or, after 5 s, "given back"; no notification of ours, the files in the Files app;
-  the same with the stick in before the app starts. (2) `cat /proc/PID/mountinfo` of our process (`run-as`, debug build) with the stick mounted: the
-  line `/dev/block/vold/public:8,`. (3) How long after the plug-in it is there. (4) A stick with APFS or ext4: "given back to the system", the
-  notification after about 10 s, gone at the unplug, also with our app in the background for some minutes; what Android says beside it. (5) The bcachefs stick:
-  opens after about 5 s; whether Android offers to set it up meanwhile. (6) A stick with a partition table and FAT. (7) A card reader without a card: given back, and what
-  the screen says. (8) A stick that nobody reads, formatted by Android: the notification goes.
+- **To see on the tablet.** Each stick has its times in the report of the app ("USB sticks") and in one line of the log a decision:
+  (1) whether the list can be read ("Android's list of disks can be read"), and whether the text has "if that is this one": then the port is not known. (2) The bcachefs stick: opened
+  after about 2 s from the plug-in; the time of the plug-in against Android's log. (3) exFAT, and exFAT with NTFS: "not touched", the files in the Files app, also with the
+  stick in before our app starts. (4) NTFS alone: "being checked" as long as it takes, then "open"; never taken. (5) APFS or ext4: "no bcachefs seen: given back", the
+  notification some seconds later, gone at the unplug, also with our app in the background for some minutes; what Android says beside it. (6) Two sticks at once, bcachefs and exFAT. (7) A card
+  reader without a card, also in a hub beside the bcachefs stick, and with a card in one slot: what is in the list, no notification, the bcachefs stick opens. (8) A stick that nobody reads, formatted by Android: the notification goes. (9) A stick that another app has open. (10) `cat /proc/PID/mountinfo`
+  of our process (`run-as`, debug build) with a stick mounted: the line `/dev/block/vold/public:8,`, for the fallback.
 - The system's own handling of a mass-storage device (the kernel driver, vold, a "set up" or
   format notification) is outside our app. The owner's test stick must never be set up or formatted
   by the system; the procedure in plan-goal5 3.4 says so.

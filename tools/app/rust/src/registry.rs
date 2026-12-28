@@ -1152,6 +1152,8 @@ pub enum Holds {
     /// It could not be read, or not far enough.
     #[default]
     NotKnown,
+    /// There is nothing in it to be read, as in a card reader without a card.
+    Nothing,
     /// It has a mark of a bcachefs on all of it.
     Bcachefs,
     Other(Box<Found>),

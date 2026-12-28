@@ -23,7 +23,7 @@ public final class DiskService extends Service {
     /**
      * Waits until a notification is to be shown, changed or removed: {id, the name of its channel,
      * title, text, then for each button its name and the root it opens}, or {id} if it goes. Null:
-     * never again.
+     * never again. {"open"}: a stick that was left to Android is to be opened now.
      */
     private static native String[] notice();
 
@@ -66,7 +66,11 @@ public final class DiskService extends Service {
             manager.cancelAll();
             try {
                 for (String[] now = notice(); now != null; now = notice()) {
-                    show(app, manager, now);
+                    if ("open".equals(now[0])) {
+                        app.getMainExecutor().execute(() -> UsbVolumes.openAll(app, false));
+                    } else {
+                        show(app, manager, now);
+                    }
                 }
             } finally {
                 app.stopService(new Intent(app, DiskService.class));

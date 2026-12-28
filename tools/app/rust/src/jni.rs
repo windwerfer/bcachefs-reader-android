@@ -5,6 +5,8 @@
 //! ([`caught`]) and poisons the engine (tools/android-glue); one in a call of `UiView` is caught in
 //! [`crate::view`] and only ends the drawing.
 
+mod storage;
+
 use std::ffi::CStr;
 #[cfg(any(target_os = "android", target_os = "linux"))]
 use std::os::fd::BorrowedFd;
@@ -340,7 +342,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_open(
             }
             // SAFETY: @fd is open for the whole call (this function's contract); only borrowed.
             let fd = unsafe { BorrowedFd::borrow_raw(fd) };
-            caught(|| api::open_usb(fd, &device))
+            caught(|| api::open_usb(fd, &device, &|| storage::ask(&env)))
         });
     match root.map(|r| env.string(&r)) {
         Ok(Ok(s)) => s,
@@ -496,7 +498,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_worse(
 }
 
 /// `DiskService.notice(): String[]`: waits until a notification is to be shown, changed or removed
-/// ([`api::wait_for_notice`]), and gives it as [`Notice::to_java`](crate::notices::Notice::to_java) does.
+/// or a stick opened ([`api::wait_for_notice_or_stick`]), and gives it as [`Notice::to_java`](crate::notices::Notice::to_java) does.
 /// Null: it cannot wait, now or later. Throws nothing.
 ///
 /// # Safety
@@ -507,12 +509,13 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_notice(
     _class: jclass,
 ) -> jobjectArray {
     abfs_android_glue::start(TAG);
-    let notice = caught(|| Ok(api::wait_for_notice(None))).unwrap_or_else(|e| {
+    let env = Env(env);
+    let next = || api::wait_for_notice_or_stick(None, &|| storage::ask(&env));
+    let notice = caught(|| Ok(next())).unwrap_or_else(|e| {
         e.log_of("notice");
         None
     });
     notice.map_or(ptr::null_mut(), |notice| {
-        let env = Env(env);
         env.string_array(&notice.to_java()).unwrap_or_else(|_| {
             env.clear("notice");
             ptr::null_mut()

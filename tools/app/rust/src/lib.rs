@@ -24,3 +24,4 @@ pub mod settings;
 pub mod state;
 pub mod stick;
 pub mod view;
+pub mod vold;

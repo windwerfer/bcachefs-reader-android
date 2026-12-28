@@ -27,6 +27,8 @@ pub enum Id {
     Disks,
     /// The one of a refused file or stick.
     Refused,
+    /// None at all: a stick that was left to Android is to be opened now.
+    Open,
 }
 
 /// What a notification says.
@@ -53,6 +55,7 @@ impl Notice {
         let (id, kind) = match self.id {
             Id::Disks => ("disks", texts::NOTICE_DISKS),
             Id::Refused => ("refused", texts::NOTICE_REFUSED),
+            Id::Open => ("open", ""),
         };
         let mut all = vec![id.to_string()];
         if let Some(note) = &self.note {
