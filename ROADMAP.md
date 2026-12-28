@@ -86,6 +86,12 @@ commands are set by the goal 6 plan, not yet written.
 - [ ] The app opens only a stick that Android has looked at and cannot use (G30; owner decision 2026-12-28, which replaces
   that of 2026-12-20): it asks Android's own list of volumes, waits while Android checks a stick, and leaves alone what is
   mounted or in use. No NotificationListenerService.
+- [ ] One table of all cases with sticks that we know of (wanted by the owner, 2026-12-28; after partitions are built and seen on the tablet): what is on the
+  stick, what Android does, what our app does and at what stage, what the user sees, and whether that was seen on a device, only simulated, or is planned.
+  Notes and a short explanation for each special case below it, each with a link of its own; linked from the README, for people who want to know what the app does
+  with their stick. Then the owner and the manager go through it together, with which part of the app does what. Today this is spread over the decisions, the choices,
+  G30 and [plan-partitions](docs/agents/plan-partitions.md). Proposed, the owner decides: this page becomes the one place that says how it behaves, each row
+  names its test, and the others keep only the reasons and link to it.
 - [ ] Shared test images: the generator moves to the shared repository
   `windwerfer/bcachefs-test-images` (made by the winbcachefs project). Our
   `scripts/make-test-image.sh` kinds map to its rows: smoke to `smoke`, compressed to
