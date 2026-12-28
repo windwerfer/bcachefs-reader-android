@@ -29,9 +29,15 @@ pub struct Disk {
 /// What Android says of all USB disks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Word {
-    Disks(Vec<Disk>),
+    /// Those in its list, and the names of the USB devices with a disk that are plugged in.
+    Disks {
+        list: Vec<Disk>,
+        attached: Vec<String>,
+    },
     /// Only whether it has one mounted, whichever it is.
     Mounted(bool),
+    /// Neither can be read.
+    Nothing,
 }
 
 /// Asks Android.
@@ -58,7 +64,7 @@ pub(crate) struct Limits {
     /// read the partitions. The kernel waits one second before it looks at a new disk (usb-storage's `delay_use`); on the
     /// owner's tablet the volumes were there after 1.22 s.
     pub found: Duration,
-    /// From our start on, if the list cannot be read, until no mount seen means that there is none. On the owner's tablet a stick with NTFS was mounted
+    /// If the list cannot be read, from the first time in a row on, until no mount seen means that there is none. On the owner's tablet a stick with NTFS was mounted
     /// 12.7 s after the plug-in.
     pub silent: Duration,
 }
@@ -77,9 +83,13 @@ impl Limits {
     };
 }
 
-/// How long a disk that was seen to come into the list may be without its volumes: the program that reads the
-/// partitions took 0.03 s on the owner's tablet.
-const SCANNED: Duration = Duration::from_millis(500);
+/// How long Android must have said the same of a disk until it is free. The first time that we ask, a disk without a
+/// volume may be one that the user has formatted just now.
+const FIRST: Duration = Duration::from_secs(2);
+/// Later, as when we saw it come into the list: the program that reads the partitions took 0.03 s on the owner's tablet.
+const LATER: Duration = Duration::from_millis(500);
+/// When its volumes went, as they do while it is formatted.
+const VOLUMES_GONE: Duration = Duration::from_secs(30);
 
 /// What was seen of one disk, for the log and the report: nothing that names it but the number that Android gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,10 +114,20 @@ pub(crate) struct History {
     /// Since when we look.
     from: Instant,
     limits: Limits,
-    /// The names it has in Android's list, and since when if it was seen to come; None: it was not in it.
-    listed: Option<(String, Option<Instant>)>,
-    was_looked_for: bool,
+    /// What Android's list says of it, and since when; None: it was not in it.
+    listed: Option<(String, Instant)>,
+    /// How long it must say that until the disk is free.
+    needs: Duration,
+    had_volumes: bool,
+    /// Android was seen to have a use for it, since it was plugged in or given back.
+    was_in_use: bool,
+    /// Since when the list cannot be read and no mount is seen.
+    silent: Option<Instant>,
     is_closed: bool,
+    /// When Java was told to open it, which it has not done yet.
+    handed: Option<Instant>,
+    /// It is opened, or was, without the user having asked for it: that is done once.
+    is_own_try: bool,
     /// What was seen last.
     last: String,
     lines: Vec<String>,
@@ -137,35 +157,65 @@ impl History {
             from: now,
             limits: Limits::NEW,
             listed: None,
-            was_looked_for: false,
+            needs: FIRST,
+            had_volumes: false,
+            was_in_use: false,
+            silent: None,
             is_closed: false,
+            handed: None,
+            is_own_try: false,
             last: String::new(),
             lines: vec![since],
         }
     }
 
-    /// From now on it is Android's to find again, within @limits.
-    pub fn given_back(&mut self, limits: Limits) {
+    /// From now on it is Android's to find again.
+    pub fn given_back(&mut self) {
         let now = Instant::now();
         (self.there, self.from) = (now, now);
-        self.limits = limits;
-        self.listed = None;
+        self.limits = Limits::GIVEN_BACK;
+        (self.listed, self.needs, self.silent) = (None, LATER, None);
+        (self.had_volumes, self.was_in_use) = (false, false);
     }
 
-    /// The user has opened the app again.
+    /// It is asked to be opened, which was not done before: by Java, which was told to, or by the user.
     pub fn again(&mut self) {
-        self.from = Instant::now();
+        self.is_own_try = self.handed.take().is_some();
+        if self.is_closed && !self.is_own_try {
+            self.from = Instant::now();
+            (self.listed, self.needs, self.silent) = (None, FIRST, None);
+            self.note("asked to open it again");
+        }
         self.is_closed = false;
-        self.note("asked to open it again");
+    }
+
+    /// Java is told to open it at the time @now.
+    pub fn hand_over(&mut self, now: Instant) {
+        self.handed = Some(now);
+        self.note("Android has no use for it: to be opened");
+    }
+
+    pub fn handed(&self) -> Option<Instant> {
+        self.handed
+    }
+
+    /// Whether it is opened only if the user asks for it.
+    pub fn is_users(&self) -> bool {
+        self.is_own_try
     }
 
     /// It is decided: not asked about any more.
     pub fn close(&mut self) {
-        self.is_closed = true;
+        (self.is_closed, self.handed) = (true, None);
     }
 
     pub fn is_closed(&self) -> bool {
         self.is_closed
+    }
+
+    /// Whether it is plugged in, or given back, long enough for the kernel and Android to have found it.
+    pub fn is_settled(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.there) >= self.limits.found
     }
 
     /// How long we have been looking at the time @now.
@@ -207,80 +257,116 @@ impl History {
 
     /// What Android's @word means for this disk, which is plugged in at @port, at the time @now.
     pub fn judge(&mut self, word: &Word, port: Option<&str>, now: Instant) -> Verdict {
-        let is_silent = now.saturating_duration_since(self.from) >= self.limits.silent;
-        let disks = match word {
-            Word::Mounted(has_one) => {
-                let what = if *has_one { "a" } else { "no" };
-                self.saw(format!(
-                    "Android's list of disks cannot be read; {what} USB disk is among the mounts"
-                ));
-                return match has_one {
-                    true => Verdict::Androids { sure: false },
-                    false if is_silent => Verdict::Free { sure: false },
-                    false => Verdict::Busy,
-                };
+        let (list, attached) = match word {
+            Word::Disks { list, attached } => (list, attached),
+            Word::Mounted(has_one) => return self.judge_by_mounts(*has_one, now),
+            Word::Nothing => {
+                self.silent = None;
+                self.saw("Android's list of disks cannot be read, nor its mounts".into());
+                return Verdict::Busy;
             }
-            Word::Disks(disks) => disks,
         };
+        self.silent = None;
+        let is_settled = self.is_settled(now);
         // Those that may be this one: a card reader has several. If the place of one is not known, it may be.
         let is_other =
             |disk: &Disk| port.is_some() && disk.port.is_some() && disk.port.as_deref() != port;
-        let mine: Vec<&Disk> = disks.iter().filter(|disk| !is_other(disk)).collect();
-        let sure = port.is_some() && mine.iter().all(|disk| disk.port.is_some());
-        let ids: Vec<&str> = mine.iter().map(|disk| disk.id.as_str()).collect();
-        let ids = ids.join(" and ");
-        let volumes: Vec<i32> = mine.iter().flat_map(|disk| disk.volumes.clone()).collect();
-        let is_over = now.saturating_duration_since(self.there) >= self.limits.found;
+        let mine: Vec<&Disk> = list.iter().filter(|disk| !is_other(disk)).collect();
         if mine.is_empty() {
-            (self.listed, self.was_looked_for) = (None, true);
+            (self.listed, self.needs) = (None, LATER);
             self.saw("Android's list does not have it".into());
             // Not looked at yet, as a hard disk that starts slowly, which is not the same as nothing found.
-            return if is_over {
+            return if is_settled {
                 Verdict::Busy
             } else {
                 Verdict::Soon
             };
         }
-        let states: Vec<String> = volumes.iter().map(|state| in_words(*state)).collect();
-        let states = match states.is_empty() {
-            true => "no volume".to_string(),
-            false => format!("volumes: {}", states.join(", ")),
-        };
-        let perhaps = if sure { "" } else { ", if that is this one" };
-        self.saw(format!("Android's list has {ids}{perhaps}; {states}"));
-        // Volumes that go are found again soon, as when it is formatted: it is new then.
-        let ids = format!(
-            "{ids}{}",
-            if volumes.is_empty() {
-                ""
-            } else {
-                " with volumes"
+        let sure = port.is_some() && mine.iter().all(|disk| disk.port.is_some());
+        // Then this one may be among those that are not in the list yet.
+        let is_missing = !sure && list.len() < attached.len();
+        let volumes: Vec<i32> = mine.iter().flat_map(|disk| disk.volumes.clone()).collect();
+        let says = in_words(&mine, &volumes, sure, is_missing);
+        let since = match self.listed.take() {
+            Some((before, since)) if before == says => since,
+            before => {
+                if before.is_some() {
+                    self.needs = LATER;
+                }
+                now
             }
-        );
-        let since = match &self.listed {
-            Some((as_before, since)) if *as_before == ids => *since,
-            _ => self.was_looked_for.then_some(now),
         };
-        (self.listed, self.was_looked_for) = (Some((ids, since)), true);
-        let is_scanned = since.is_none_or(|since| now.saturating_duration_since(since) >= SCANNED);
+        self.listed = Some((says.clone(), since));
+        self.saw(says);
+        self.had_volumes |= !volumes.is_empty();
+        let is_formatted = self.had_volumes && volumes.is_empty();
+        let needs = if is_formatted {
+            VOLUMES_GONE
+        } else {
+            self.needs
+        };
+        let is_same = now.saturating_duration_since(since) >= needs;
         let is_pending =
             |state: &i32| matches!(*state, UNMOUNTED | CHECKING | REMOVED | BAD_REMOVAL);
         // Any other state, one of a later Android too, is one of use.
         let is_used = |state: &i32| *state != UNMOUNTABLE && !is_pending(state);
+        self.was_in_use |= volumes.iter().any(|state| *state != UNMOUNTABLE);
         if volumes.iter().any(is_used) {
             Verdict::Androids { sure }
-        } else if volumes.iter().any(is_pending) {
+        } else if volumes.iter().any(is_pending) || is_missing {
             Verdict::Busy
-        } else if is_over && is_scanned {
+        } else if is_settled && is_same {
             Verdict::Free { sure: true }
+        } else if is_formatted {
+            Verdict::Busy
         } else {
             Verdict::Soon
         }
     }
+
+    /// As [`History::judge`], without Android's list: whether it @has_one mounted.
+    fn judge_by_mounts(&mut self, has_one: bool, now: Instant) -> Verdict {
+        let what = if has_one { "a" } else { "no" };
+        self.saw(format!(
+            "Android's list of disks cannot be read; {what} USB disk is among the mounts"
+        ));
+        if has_one {
+            self.silent = None;
+            return Verdict::Androids { sure: false };
+        }
+        let since = *self.silent.get_or_insert(now);
+        // A check has no mount. One that was seen may still run.
+        if !self.was_in_use && now.saturating_duration_since(since) >= self.limits.silent {
+            Verdict::Free { sure: false }
+        } else {
+            Verdict::Busy
+        }
+    }
+}
+
+/// What Android's list says of the disks @mine, with volumes in the states @volumes: not @sure, if this one may be
+/// another; @is_missing, if some that are plugged in are not in the list.
+fn in_words(mine: &[&Disk], volumes: &[i32], sure: bool, is_missing: bool) -> String {
+    let ids: Vec<&str> = mine.iter().map(|disk| disk.id.as_str()).collect();
+    let states: Vec<String> = volumes.iter().map(|state| state_in_words(*state)).collect();
+    let states = match states.is_empty() {
+        true => "no volume".to_string(),
+        false => format!("volumes: {}", states.join(", ")),
+    };
+    let perhaps = if sure { "" } else { ", if that is this one" };
+    let missing = if is_missing {
+        "; not all that are plugged in are in it"
+    } else {
+        ""
+    };
+    format!(
+        "Android's list has {}{perhaps}; {states}{missing}",
+        ids.join(" and ")
+    )
 }
 
 /// What a volume in the state @state is, as Android's `VolumeInfo` has it.
-fn in_words(state: i32) -> String {
+fn state_in_words(state: i32) -> String {
     let is = match state {
         UNMOUNTED => "not open",
         CHECKING => "being checked",
@@ -310,13 +396,17 @@ pub(crate) fn port_in(text: &str) -> Option<String> {
 
 /// What the app's own table of mounts says, for an Android that does not tell more.
 pub fn mounted() -> Word {
-    Word::Mounted(match std::fs::read("/proc/self/mountinfo") {
-        Ok(table) => has_usb_disk(&String::from_utf8_lossy(&table)),
+    said_by(std::fs::read("/proc/self/mountinfo"))
+}
+
+fn said_by(table: std::io::Result<Vec<u8>>) -> Word {
+    match table {
+        Ok(table) => Word::Mounted(has_usb_disk(&String::from_utf8_lossy(&table))),
         Err(e) => {
             log(Priority::Warn, &format!("the table of mounts: {e}"));
-            false
+            Word::Nothing
         }
-    })
+    }
 }
 
 /// Whether @table, a `/proc/PID/mountinfo`, has a mount of a disk that vold, Android's part for disks, calls
@@ -374,6 +464,11 @@ mod tests {
         }
     }
 
+    fn disks(list: Vec<Disk>) -> Word {
+        let attached = Vec::new();
+        Word::Disks { list, attached }
+    }
+
     const LONG: Duration = Duration::from_secs(3600);
     const MOMENT: Duration = Duration::from_millis(1);
 
@@ -404,7 +499,7 @@ mod tests {
             (&[6, 6], Soon, Free { sure }),
         ] {
             let mut history = History::new(None);
-            let word = Word::Disks(vec![disk(Some("1-1"), volumes)]);
+            let word = disks(vec![disk(Some("1-1"), volumes)]);
             let now = history.began;
             assert_eq!(
                 history.judge(&word, Some("1-1"), now),
@@ -421,72 +516,94 @@ mod tests {
     }
 
     #[test]
-    fn a_disk_has_time_from_the_plug_in_on_to_come_and_to_get_its_volumes() {
+    fn a_disk_without_a_volume_is_free_only_after_some_time() {
+        use Verdict::{Androids, Busy, Soon};
         let (port, free) = (Some("1-1"), Verdict::Free { sure: true });
-        let none = Word::Disks(Vec::new());
-        let without = Word::Disks(vec![disk(port, &[])]);
+        let none = disks(Vec::new());
+        let has = |volumes| disks(vec![disk(port, volumes)]);
+        let without = has(&[]);
         let limit = Limits::NEW.found;
-        let age = Duration::from_millis(1800);
-        for (age, rest) in [
-            (None, limit),
-            (Some(age), limit - age),
-            (Some(LONG), MOMENT),
-        ] {
+        for age in [None, Some(Duration::from_millis(1800)), Some(LONG)] {
+            // The first that is heard of it, perhaps while it is formatted.
+            for word in [&without, &has(&[6])] {
+                let mut history = History::new(age);
+                let end = history.began + FIRST;
+                assert_eq!(history.judge(word, port, history.began), Soon, "{age:?}");
+                assert_eq!(history.judge(word, port, end - MOMENT), Soon, "{age:?}");
+                assert_eq!(history.judge(word, port, end), free, "{age:?}");
+            }
+            // One that is not in the list was not looked at, which has no end.
             let mut history = History::new(age);
-            let end = history.began + rest;
-            if age != Some(LONG) {
-                assert_eq!(history.judge(&without, port, end - MOMENT), Verdict::Soon);
+            for now in [history.began + limit, history.began + LONG] {
+                assert_eq!(history.judge(&none, port, now), Busy, "{age:?}");
             }
-            assert_eq!(history.judge(&without, port, end), free, "{age:?}");
+            // It comes, as a disk that starts slowly.
+            let came = history.began + LONG;
+            assert_eq!(history.judge(&without, port, came), Soon);
+            assert_eq!(history.judge(&without, port, came + LATER - MOMENT), Soon);
+            assert_eq!(history.judge(&without, port, came + LATER), free);
+            // Its volumes go, as when Android formats it, also if the disk itself was gone for a moment.
+            for (volumes, is) in [(&[2][..], Androids { sure: true }), (&[6], Soon)] {
+                let went = came + LONG;
+                assert_eq!(history.judge(&has(volumes), port, went), is);
+                history.judge(&none, port, went);
+                assert_eq!(history.judge(&without, port, went), Busy);
+                let end = went + VOLUMES_GONE;
+                assert_eq!(history.judge(&without, port, end - MOMENT), Busy);
+                assert_eq!(history.judge(&without, port, end), free);
+                // Or one comes that Android cannot open.
+                assert_eq!(history.judge(&has(&[6]), port, end), Soon);
+                assert_eq!(history.judge(&has(&[6]), port, end + LATER), free);
+            }
         }
-        // One that is not in the list was not looked at: that is waited for much longer, from our start on.
-        for age in [None, Some(age), Some(LONG)] {
-            let mut history = History::new(age);
-            let begin = history.began;
-            if age != Some(LONG) {
-                let last = history.there + limit - MOMENT;
-                assert_eq!(history.judge(&none, port, last), Verdict::Soon);
-            }
-            for now in [begin + limit, begin + LONG] {
-                assert_eq!(history.judge(&none, port, now), Verdict::Busy, "{age:?}");
-            }
-            // A disk that started slowly: not taken as long as it may get its volumes.
-            let came = begin + LONG;
-            assert_eq!(history.judge(&without, port, came), Verdict::Soon);
-            assert_eq!(history.judge(&without, port, came + SCANNED), free);
-            // Its volumes go, as when Android formats it.
-            let formatted = came + LONG;
-            let open = Word::Disks(vec![disk(port, &[2])]);
-            assert_eq!(
-                history.judge(&open, port, formatted),
-                Verdict::Androids { sure: true }
-            );
-            assert_eq!(history.judge(&without, port, formatted), Verdict::Soon);
-        }
-        // Seen to come late, it may be without its volumes for a moment.
+        // Nor before the kernel has looked at it.
         let mut history = History::new(None);
-        let late = history.began + limit - MOMENT;
-        assert_eq!(history.judge(&none, port, late), Verdict::Soon);
-        assert_eq!(history.judge(&without, port, late), Verdict::Soon);
-        assert_eq!(
-            history.judge(&without, port, late + SCANNED - MOMENT),
-            Verdict::Soon
-        );
-        assert_eq!(history.judge(&without, port, late + SCANNED), free);
+        assert_eq!(history.judge(&none, port, history.began), Soon);
+        let there = history.began + limit;
+        history.judge(&without, port, history.began);
+        assert_eq!(history.judge(&without, port, there - MOMENT), Soon);
+        assert_eq!(history.judge(&without, port, there), free);
         // Given back, it has all its time again, whatever is still in the list.
-        history.given_back(Limits::GIVEN_BACK);
-        let from = history.from;
-        assert_eq!(history.judge(&without, port, from), Verdict::Soon);
-        let end = from + Limits::GIVEN_BACK.found;
-        assert_eq!(history.judge(&without, port, end - MOMENT), Verdict::Soon);
+        history.judge(&has(&[2]), port, there);
+        history.given_back();
+        let end = history.from + Limits::GIVEN_BACK.found;
+        assert_eq!(history.judge(&without, port, history.from), Soon);
+        assert_eq!(history.judge(&without, port, end - MOMENT), Soon);
         assert_eq!(history.judge(&without, port, end), free);
     }
 
     #[test]
-    fn another_disk_counts_only_if_it_may_be_this_one() {
-        let judge = |port, disks| {
+    fn a_disk_not_to_be_told_apart_waits_until_all_are_in_the_list() {
+        let judge = |port, list: Vec<Disk>, attached: usize| {
             let mut history = History::new(None);
-            let word = Word::Disks(disks);
+            let attached = vec!["one".to_string(); attached];
+            let word = Word::Disks { list, attached };
+            history.judge(&word, port, history.began);
+            history.judge(&word, port, history.began + LONG)
+        };
+        let free = Verdict::Free { sure: true };
+        let known = || disk(Some("1-1"), &[]);
+        let unknown = || disk(None, &[]);
+        assert_eq!(judge(None, vec![known()], 2), Verdict::Busy);
+        assert_eq!(judge(None, vec![known()], 1), free);
+        assert_eq!(judge(None, vec![known(), unknown()], 2), free);
+        // This one's place is known, and the only disk there is may be it.
+        assert_eq!(judge(Some("1-1"), vec![unknown()], 2), Verdict::Busy);
+        assert_eq!(judge(Some("1-1"), vec![unknown()], 1), free);
+        assert_eq!(judge(Some("1-1"), vec![known()], 2), free);
+        // Another one that Android has open holds it up in any case.
+        let used = || disk(None, &[2]);
+        assert_eq!(
+            judge(None, vec![used()], 2),
+            Verdict::Androids { sure: false }
+        );
+    }
+
+    #[test]
+    fn another_disk_counts_only_if_it_may_be_this_one() {
+        let judge = |port, list| {
+            let mut history = History::new(None);
+            let word = disks(list);
             history.judge(&word, port, history.began);
             history.judge(&word, port, history.began + LONG)
         };
@@ -511,20 +628,52 @@ mod tests {
     }
 
     #[test]
-    fn mounts_alone_take_their_time() {
-        let mut history = History::new(None);
-        let end = history.began + Limits::NEW.silent;
+    fn mounts_alone_take_their_time_from_the_first_failure_on() {
+        use Verdict::{Androids, Busy, Free};
         let (none, one) = (Word::Mounted(false), Word::Mounted(true));
-        let before = end - Duration::from_millis(1);
-        assert_eq!(history.judge(&none, Some("1-1"), before), Verdict::Busy);
-        assert_eq!(
-            history.judge(&none, None, end),
-            Verdict::Free { sure: false }
-        );
-        assert_eq!(
-            history.judge(&one, None, end),
-            Verdict::Androids { sure: false }
-        );
+        let absent = disks(Vec::new());
+        let silent = Limits::NEW.silent;
+        let (sure, port) = (false, Some("1-1"));
+        let mut history = History::new(None);
+        assert_eq!(history.judge(&absent, port, history.began), Verdict::Soon);
+        // The list fails late, and again after it could be read, after a mount, and after nothing could be read.
+        let mut now = history.began + LONG;
+        for (between, is) in [
+            (&absent, Busy),
+            (&absent, Busy),
+            (&one, Androids { sure }),
+            (&Word::Nothing, Busy),
+        ] {
+            assert_eq!(history.judge(between, port, now), is);
+            assert_eq!(history.judge(&none, port, now), Busy);
+            assert_eq!(history.judge(&none, port, now + silent - MOMENT), Busy);
+            now += silent;
+        }
+        assert_eq!(history.judge(&none, port, now - MOMENT), Busy);
+        assert_eq!(history.judge(&none, port, now), Free { sure });
+        // Neither: that is no answer, however long.
+        assert_eq!(history.judge(&Word::Nothing, port, now + LONG), Busy);
+    }
+
+    #[test]
+    fn a_disk_that_android_had_a_use_for_is_never_free_by_the_mounts() {
+        for state in [0, 1, 2, 3, 4, 5, 7, 8, 9] {
+            let mut history = History::new(None);
+            let (begin, port) = (history.began, Some("1-1"));
+            history.judge(&disks(vec![disk(port, &[state])]), port, begin);
+            for at in [begin, begin + LONG, begin + 2 * LONG] {
+                let is = history.judge(&Word::Mounted(false), port, at);
+                assert_eq!(is, Verdict::Busy, "{state}");
+            }
+        }
+    }
+
+    #[test]
+    fn mounts_that_cannot_be_read_are_no_answer() {
+        let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(said_by(Err(e)), Word::Nothing);
+        assert_eq!(said_by(Ok(STICK.into())), Word::Mounted(true));
+        assert_eq!(said_by(Ok(INTERNAL.into())), Word::Mounted(false));
         assert!(matches!(mounted(), Word::Mounted(_)));
     }
 
@@ -544,12 +693,13 @@ mod tests {
             (None, Some("1-1.2"), &[2], Verdict::Androids { sure: false }),
             (Some("1-1.1"), None, &[2], Verdict::Androids { sure: false }),
         ] {
-            let word = Word::Disks(vec![
+            let word = disks(vec![
                 disk(readers, &[]),
                 disk(ours, &[]),
                 disk(readers, reader_has),
             ]);
             let mut history = History::new(None);
+            history.judge(&word, ours, history.began);
             let then = history.began + LONG;
             assert_eq!(history.judge(&word, ours, then), is, "{word:?}");
         }
@@ -560,11 +710,7 @@ mod tests {
         let mut history = History::new(Some(Duration::from_millis(1800)));
         let port = Some("1-1");
         for state in [1, 1, 2, 2] {
-            history.judge(
-                &Word::Disks(vec![disk(port, &[state])]),
-                port,
-                history.began,
-            );
+            history.judge(&disks(vec![disk(port, &[state])]), port, history.began);
         }
         let table = history.timetable("usb:1");
         let [since, first, second] = &table.lines[..] else {
@@ -585,10 +731,10 @@ mod tests {
         assert_eq!(history.timetable("usb:1").lines.len(), History::LINES_MAX);
         for (word, says) in [
             (
-                Word::Disks(vec![disk(None, &[])]),
+                disks(vec![disk(None, &[])]),
                 "if that is this one; no volume",
             ),
-            (Word::Disks(Vec::new()), "does not have it"),
+            (disks(Vec::new()), "does not have it"),
             (Word::Mounted(false), "no USB disk is among the mounts"),
         ] {
             let mut history = History::new(None);
@@ -596,7 +742,7 @@ mod tests {
             assert!(history.lines[0].ends_with("is not known"));
             assert!(history.lines[1].ends_with(says), "{:?}", history.lines);
         }
-        assert_eq!(in_words(12), "in the state 12");
+        assert_eq!(state_in_words(12), "in the state 12");
     }
 
     #[test]

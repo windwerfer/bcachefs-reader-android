@@ -199,6 +199,8 @@ pub enum OpenError {
     AltSetting { interface: u8, alt: u8 },
     /// Another program has claimed @interface.
     InUse { interface: u8 },
+    /// Nobody had @interface, and now somebody has.
+    Changed { interface: u8 },
     /// The kernel's driver could not be unbound from @interface.
     Disconnect { interface: u8, errno: i32 },
     /// @interface could not be claimed.
@@ -232,6 +234,9 @@ impl fmt::Display for OpenError {
             ),
             OpenError::InUse { interface } => {
                 write!(f, "USB interface {interface}: another app is using it")
+            }
+            OpenError::Changed { interface } => {
+                write!(f, "USB interface {interface}: it has a driver now")
             }
             OpenError::Disconnect { interface, errno } => write!(
                 f,
@@ -270,6 +275,12 @@ impl Usbfs {
     /// messages: its descriptors read, its Bulk-Only SCSI interface found, the kernel's driver
     /// unbound from it and the interface claimed, all on a duplicate of @fd.
     pub fn open(fd: BorrowedFd<'_>, name: &str) -> Result<Usbfs, OpenError> {
+        Usbfs::open_from(fd, name, Bound::Kernel)
+    }
+
+    /// As [`Usbfs::open`], of an interface that @had has until now. From nobody it is claimed without unbinding
+    /// anything: the kernel gives it only if it still has no driver.
+    pub fn open_from(fd: BorrowedFd<'_>, name: &str, had: Bound) -> Result<Usbfs, OpenError> {
         let fd = fcntl_dupfd_cloexec(fd, 0).map_err(|e| OpenError::Dup(e.raw_os_error()))?;
         let raw =
             read_descriptors(fd.as_fd()).map_err(|e| OpenError::Descriptors(e.raw_os_error()))?;
@@ -287,21 +298,31 @@ impl Usbfs {
             });
         }
         // If that cannot be told, the disconnect has its own answer.
-        if matches!(bound_to(fd.as_fd(), interface), Ok(Bound::Program)) {
-            return Err(OpenError::InUse { interface });
+        let is_nobodys = had == Bound::Nobody;
+        match bound_to(fd.as_fd(), interface) {
+            Ok(Bound::Kernel | Bound::Program) if is_nobodys => {
+                return Err(OpenError::Changed { interface });
+            }
+            Ok(Bound::Program) => return Err(OpenError::InUse { interface }),
+            _ => {}
         }
-        disconnect_driver(fd.as_fd(), interface).map_err(|e| OpenError::Disconnect {
-            interface,
-            errno: e.raw_os_error(),
-        })?;
-        let mut number = c_uint::from(interface);
-        // SAFETY: CLAIMINTERFACE takes a pointer to the interface number, an unsigned int.
-        unsafe { call::<USBDEVFS_CLAIMINTERFACE, _>(fd.as_fd(), &mut number) }.map_err(|e| {
-            OpenError::Claim {
+        if !is_nobodys {
+            disconnect_driver(fd.as_fd(), interface).map_err(|e| OpenError::Disconnect {
                 interface,
                 errno: e.raw_os_error(),
-            }
-        })?;
+            })?;
+        }
+        let mut number = c_uint::from(interface);
+        // SAFETY: CLAIMINTERFACE takes a pointer to the interface number, an unsigned int.
+        unsafe { call::<USBDEVFS_CLAIMINTERFACE, _>(fd.as_fd(), &mut number) }.map_err(
+            |e| match e {
+                Errno::BUSY if is_nobodys => OpenError::Changed { interface },
+                e => OpenError::Claim {
+                    interface,
+                    errno: e.raw_os_error(),
+                },
+            },
+        )?;
         eprintln!(
             "{name}: USB interface {interface} claimed, bulk IN {:#04x}, OUT {:#04x}",
             bulk_in.address, bulk_out.address
@@ -527,9 +548,9 @@ impl Watch {
         port_of(&info)
     }
 
-    /// The device's disk taken from the kernel's driver.
-    pub fn take(&self, name: &str) -> Result<Usbfs, OpenError> {
-        Usbfs::open(self.fd.as_fd(), name)
+    /// The device's disk taken from the kernel's driver, or from nobody: as @had says who has it until now.
+    pub fn take(&self, name: &str, had: Bound) -> Result<Usbfs, OpenError> {
+        Usbfs::open_from(self.fd.as_fd(), name, had)
     }
 
     /// Waits for the unplug, at most for @limit; whether it came. A device that can no longer be asked is

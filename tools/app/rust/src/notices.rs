@@ -27,8 +27,6 @@ pub enum Id {
     Disks,
     /// The one of a refused file or stick.
     Refused,
-    /// None at all: a stick that was left to Android is to be opened now.
-    Open,
 }
 
 /// What a notification says.
@@ -55,7 +53,6 @@ impl Notice {
         let (id, kind) = match self.id {
             Id::Disks => ("disks", texts::NOTICE_DISKS),
             Id::Refused => ("refused", texts::NOTICE_REFUSED),
-            Id::Open => ("open", ""),
         };
         let mut all = vec![id.to_string()];
         if let Some(note) = &self.note {
@@ -64,6 +61,24 @@ impl Notice {
             all.extend(buttons.flat_map(|(name, root)| [name.clone(), root.clone()]));
         }
         all
+    }
+}
+
+/// What Java is to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    Notice(Notice),
+    /// The USB device that Android calls so opened: it was left to Android, which has no use for it.
+    Open(String),
+}
+
+impl Next {
+    /// As Java gets it: [`Notice::to_java`], or "open" and the device.
+    pub fn to_java(&self) -> Vec<String> {
+        match self {
+            Next::Notice(notice) => notice.to_java(),
+            Next::Open(device) => vec!["open".into(), device.clone()],
+        }
     }
 }
 

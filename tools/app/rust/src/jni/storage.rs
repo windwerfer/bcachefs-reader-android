@@ -5,7 +5,7 @@
 
 use std::ffi::CStr;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use abfs_android_glue::{Priority, log};
 use jni_sys::{jclass, jint, jmethodID, jobject, jvalue};
@@ -17,33 +17,104 @@ use crate::vold::{self, Disk, Word};
 /// The most disks and volumes that are looked at: more is nonsense.
 const MOST: jint = 256;
 /// Room for the local references of one question; those of a list's items are dropped one by one.
-const FRAME: jint = 32;
+const FRAME: jint = 64;
 
-/// What Android says of its USB disks.
+/// What Android says of its USB disks. After a failure the next question is asked again: one answer that did not
+/// come must not end in a disk taken from a check.
 pub(super) fn ask(env: &Env) -> Word {
-    static FAILED: AtomicBool = AtomicBool::new(false);
-    static TOLD: AtomicBool = AtomicBool::new(false);
-    if FAILED.load(Ordering::Relaxed) {
-        return vold::mounted();
-    }
-    match in_frame(env, disks) {
-        Ok(disks) => {
-            if !TOLD.swap(true, Ordering::Relaxed) {
+    const NOT_ASKED: u8 = 0;
+    const READ: u8 = 1;
+    const FAILED: u8 = 2;
+    static LAST: AtomicU8 = AtomicU8::new(NOT_ASKED);
+    match in_frame(env, said) {
+        Ok(word) => {
+            if LAST.swap(READ, Ordering::Relaxed) != READ {
                 log(Priority::Info, "Android's list of disks can be read");
             }
-            Word::Disks(disks)
+            word
         }
         Err(Pending) => {
-            env.clear("Android's list of disks");
-            // Not asked again: each time it would fail with an exception.
-            FAILED.store(true, Ordering::Relaxed);
-            log(
-                Priority::Warn,
-                "Android's list of disks cannot be read: from now on only the table of mounts is looked at",
-            );
+            // The first of a row goes to the log, with what Java has thrown.
+            if LAST.swap(FAILED, Ordering::Relaxed) != FAILED {
+                env.clear("Android's list of disks");
+                log(
+                    Priority::Warn,
+                    "Android's list of disks cannot be read: the table of mounts is looked at",
+                );
+            } else {
+                // SAFETY: a valid env; may be called with or without an exception pending.
+                unsafe { (env.f().ExceptionClear)(env.0) };
+            }
             vold::mounted()
         }
     }
+}
+
+fn said(env: &Env) -> Jni<Word> {
+    let app = application(env)?;
+    // Before the disks: one that is plugged in in between is in the list at most.
+    let attached = attached(env, service(env, app, "usb")?)?;
+    let list = disks(env, service(env, app, "storage")?)?;
+    Ok(Word::Disks { list, attached })
+}
+
+/// The names of the USB devices that have a disk, from the app's `UsbManager` @manager.
+fn attached(env: &Env, manager: jobject) -> Jni<Vec<String>> {
+    /// `UsbConstants.USB_CLASS_MASS_STORAGE`.
+    const MASS_STORAGE: jint = 8;
+    let list = env.class(c"android/hardware/usb/UsbManager")?;
+    let get_list = env.method(list, c"getDeviceList", c"()Ljava/util/HashMap;")?;
+    // SAFETY: `UsbManager.getDeviceList()` on a UsbManager.
+    let map = env
+        .non_null(unsafe { (env.f().CallObjectMethodA)(env.0, manager, get_list, ptr::null()) })?;
+    let class = env.class(c"java/util/HashMap")?;
+    let values = env.method(class, c"values", c"()Ljava/util/Collection;")?;
+    // SAFETY: `HashMap.values()` on a HashMap.
+    let values =
+        env.non_null(unsafe { (env.f().CallObjectMethodA)(env.0, map, values, ptr::null()) })?;
+    let class = env.class(c"java/util/Collection")?;
+    let to_array = env.method(class, c"toArray", c"()[Ljava/lang/Object;")?;
+    // SAFETY: `Collection.toArray()` on a Collection.
+    let devices =
+        env.non_null(unsafe { (env.f().CallObjectMethodA)(env.0, values, to_array, ptr::null()) })?;
+    // SAFETY: @devices is an Object[].
+    let n = unsafe { (env.f().GetArrayLength)(env.0, devices) };
+
+    let device = env.class(c"android/hardware/usb/UsbDevice")?;
+    let name_of = env.method(device, c"getDeviceName", c"()Ljava/lang/String;")?;
+    let count = env.method(device, c"getInterfaceCount", c"()I")?;
+    let interface = env.method(
+        device,
+        c"getInterface",
+        c"(I)Landroid/hardware/usb/UsbInterface;",
+    )?;
+    let class = env.class(c"android/hardware/usb/UsbInterface")?;
+    let class_of = env.method(class, c"getInterfaceClass", c"()I")?;
+    let mut names = Vec::new();
+    for i in 0..n.min(MOST) {
+        // SAFETY: @i is below the array's length.
+        let device = env.non_null(unsafe { (env.f().GetObjectArrayElement)(env.0, devices, i) })?;
+        // SAFETY: `UsbDevice.getInterfaceCount()` on a UsbDevice.
+        let interfaces = unsafe { (env.f().CallIntMethodA)(env.0, device, count, ptr::null()) };
+        env.check()?;
+        let mut has_disk = false;
+        for i in 0..interfaces.min(MOST) {
+            // SAFETY: `UsbDevice.getInterface(int)` on a UsbDevice, @i below its count.
+            let one = env.non_null(unsafe {
+                (env.f().CallObjectMethodA)(env.0, device, interface, [jvalue { i }].as_ptr())
+            })?;
+            // SAFETY: `UsbInterface.getInterfaceClass()` on a UsbInterface.
+            let is = unsafe { (env.f().CallIntMethodA)(env.0, one, class_of, ptr::null()) };
+            env.check()?;
+            has_disk |= is == MASS_STORAGE;
+            env.drop_local(one);
+        }
+        if has_disk {
+            names.push(text_of(env, device, name_of)?.unwrap_or_default());
+        }
+        env.drop_local(device);
+    }
+    Ok(names)
 }
 
 /// @f, the local references it makes freed at its end: the thread that asks may never go back to Java.
@@ -58,8 +129,8 @@ fn in_frame<T>(env: &Env, f: impl FnOnce(&Env) -> Jni<T>) -> Jni<T> {
     result
 }
 
-fn disks(env: &Env) -> Jni<Vec<Disk>> {
-    let storage = storage_manager(env)?;
+/// Its USB disks, from the app's `StorageManager` @storage.
+fn disks(env: &Env, storage: jobject) -> Jni<Vec<Disk>> {
     let manager = env.class(c"android/os/storage/StorageManager")?;
     let info = env.class(c"android/os/storage/DiskInfo")?;
     let volume = env.class(c"android/os/storage/VolumeInfo")?;
@@ -104,8 +175,8 @@ fn disks(env: &Env) -> Jni<Vec<Disk>> {
     Ok(disks)
 }
 
-/// The app's `StorageManager`, by the `Application` that Android made for it.
-fn storage_manager(env: &Env) -> Jni<jobject> {
+/// The `Application` that Android made for the app.
+fn application(env: &Env) -> Jni<jobject> {
     let thread = env.class(c"android/app/ActivityThread")?;
     let current = static_method(
         env,
@@ -114,20 +185,22 @@ fn storage_manager(env: &Env) -> Jni<jobject> {
         c"()Landroid/app/Application;",
     )?;
     // SAFETY: `ActivityThread.currentApplication()`, a static method without parameters.
-    let app = env.non_null(unsafe {
-        (env.f().CallStaticObjectMethodA)(env.0, thread, current, ptr::null())
-    })?;
+    env.non_null(unsafe { (env.f().CallStaticObjectMethodA)(env.0, thread, current, ptr::null()) })
+}
+
+/// The manager that Android calls @name, for the app @app.
+fn service(env: &Env, app: jobject, name: &str) -> Jni<jobject> {
     let context = env.class(c"android/content/Context")?;
-    let service = env.method(
+    let get = env.method(
         context,
         c"getSystemService",
         c"(Ljava/lang/String;)Ljava/lang/Object;",
     )?;
     let name = [jvalue {
-        l: env.string("storage")?,
+        l: env.string(name)?,
     }];
     // SAFETY: `Context.getSystemService(String)` on an Application.
-    env.non_null(unsafe { (env.f().CallObjectMethodA)(env.0, app, service, name.as_ptr()) })
+    env.non_null(unsafe { (env.f().CallObjectMethodA)(env.0, app, get, name.as_ptr()) })
 }
 
 fn static_method(env: &Env, class: jclass, name: &CStr, sig: &CStr) -> Jni<jmethodID> {

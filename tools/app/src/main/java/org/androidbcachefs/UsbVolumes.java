@@ -283,6 +283,15 @@ final class UsbVolumes {
                 .notifyChange(DocumentsContract.buildRootsUri(Provider.AUTHORITY), null);
     }
 
+    /** The device named name opened, if it is there and allowed: never with a question. */
+    static void openLeft(Context app, String name) {
+        UsbManager manager = app.getSystemService(UsbManager.class);
+        UsbDevice device = manager == null ? null : manager.getDeviceList().get(name);
+        if (device != null && manager.hasPermission(device)) {
+            openDevice(app, device);
+        }
+    }
+
     private static boolean isMassStorage(UsbDevice device) {
         for (int i = 0; i < device.getInterfaceCount(); i++) {
             if (device.getInterface(i).getInterfaceClass() == UsbConstants.USB_CLASS_MASS_STORAGE) {

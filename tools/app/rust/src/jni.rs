@@ -498,7 +498,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_UsbVolumes_worse(
 }
 
 /// `DiskService.notice(): String[]`: waits until a notification is to be shown, changed or removed
-/// or a stick opened ([`api::wait_for_notice_or_stick`]), and gives it as [`Notice::to_java`](crate::notices::Notice::to_java) does.
+/// or a stick opened ([`api::wait_for_next`]), and gives it as [`Next::to_java`](crate::notices::Next::to_java) does.
 /// Null: it cannot wait, now or later. Throws nothing.
 ///
 /// # Safety
@@ -510,7 +510,7 @@ pub unsafe extern "system" fn Java_org_androidbcachefs_DiskService_notice(
 ) -> jobjectArray {
     abfs_android_glue::start(TAG);
     let env = Env(env);
-    let next = || api::wait_for_notice_or_stick(None, &|| storage::ask(&env));
+    let next = || api::wait_for_next(None, &|| storage::ask(&env));
     let notice = caught(|| Ok(next())).unwrap_or_else(|e| {
         e.log_of("notice");
         None

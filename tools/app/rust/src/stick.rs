@@ -38,7 +38,7 @@ pub(crate) trait Device: Send + 'static {
     /// As [`Watch::port`].
     fn port(&self) -> Option<String>;
     /// As [`Watch::take`].
-    fn take(&self, name: &str) -> Result<Self::Disk, OpenError>;
+    fn take(&self, name: &str, had: Bound) -> Result<Self::Disk, OpenError>;
     /// As [`Watch::give_back`].
     fn give_back(&self) -> Result<bool, OpenError>;
 }
@@ -62,8 +62,8 @@ impl Device for Watch {
         Watch::port(self)
     }
 
-    fn take(&self, name: &str) -> Result<Usbfs, OpenError> {
-        Watch::take(self, name)
+    fn take(&self, name: &str, had: Bound) -> Result<Usbfs, OpenError> {
+        Watch::take(self, name, had)
     }
 
     fn give_back(&self) -> Result<bool, OpenError> {

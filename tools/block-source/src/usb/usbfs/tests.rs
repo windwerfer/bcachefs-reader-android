@@ -173,6 +173,15 @@ fn usb_usbfs_open_not_usbfs() {
             errno: Errno::NOTTY.raw_os_error()
         }
     );
+    // What nobody has is claimed without unbinding a driver.
+    let err = Usbfs::open_from(file.as_fd(), "usb:test", Bound::Nobody).unwrap_err();
+    assert_eq!(
+        err,
+        OpenError::Claim {
+            interface: 0,
+            errno: Errno::NOTTY.raw_os_error()
+        }
+    );
     let mut rest = Vec::new();
     file.read_to_end(&mut rest)
         .expect("the caller's descriptor still open");
