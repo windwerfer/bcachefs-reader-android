@@ -90,8 +90,10 @@ commands are set by the goal 6 plan, not yet written.
   stick, what Android does, what our app does and at what stage, what the user sees, and whether that was seen on a device, only simulated, or is planned.
   Notes and a short explanation for each special case below it, each with a link of its own; linked from the README, for people who want to know what the app does
   with their stick. Then the owner and the manager go through it together, with which part of the app does what. Today this is spread over the decisions, the choices,
-  G30 and [plan-partitions](docs/agents/plan-partitions.md). Proposed, the owner decides: this page becomes the one place that says how it behaves, each row
-  names its test, and the others keep only the reasons and link to it.
+  G30 and [plan-partitions](docs/agents/plan-partitions.md). This page becomes the one place that says how it behaves (owner, 2026-12-28), each row
+  names its test, and the others keep only the reasons and link to it. Below the table, first of all, a short explanation why there are so many cases: only one can have
+  a stick at a time, Android or our app, for the whole stick and not for a partition. Then a second, short table of what is not tested yet, so that everybody sees what is
+  missing: a hub with several sticks, a card reader (one slot is read, G28), a USB hard disk or SSD, two sticks at once, other devices than the owner's tablet.
 - [ ] Shared test images: the generator moves to the shared repository
   `windwerfer/bcachefs-test-images` (made by the winbcachefs project). Our
   `scripts/make-test-image.sh` kinds map to its rows: smoke to `smoke`, compressed to
