@@ -10,6 +10,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::ptr;
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, fcntl_dupfd_cloexec, pread};
 use rustix::ioctl::{Ioctl, IoctlOutput, Opcode, ioctl, opcode};
 
@@ -54,6 +55,8 @@ const USBDEVFS_IOCTL: Opcode = opcode::read_write::<DriverIoctl>(GROUP, 18);
 const USBDEVFS_CLEAR_HALT: Opcode = opcode::read::<c_uint>(GROUP, 21);
 /// Sent through `USBDEVFS_IOCTL`: unbind the kernel's driver (usb-storage) from the interface.
 const USBDEVFS_DISCONNECT: Opcode = opcode::none(GROUP, 22);
+/// Sent the same way: the kernel looks for a driver for the interface again.
+const USBDEVFS_CONNECT: Opcode = opcode::none(GROUP, 23);
 
 /// `bmRequestType` of BOT's class requests: class, to the interface; OUT or IN.
 const REQUEST_CLASS_INTERFACE_OUT: u8 = 0x21;
@@ -171,6 +174,8 @@ pub enum OpenError {
     Disconnect { interface: u8, errno: i32 },
     /// @interface could not be claimed.
     Claim { interface: u8, errno: i32 },
+    /// The kernel's driver could not be bound to @interface again.
+    Connect { interface: u8, errno: i32 },
 }
 
 impl fmt::Display for OpenError {
@@ -197,6 +202,11 @@ impl fmt::Display for OpenError {
             OpenError::Claim { interface, errno } => write!(
                 f,
                 "USB interface {interface} cannot be claimed: {}; is another app using the device?",
+                os(errno)
+            ),
+            OpenError::Connect { interface, errno } => write!(
+                f,
+                "USB interface {interface}: the kernel's driver cannot be bound again: {}",
                 os(errno)
             ),
         }
@@ -366,18 +376,71 @@ fn read_descriptors(fd: BorrowedFd<'_>) -> Result<Vec<u8>, Errno> {
     Ok(raw)
 }
 
-/// Unbinds the kernel's driver from @interface; none bound (`ENODATA`) is fine.
-fn disconnect_driver(fd: BorrowedFd<'_>, interface: u8) -> Result<(), Errno> {
+/// @code, `USBDEVFS_DISCONNECT` or `USBDEVFS_CONNECT`, for the kernel's driver of @interface: its answer.
+fn driver_ioctl(fd: BorrowedFd<'_>, interface: u8, code: Opcode) -> Result<c_int, Errno> {
     let mut request = DriverIoctl {
         ifno: c_int::from(interface),
         // the code fits: group and number in the low 16 bits, no size or direction
-        ioctl_code: USBDEVFS_DISCONNECT as c_int,
+        ioctl_code: code as c_int,
         data: ptr::null_mut(),
     };
-    // SAFETY: IOCTL takes a usbdevfs_ioctl; DISCONNECT takes no data, so a null pointer.
-    match unsafe { call::<USBDEVFS_IOCTL, _>(fd, &mut request) } {
+    // SAFETY: IOCTL takes a usbdevfs_ioctl; neither code takes data, so a null pointer.
+    unsafe { call::<USBDEVFS_IOCTL, _>(fd, &mut request) }
+}
+
+/// Unbinds the kernel's driver from @interface; none bound (`ENODATA`) is fine.
+fn disconnect_driver(fd: BorrowedFd<'_>, interface: u8) -> Result<(), Errno> {
+    match driver_ioctl(fd, interface, USBDEVFS_DISCONNECT) {
         Ok(_) | Err(Errno::NODATA) => Ok(()),
         Err(e) => Err(e),
+    }
+}
+
+/// A USB device that is not read: nothing of it is claimed, so whoever else has it is not disturbed. It tells
+/// when the device is unplugged, on our own duplicate of the connection's descriptor, and can give the disk
+/// back to the kernel's driver.
+#[derive(Debug)]
+pub struct Watch {
+    fd: OwnedFd,
+}
+
+impl Watch {
+    /// The device open on @fd, which the caller keeps.
+    pub fn new(fd: BorrowedFd<'_>) -> Result<Watch, OpenError> {
+        let fd = fcntl_dupfd_cloexec(fd, 0).map_err(|e| OpenError::Dup(e.raw_os_error()))?;
+        Ok(Watch { fd })
+    }
+
+    /// Waits for the unplug, at most for @limit; whether it came. A device that can no longer be asked is
+    /// gone too.
+    pub fn is_gone_within(&self, limit: Duration) -> bool {
+        // usbfs reports an unplug (`usbdev_poll`: POLLHUP) also if no event is asked for.
+        let mut fds = [PollFd::new(&self.fd, PollFlags::empty())];
+        let limit = Timespec::try_from(limit).ok();
+        match poll(&mut fds, limit.as_ref()) {
+            Ok(ready) => ready > 0,
+            Err(Errno::INTR) => false,
+            Err(e) => {
+                eprintln!(
+                    "waiting for a USB device's unplug: {}",
+                    std::io::Error::from(e)
+                );
+                true
+            }
+        }
+    }
+
+    /// The kernel's driver bound again to the interface that a [`Usbfs`] had, once that is dropped: the
+    /// system finds the disk anew. Whether a driver took it. Nothing is sent to the disk by us.
+    pub fn give_back(&self) -> Result<bool, OpenError> {
+        let fd = self.fd.as_fd();
+        let raw = read_descriptors(fd).map_err(|e| OpenError::Descriptors(e.raw_os_error()))?;
+        let interface = find_bot(&raw).map_err(OpenError::Interface)?.interface;
+        let bound = driver_ioctl(fd, interface, USBDEVFS_CONNECT);
+        bound.map(|n| n > 0).map_err(|e| OpenError::Connect {
+            interface,
+            errno: e.raw_os_error(),
+        })
     }
 }
 

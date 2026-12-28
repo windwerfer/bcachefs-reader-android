@@ -248,7 +248,8 @@ fn a_boot_sectors_end_is_no_partition_table_and_a_gpt_is_no_mbr() {
     ] {
         put(&mut to_go, &[(at, &metadata.to_le_bytes())]);
     }
-    assert_eq!(to_go.partitions(), [0x91]);
+    let kinds: Vec<u8> = to_go.partitions().iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, [0x91]);
     assert_eq!(to_go.marks(), [Foreign::BitLocker]);
     // A GPT whose header is not there, and one beside partitions for old systems.
     let bare = with(gpt(512), |s| s.bytes[512] = 0);
@@ -415,4 +416,154 @@ fn the_text_names_what_was_found_and_neither_alarms_nor_advises() {
          A mark of an earlier bcachefs is still there. \
          This version reads only bcachefs, and only on a disk without partitions."
     );
+}
+
+/// A disk of 1 MiB in memory, of blocks of @block bytes.
+struct Memory {
+    bytes: Vec<u8>,
+    block: u32,
+}
+
+impl BlockSource for Memory {
+    fn size(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn logical_block_size(&self) -> u32 {
+        self.block
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
+        bcachefs_kernel::os::block_source::check_range(self.size(), offset, buf.len())?;
+        let at = offset as usize;
+        buf.copy_from_slice(&self.bytes[at..at + buf.len()]);
+        Ok(())
+    }
+}
+
+const BASIC_DATA: [u8; 16] = [
+    0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7,
+];
+
+/// A disk with the partitions @parts, each with its type and its start; 128 KiB apart, the first at 128 KiB.
+fn with_gpt(sector: usize, parts: &[([u8; 16], Start)]) -> Memory {
+    let mut bytes = vec![0; 1 << 20];
+    bytes[..START_BYTES].copy_from_slice(&gpt(sector).bytes);
+    bytes[sector + 72..sector + 80].copy_from_slice(&2u64.to_le_bytes());
+    bytes[sector + 80..sector + 84].copy_from_slice(&128u32.to_le_bytes());
+    bytes[sector + 84..sector + 88].copy_from_slice(&128u32.to_le_bytes());
+    for (i, (kind, start)) in parts.iter().enumerate() {
+        let (entry, at) = (2 * sector + i * 128, (i + 1) << 17);
+        bytes[entry..entry + 16].copy_from_slice(kind);
+        let first = (at / sector) as u64;
+        bytes[entry + 32..entry + 40].copy_from_slice(&first.to_le_bytes());
+        put_start(&mut bytes, at, start);
+    }
+    let block = sector as u32;
+    Memory { bytes, block }
+}
+
+fn put_start(bytes: &mut [u8], at: usize, start: &Start) {
+    bytes[at..at + START_BYTES].copy_from_slice(&start.bytes);
+    let at = at + BTRFS_AT as usize;
+    bytes[at..at + BTRFS_BYTES].copy_from_slice(&start.btrfs);
+}
+
+fn with_mbr(block: u32, kind: u8, start: &Start) -> Memory {
+    let mut table = blank();
+    entry(&mut table, 0, kind, (1 << 17) / block, 100);
+    let mut bytes = vec![0; 1 << 20];
+    bytes[..START_BYTES].copy_from_slice(&table.bytes);
+    put_start(&mut bytes, 1 << 17, start);
+    Memory { bytes, block }
+}
+
+fn found(disk: &Memory) -> Found {
+    let start = Start::read(disk, 0).expect("the start");
+    Found {
+        marks: start.marks(),
+        parts: parts(disk, &start).expect("its partitions"),
+    }
+}
+
+fn bcachefs() -> Start {
+    disk(&[(4120, &BCHFS_MAGIC)])
+}
+
+#[test]
+fn a_disk_is_told_by_what_is_in_its_partitions() {
+    let apple = [7; 16];
+    for sector in [512, 4096] {
+        // As macOS makes it: EFI's partition with FAT, which Android does not open, then the user's.
+        let mac = found(&with_gpt(sector, &[(EFI_SYSTEM, fat()), (apple, apfs())]));
+        assert_eq!(mac.parts, [Part::Other(Foreign::Apfs)]);
+        assert!(!mac.is_androids(), "nobody would tell of it");
+        assert_eq!(
+            mac.text(),
+            "It is formatted with APFS (Apple). bcachefs reader only opens bcachefs disks."
+        );
+        for (start, name) in [(exfat(), "exFAT"), (fat(), "FAT")] {
+            let is = found(&with_gpt(sector, &[(BASIC_DATA, start)]));
+            assert!(is.is_androids() && is.text().contains(name), "{is:?}");
+        }
+        let ours = found(&with_gpt(sector, &[(apple, bcachefs()), (apple, btrfs())]));
+        assert_eq!(ours.parts, [Part::Bcachefs, Part::Other(Foreign::Btrfs)]);
+        assert_eq!(ours.text(), texts::BCACHEFS_IN_A_PARTITION);
+
+        let block = sector as u32;
+        let stick = found(&with_mbr(block, 0x0c, &fat()));
+        assert!(stick.is_androids(), "{stick:?}");
+        let ntfs = found(&with_mbr(block, 7, &ntfs()));
+        assert!(!ntfs.is_androids(), "{ntfs:?}");
+        assert!(ntfs.text().starts_with("It is formatted with NTFS."));
+        let efi = found(&with_mbr(block, 0xef, &fat()));
+        assert!(!efi.is_androids(), "{efi:?}");
+        assert!(efi.text().starts_with(texts::NOTHING_KNOWN_IN_PARTITIONS));
+        assert_eq!(
+            found(&with_mbr(block, 0x83, &bcachefs())).text(),
+            ours.text()
+        );
+    }
+}
+
+#[test]
+fn a_disk_without_partitions_is_told_by_its_own_marks() {
+    for foreign in ALL.into_iter().filter(|foreign| !foreign.is_table()) {
+        let is = Found::of(foreign);
+        let androids = matches!(foreign, Foreign::Fat | Foreign::ExFat);
+        assert_eq!(is.is_androids(), androids, "{foreign:?}");
+        let name = foreign.name().trim_end_matches(" encryption");
+        assert!(is.text().contains(name), "{}", is.text());
+    }
+    let luks = Found::of(Foreign::Luks).text();
+    assert!(luks.starts_with("It is encrypted with LUKS."), "{luks}");
+    assert!(Found::default().text().starts_with(texts::NOT_KNOWN));
+    let several = Found {
+        marks: vec![Foreign::Ext, Foreign::Btrfs],
+        parts: Vec::new(),
+    };
+    let is = "It has the marks of ext2/ext3/ext4, btrfs.";
+    assert!(several.text().starts_with(is), "{}", several.text());
+}
+
+#[test]
+fn a_wrong_partition_table_leads_nowhere() {
+    let sound = with_gpt(512, &[([7; 16], apfs())]);
+    let header = 512;
+    for (at, wrong) in [
+        // Where the entries are, how many, how long each is, and where the partition begins.
+        (header + 72, [0xff; 8]),
+        (header + 72, [0xff, 0xff, 0, 0, 0, 0, 0, 0]),
+        (header + 80, [0, 0, 0, 0, 128, 0, 0, 0]),
+        (header + 80, [128, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]),
+        (1024 + 32, [0xff; 8]),
+        (1024 + 32, [0xff, 0xff, 0xff, 0, 0, 0, 0, 0]),
+        (1024 + 32, [0; 8]),
+    ] {
+        let mut bytes = sound.bytes.clone();
+        bytes[at..at + 8].copy_from_slice(&wrong);
+        let is = found(&Memory { bytes, block: 512 });
+        assert_eq!(is.parts, [], "{at}: {wrong:?}");
+        assert!(is.text().starts_with(texts::NOTHING_KNOWN_IN_PARTITIONS));
+    }
 }

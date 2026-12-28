@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The app's two notifications (docs/agents/plan-damage.md, D9): one as long as a disk is open, which also keeps
 //! the app running (`DiskService.java`), and one when a file was refused while other apps are in front, which
-//! leads to the warning on the app's screen. Here is which of them is shown, with which words, and when it goes;
+//! leads to the warning on the app's screen. The second is also the one of a stick that nobody can read (decision of
+//! 2026-12-28), once for each time it is plugged in, whatever is in front. Here is which of them is shown, with which words, and when it goes;
 //! Java only passes it on. No file is named: a locked device may show them.
 
 use std::time::{Duration, Instant};
@@ -10,6 +11,7 @@ use abfs_android_glue::one_line;
 use abfs_ui::texts;
 
 use crate::state::{Access, Disk, DiskState, Refusals, Snapshot};
+use crate::stick::{Reader, Stick};
 
 /// The least time between two that are given to Android, which drops what comes too often.
 pub const PACE: Duration = Duration::from_secs(1);
@@ -23,7 +25,7 @@ const BUTTONS_MAX: usize = 3;
 pub enum Id {
     /// The one of the disks that are open.
     Disks,
-    /// The one of a refused file.
+    /// The one of a refused file or stick.
     Refused,
 }
 
@@ -62,10 +64,12 @@ impl Notice {
     }
 }
 
-/// The notification of a refused file as it was given last.
+/// The notification of a refused file or stick as it was given last.
 #[derive(Debug)]
 struct Given {
     note: Note,
+    /// The device of the stick, if it is of one.
+    stick: Option<String>,
     /// How many were refused by then.
     refused: u64,
     at: Instant,
@@ -81,6 +85,8 @@ pub struct Notices {
     /// The one of the disks is due though it is the same.
     again: bool,
     refused: Option<Given>,
+    /// The devices of the sticks that had their notification, as long as they are there.
+    told: Vec<String>,
     /// When that one is due again for a refusal that came too soon after it.
     renew: Option<Instant>,
     /// When the last one was given.
@@ -94,6 +100,7 @@ impl Notices {
         disks: None,
         again: false,
         refused: None,
+        told: Vec::new(),
         renew: None,
         at: None,
     };
@@ -106,6 +113,11 @@ impl Notices {
         }
         self.in_front = in_front;
         self.again |= in_front;
+    }
+
+    /// The user has just answered whether the app may show notifications: what was given before was not shown.
+    pub fn answered(&mut self) {
+        self.told.clear();
     }
 
     /// How long to wait at the time @now before [`Self::next`] is asked.
@@ -147,8 +159,7 @@ impl Notices {
         self.renew = None;
         let id = Id::Refused;
         let Some(note) = refusal(snapshot, &self.seen) else {
-            let was = self.refused.take();
-            return was.map(|_| Notice { id, note: None });
+            return self.stick(&snapshot.sticks, now);
         };
         let refused = total(&snapshot.refused);
         if let Some(given) = self.refused.as_ref().filter(|given| given.note == note) {
@@ -161,11 +172,46 @@ impl Notices {
         }
         self.refused = Some(Given {
             note: note.clone(),
+            stick: None,
             refused,
             at: now,
         });
         let note = Some(note);
         Some(Notice { id, note })
+    }
+
+    /// The same with no refused file to tell: that of a stick among @sticks that had none yet, or that the one
+    /// shown goes.
+    fn stick(&mut self, sticks: &[Stick], now: Instant) -> Option<Notice> {
+        let id = Id::Refused;
+        let unread = || sticks.iter().filter(|s| s.reader == Reader::Nobody);
+        self.told.retain(|told| unread().any(|s| s.device == *told));
+        if let Some(stick) = unread().find(|s| !self.told.contains(&s.device)) {
+            self.told.push(stick.device.clone());
+            let note = Note {
+                title: stick.title().into(),
+                text: stick.text(),
+                buttons: Vec::new(),
+            };
+            self.refused = Some(Given {
+                note: note.clone(),
+                stick: Some(stick.device.clone()),
+                refused: 0,
+                at: now,
+            });
+            let note = Some(note);
+            return Some(Notice { id, note });
+        }
+        let given = self.refused.as_ref()?;
+        if given
+            .stick
+            .as_ref()
+            .is_some_and(|on| self.told.contains(on))
+        {
+            return None;
+        }
+        self.refused = None;
+        Some(Notice { id, note: None })
     }
 }
 
@@ -241,6 +287,7 @@ fn refusal(snapshot: &Snapshot, seen: &Refusals) -> Option<Note> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::foreign::{Foreign, Found};
     use crate::losses::{Count, Counts, Listed};
     use crate::rescue::Offer;
     use crate::settings::Settings;
@@ -562,6 +609,81 @@ mod tests {
         let given = test.given(&snapshot);
         assert_eq!(given.len(), 1, "{given:?}");
         assert_eq!(given[0].id, Id::Disks);
+    }
+
+    fn stick(device: &str, reader: Reader) -> Stick {
+        Stick {
+            reader,
+            ..Stick::looked_at(device, Found::of(Foreign::Apfs))
+        }
+    }
+
+    #[test]
+    fn a_stick_that_nobody_can_read_has_one_notification_until_the_unplug() {
+        let mut test = Test::new();
+        let mut snapshot = Snapshot::default();
+        // The app is in front, as Android opens it for the stick.
+        test.notices.front(true, snapshot.refused);
+        for reader in [Reader::NotKnown, Reader::Android] {
+            snapshot.sticks = vec![stick("usb:1", reader)];
+            assert!(test.given(&snapshot).is_empty(), "{reader:?}");
+        }
+        snapshot.sticks = vec![stick("usb:1", Reader::Nobody)];
+        let given = test.given(&snapshot);
+        assert_eq!(given.len(), 1);
+        assert_eq!(
+            given[0].to_java(),
+            [
+                "refused",
+                "Files and sticks that did not open",
+                "This stick can't be read",
+                "It is formatted with APFS (Apple). bcachefs reader only opens bcachefs disks.",
+            ]
+        );
+        for in_front in [false, true, false] {
+            test.now += 2 * RENEW_AFTER;
+            test.notices.front(in_front, snapshot.refused);
+            assert_eq!(test.refused(&snapshot), "", "once");
+        }
+        let unplugged = Snapshot::default();
+        assert_eq!(test.refused(&unplugged), "gone");
+        assert_eq!(test.refused(&unplugged), "");
+        assert_eq!(
+            test.refused(&snapshot),
+            texts::STICK_UNREAD,
+            "plugged in again"
+        );
+        // What was given before the user allowed it was not shown.
+        test.notices.answered();
+        assert_eq!(test.refused(&snapshot), texts::STICK_UNREAD);
+        assert_eq!(test.refused(&snapshot), "");
+        snapshot.sticks.push(stick("usb:2", Reader::Nobody));
+        assert_eq!(test.refused(&snapshot), texts::STICK_UNREAD, "another one");
+        snapshot.sticks.remove(0);
+        assert_eq!(test.refused(&snapshot), "", "that of the other one stays");
+        snapshot.sticks.clear();
+        assert_eq!(test.refused(&snapshot), "gone");
+    }
+
+    #[test]
+    fn a_refused_file_goes_before_a_stick_and_neither_is_lost_or_told_twice() {
+        let mut test = Test::new();
+        let mut snapshot = sound();
+        test.given(&snapshot);
+        snapshot.refused.damaged = 1;
+        assert_eq!(test.refused(&snapshot), texts::NOTICE_NOT_WHOLE);
+        snapshot.sticks = vec![stick("usb:1", Reader::Nobody)];
+        assert_eq!(test.refused(&snapshot), "", "it waits");
+        test.notices.front(true, snapshot.refused);
+        test.notices.again = false;
+        assert_eq!(test.refused(&snapshot), texts::STICK_UNREAD);
+        test.notices.front(false, snapshot.refused);
+        snapshot.refused.damaged = 2;
+        assert_eq!(test.refused(&snapshot), texts::NOTICE_NOT_WHOLE);
+        test.notices.front(true, snapshot.refused);
+        test.notices.again = false;
+        assert_eq!(test.refused(&snapshot), "gone", "the stick was told");
+        assert_eq!(test.refused(&snapshot), "");
     }
 
     #[test]

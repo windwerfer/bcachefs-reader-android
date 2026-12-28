@@ -448,7 +448,7 @@ fn the_longest_report_draws_only_what_is_on_the_screen() {
         for _ in 0..30 {
             few(&test.frame(Vec::new()));
         }
-        assert!(begins_with(&test.settle(), "androidbcachefs: report"));
+        assert!(begins_with(&test.settle(), "bcachefs reader: report"));
         let middle = test.scroll(-20_000.0);
         few(&middle);
         assert!(!middle.has_text(last), "{at}");

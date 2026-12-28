@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Made-up states of the app, for the tests and the pictures.
 
-use abfs_ui::{Disk, Entry, Failure, Line, List, PAGE, Rescue, Shown, Weight, texts};
+use abfs_ui::{Disk, Entry, Failure, Line, List, PAGE, Rescue, Shown, Stick, Weight, texts};
 
 const UUID: &str = "8a3c1e52-6b0d-4c3f-9f1e-0123456789ab";
 const DEVICE: &str = "usb:/dev/bus/usb/001/002";
@@ -97,6 +97,15 @@ pub fn states() -> Vec<(&'static str, Shown)> {
         }),
         ..shown(Vec::new())
     };
+    let stick = |title: &str, text: String| Shown {
+        idle: true,
+        sticks: vec![Stick {
+            title: title.into(),
+            text,
+            device: DEVICE.into(),
+        }],
+        ..shown(Vec::new())
+    };
     vec![
         (
             "no-disk",
@@ -182,6 +191,21 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             failed("This disk looks like it has NTFS. This app reads only bcachefs."),
         ),
         (
+            "stick-unread",
+            stick(
+                texts::STICK_UNREAD,
+                format!(
+                    "{} {}",
+                    texts::formatted_with("APFS (Apple)"),
+                    texts::ONLY_BCACHEFS
+                ),
+            ),
+        ),
+        (
+            "stick-left",
+            stick(texts::STICK_LEFT, texts::STICK_NOT_TOUCHED.into()),
+        ),
+        (
             "stopped",
             Shown {
                 stopped: Some(
@@ -246,7 +270,7 @@ pub fn with_list(shown: Shown, first: usize, total: usize) -> Shown {
 /// twice, but the empty ones.
 pub fn report(bytes: usize) -> String {
     let mut text = format!(
-        "androidbcachefs: report\n\nDisks\n{} ({UUID}) on {DEVICE}: open, read-only\n{}\n{}\n\nLog\n",
+        "bcachefs reader: report\n\nDisks\n{} ({UUID}) on {DEVICE}: open, read-only\n{}\n{}\n\nLog\n",
         "W".repeat(1000),
         "\u{fffd}".repeat(300),
         "a\u{301}\u{fe0f}\u{200d}".repeat(150),

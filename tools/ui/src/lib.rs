@@ -19,7 +19,9 @@ use std::sync::Arc;
 pub use egui;
 use egui::{CentralPanel, Context, FullOutput, Panel, RawInput, ScrollArea, Ui};
 
-pub use model::{Action, Disk, Entry, Failure, Form, Line, List, Rescue, Shown, Warning, Weight};
+pub use model::{
+    Action, Disk, Entry, Failure, Form, Line, List, Rescue, Shown, Stick, Warning, Weight,
+};
 use report::Report;
 use warning::Answer;
 

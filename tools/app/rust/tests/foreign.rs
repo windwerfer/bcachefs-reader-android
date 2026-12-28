@@ -176,8 +176,8 @@ fn a_disk_without_bcachefs_is_named() {
     check_named("LUKS encryption", &[(0, b"LUKS\xba\xbe\x00\x02")]);
     check_named("BitLocker encryption", &[(3, b"-FVE-FS-"), boot]);
     check_named("XFS", &[(0, b"XFSB")]);
-    check_named("APFS (macOS)", &[(32, b"NXSB\x00\x10")]);
-    check_named("HFS+ (macOS)", &[(1024, b"H+\x00\x04")]);
+    check_named("APFS (Apple)", &[(32, b"NXSB\x00\x10")]);
+    check_named("HFS+ (Apple)", &[(1024, b"H+\x00\x04")]);
     check_named("F2FS", &[(1024, &[0x10, 0x20, 0xf5, 0xf2])]);
     let ext: Parts = &[
         (1056, &[0, 0x80]),

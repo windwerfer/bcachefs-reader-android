@@ -33,7 +33,7 @@ public final class DiskService extends Service {
     /** The user has answered whether the app may show notifications. */
     static native void answered();
 
-    /** The first element of {@link #notice} for the disks; anything else is of a refused file. */
+    /** The first element of {@link #notice} for the disks; anything else is of a refused file or stick. */
     private static final String DISKS = "disks";
 
     private static final int DISKS_ID = 1;

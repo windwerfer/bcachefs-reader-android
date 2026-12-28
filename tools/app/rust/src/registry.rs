@@ -18,7 +18,7 @@ use abfs_ui::texts::{self, LOCKED};
 use bcachefs_kernel::os::block_source::{BlockSource, SourceError};
 
 use crate::error::{AppError, Kind, Result, source_kind};
-use crate::foreign;
+use crate::foreign::{self, Found};
 use crate::id::{DocId, ROOT, RescueId, inode_of, uuid_text};
 use crate::losses::{Entry as Loss, Key, Lists, What, locked as lists_of};
 use crate::mime;
@@ -1143,11 +1143,17 @@ pub struct Opened {
 pub struct Refused {
     pub error: AppError,
     pub disk: Option<Box<Disk>>,
+    /// What else the disk has, if it was read and is not one of bcachefs.
+    pub not_ours: Option<Box<Found>>,
 }
 
 impl From<AppError> for Refused {
     fn from(error: AppError) -> Refused {
-        Refused { error, disk: None }
+        Refused {
+            error,
+            disk: None,
+            not_ours: None,
+        }
     }
 }
 
@@ -1208,8 +1214,8 @@ impl Registry {
             }
             disk.listed = lists_of(lists).refused(Key::of(&sb));
             Refused {
-                error,
                 disk: Some(Box::new(disk)),
+                ..error.into()
             }
         };
         let vol = if sb.needs_passphrase {

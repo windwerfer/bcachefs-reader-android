@@ -10,6 +10,7 @@ use crate::error::{AppError, Kind};
 use crate::losses::Listed;
 use crate::rescue::Offer;
 use crate::settings::Settings;
+use crate::stick::Stick;
 
 /// What is known of a disk's damage. The later one wins if several are true.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -243,6 +244,8 @@ pub struct Snapshot {
     pub closed: Vec<Disk>,
     /// None once an open succeeds.
     pub failure: Option<Failure>,
+    /// The USB disks that are plugged in and not ours.
+    pub sticks: Vec<Stick>,
     /// Why no call runs any more, until the app starts again.
     pub stopped: Option<String>,
     /// In the text, but not in the report.
@@ -314,6 +317,8 @@ impl Snapshot {
             lines.push(texts::NO_DISK.to_string());
         }
         lines.extend(self.others().iter().flat_map(|d| d.lines(stopped)));
+        let stick = |s: &Stick| format!("{}: {} ({})", s.title(), s.text(), s.device);
+        lines.extend(self.sticks.iter().map(stick));
         let failure = self.other_failure();
         lines.extend(failure.map(|(why, on)| format!("{}: {why} ({on})", texts::LAST_FAILURE)));
         lines

@@ -31,6 +31,7 @@ use crate::rescue::Choice;
 use crate::screen::Screen;
 use crate::settings::Asked;
 use crate::state::{Disk, Snapshot};
+use crate::stick::{Reader, Stick};
 use input::Finger;
 pub use input::Window;
 
@@ -320,11 +321,14 @@ impl Canvas {
 const PERMISSION: &str = "permission";
 const NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
 
-/// Whether to ask for notifications, when there is a disk that one would be about: not again after an answer,
+/// Whether to ask for notifications, when there is a disk that one would be about, or a stick that nobody can
+/// read: not again after an answer,
 /// and twice at most without one.
 fn asks(snapshot: &Snapshot) -> bool {
     let has_disk = snapshot.disks.iter().any(Disk::is_reached);
-    has_disk && snapshot.stopped.is_none() && snapshot.settings.notices_asked != Asked::Done
+    let is_unread = |stick: &Stick| stick.reader == Reader::Nobody;
+    let has_one = has_disk || snapshot.sticks.iter().any(is_unread);
+    has_one && snapshot.stopped.is_none() && snapshot.settings.notices_asked != Asked::Done
 }
 
 /// What Java does for @action, asked for on a screen of @snapshot: its kind, what to tell the user if no

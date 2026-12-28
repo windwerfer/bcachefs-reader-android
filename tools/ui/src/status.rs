@@ -43,6 +43,14 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: &[Warning]) -> Option<Pres
         pressed = pressed.or(card(ui, |ui| disk(ui, one)));
         ui.add_space(GAP);
     }
+    for stick in &shown.sticks {
+        card(ui, |ui| {
+            title(ui, &stick.title);
+            text(ui, stick.text.as_str());
+            small(ui, &stick.device);
+        });
+        ui.add_space(GAP);
+    }
     if let Some(failure) = &shown.failure {
         card(ui, |ui| {
             title(ui, texts::LAST_FAILURE);

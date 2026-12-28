@@ -18,6 +18,40 @@ moved unchanged.
 - **The test image with snapshots is made by a program of ours** (`abfs-make-snapshots` in `tools/host-smoke`), as `bcachefs format` makes none and the other way needs a
   mount. It opens regular files only, and is not part of the app. Its files share data that is in the image already, so that it writes no file data.
 
+## 2026-12-28: taken by session names (a stick that Android or nobody reads)
+
+What happened until now, read in our code: Android starts our activity for a mass-storage device, or the user does. For each one `UsbVolumes.openAll`
+asks for the permission, unless Android gave it with the start; with it `openDevice` hands the descriptor to Rust at once, and `Usbfs::open` unbinds
+usb-storage (`USBDEVFS_DISCONNECT`) before a byte is read. Only then was it seen that a stick has exFAT, and no driver was bound again. So an exFAT stick
+that Android had mounted was torn away from it, writes in hand included, and one not mounted yet never was, until it was plugged in again.
+
+What Android offers (its source, branch android16-release, and Linux 6.6; read, not tried on a device):
+
+- **`StorageManager` does not show USB sticks to apps.** `getStorageVolumes` and the callback leave out volumes that are not "visible"; of the public ones
+  only those on "adoptable" disks are (`StorageManagerService.onVolumeCreatedLocked`), as SD cards. No state, no "unmountable", no broadcast.
+- **The app's own `/proc/self/mountinfo` should have them:** vold mounts `/dev/block/vold/public:8,1` at `/mnt/media_rw/NAME` (`PublicVolume::doMount`), and
+  an app's mount namespace follows the system's (`MS_SLAVE`, zygote). That an app sees that line is a **guess** until the tablet shows it. It needs no Java,
+  no permission and no new call. A mount does not say which USB device it is on; the major number 179 is the SD card, all else is USB for vold.
+- **The time:** usb-storage waits 1 s before it looks at a disk (`delay_use`), then vold reads the partitions and checks the filesystem. Not measured.
+- **Giving back works without root:** `USBDEVFS_CONNECT` needs no privilege, only that nobody has the interface (`proc_ioctl`, `devio.c`).
+- **Android itself is not silent about a stick it cannot read:** SystemUI's `StorageNotification` says "... detected. Tap to set up", which leads to
+  formatting. On the owner's tablet none was seen (G30).
+
+What was built from that:
+
+- **Android goes first:** if it has a USB disk open, or opens one within 5 s, we do not touch the stick, and our screen says so. A bcachefs stick opens 5 s
+  later for that. With several sticks it may be the wrong one that is left: without the others, a start by the icon tries again. A button for it needs a new
+  kind of action in the JNI contract: not built.
+- **A stick without bcachefs is given back,** in place of "the kernel driver is not rebound" (2026-12-19, g5-s4-usbfs), and not taken again before the next plug-in,
+  so that no start of our app disturbs Android. One with bcachefs that does not open is kept, so that Android does not offer to format it.
+- **The notification comes 10 s later, if no USB disk was opened by then.** Never for FAT and exFAT: if the guess above is wrong, each such stick would be
+  called unreadable. A device that cannot read exFAT has only Android's own word then, and ours on the screen.
+- **The partitions' first bytes are read, to name what is in them:** a disk made on a Mac has a partition table, and beside APFS a small EFI partition with
+  FAT, which does not count. bcachefs in a partition is told as that (G27).
+- **It shares the place of the refused file's notification,** whose channel is called "Files and sticks that did not open": the contract has two. A refused file
+  goes first; the stick waits. It comes also with our app in front, as Android opens it at each plug-in.
+- **Rust sees the unplug itself,** by `poll` on its own duplicate of the descriptor (`usbdev_poll` reports a hangup): Java tells only of disks that it has open.
+
 ## 2026-12-28: taken by session names (the app's name)
 
 - **"bcachefs reader" has one place in Rust,** `texts::APP`, for the screens, the report and the message to other apps; a test compares it with the label

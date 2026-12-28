@@ -331,7 +331,8 @@ Withdrawn: it concerned tooling outside this repository.
 - A source is read from byte 0 as one filesystem. A stick with an MBR or GPT and bcachefs in a
   partition is not found. Needs read-only MBR and GPT parsing as a source over a byte range.
 - Since 2026-12-24 the app says that such a stick has a partition table and that this version reads only disks
-  without one ([plan-goal6](agents/plan-goal6.md) 4.2). It does not look into the partitions.
+  without one ([plan-goal6](agents/plan-goal6.md) 4.2). Since 2026-12-28 it reads the start of up to 16 partitions to name
+  what is in them, bcachefs too; it opens none.
 
 ## G28: only LUN 0 of a USB device
 - **Status:** open (plan-goal5 2.1).
@@ -351,6 +352,20 @@ Withdrawn: it concerned tooling outside this repository.
   when it was plugged in (observation, not a log line: the runs started with the stick in).
   Other Android versions and vendors are not measured. Owner decision 2026-12-20: the app takes
   over the stick and detaches usb-storage; no NotificationListenerService in the MVP.
+- **Since 2026-12-28** (owner decision; [choices](agents/choices.md)) Android has 5 s to open a stick before we take it, and one
+  without bcachefs is given back to it. Built on a guess, that an app sees Android's mounts, and never run. If it is wrong, an
+  exFAT stick is taken from Android for a moment, as before, but then given back; no notification comes for it. Known limits:
+  - stock Android offers to set up, that is to format, a disk that it does not know. A bcachefs stick is left to it for these 5 s, and a stick that
+    nobody can read from when it is given back on;
+  - with an exFAT stick connected too, a bcachefs or an Apple stick is not looked at, without a notification: the screen says what to do;
+  - a large stick whose check by Android takes longer than 5 s is taken in the middle of it;
+  - a stick ejected in Android's settings but still plugged in is looked at, and so mounted again, if our app is started then;
+  - if Android freezes or ends our process, the notification may outlast the unplug, until our app runs again (G29).
+- **To see on the tablet:** (1) exFAT stick, our app closed: whether the log has "Android has opened a USB disk" or, after 5 s, "given back"; no notification of ours, the files in the Files app;
+  the same with the stick in before the app starts. (2) `cat /proc/PID/mountinfo` of our process (`run-as`, debug build) with the stick mounted: the
+  line `/dev/block/vold/public:8,`. (3) How long after the plug-in it is there. (4) A stick with APFS or ext4: "given back to the system", the
+  notification after about 10 s, gone at the unplug, also with our app in the background for some minutes; what Android says beside it. (5) The bcachefs stick:
+  opens after about 5 s; whether Android offers to set it up meanwhile. (6) A stick with a partition table and FAT.
 - The system's own handling of a mass-storage device (the kernel driver, vold, a "set up" or
   format notification) is outside our app. The owner's test stick must never be set up or formatted
   by the system; the procedure in plan-goal5 3.4 says so.
@@ -566,8 +581,8 @@ Withdrawn: it concerned tooling outside this repository.
 - **The two notifications** (plan-damage D9, `notices.rs`, `DiskService.java`), never seen on a device:
   - how they look, that the one of the disk comes at once (Android may hold it back for some seconds), and whether "Open" reaches the disk in the Files app. If
     no app takes it nothing happens, where our screen's button would say what to do;
-  - **a stick that we cannot read has none**, though the decision (2026-12-22, Q6) wants its file system named there: nothing of it is held open,
-    so the service would keep the app running for nothing. Our screen names it;
+  - that of a stick that nobody can read (decision of 2026-12-28) is in the place of the refused file's: one of the two at a time, and of several sticks
+    the last one. Nothing keeps the app running for it (G30);
   - the one of a refused file makes no sound and does not pop up. It does not say which file or disk, nor that several were refused. One about an unverified file goes only with
     the last disk, as the refusal does not carry its own. Swiped away, it is back for another refusal, ten seconds after it was shown at the earliest;
   - if the user left our app with the warning before a rescue open, the tap leads to that one; the one about the refused file waits behind its line on the first screen;

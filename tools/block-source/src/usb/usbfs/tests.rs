@@ -203,6 +203,7 @@ fn abi_checks() -> String {
         ("USBDEVFS_IOCTL", USBDEVFS_IOCTL),
         ("USBDEVFS_CLEAR_HALT", USBDEVFS_CLEAR_HALT),
         ("USBDEVFS_DISCONNECT", USBDEVFS_DISCONNECT),
+        ("USBDEVFS_CONNECT", USBDEVFS_CONNECT),
     ];
     let sizes = [
         ("usbdevfs_ctrltransfer", size_of::<CtrlTransfer>()),
@@ -322,5 +323,34 @@ fn usb_usbfs_abi_ndk_header() {
     assert!(
         !compiles(&cc, &wrong),
         "a wrong check compiled: the checks are not evaluated"
+    );
+}
+
+/// The hangup that usbfs reports at an unplug, here of a pipe: seen without asking for any event.
+#[test]
+fn usb_usbfs_watch_sees_the_unplug() {
+    let (device, plug) = std::io::pipe().unwrap();
+    let watch = Watch::new(device.as_fd()).unwrap();
+    // The connection closed: the watch has a descriptor of its own.
+    drop(device);
+    let (short, long) = (Duration::from_millis(20), Duration::from_secs(60));
+    let begin = Instant::now();
+    assert!(!watch.is_gone_within(short));
+    assert!(begin.elapsed() >= short);
+    drop(plug);
+    let begin = Instant::now();
+    assert!(watch.is_gone_within(long));
+    assert!(begin.elapsed() < long);
+}
+
+/// What is no usbfs takes no driver: an error, not a disk that nobody has without a word.
+#[test]
+fn usb_usbfs_give_back_fails_aloud() {
+    let scratch = Scratch::new("give-back", &stick());
+    let file = File::open(&scratch.0).unwrap();
+    let given = Watch::new(file.as_fd()).unwrap().give_back();
+    assert!(
+        matches!(given, Err(OpenError::Connect { interface: 0, .. })),
+        "{given:?}"
     );
 }

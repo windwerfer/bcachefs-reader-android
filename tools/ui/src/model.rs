@@ -22,6 +22,8 @@ pub struct Shown {
     pub idle: bool,
     /// Why the last open failed, if that was no disk of [`Shown::disks`].
     pub failure: Option<Failure>,
+    /// The USB disks that are plugged in and not ours.
+    pub sticks: Vec<Stick>,
     /// The page of the list that [`crate::Screens::wanted`] names; None if it is no longer kept.
     pub list: Option<List>,
     /// After which time to draw again though nothing else changes, as what is shown is not the
@@ -41,6 +43,14 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     pub why: String,
+    pub device: String,
+}
+
+/// A USB disk that this app does not open, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stick {
+    pub title: String,
+    pub text: String,
     pub device: String,
 }
 

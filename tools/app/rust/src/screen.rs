@@ -13,6 +13,7 @@ use abfs_ui::{Action, Line, PAGE, Screens, Shown, Warning, Weight, texts};
 use crate::losses::{Entry, Listed, Part, What};
 use crate::rescue::{Offer, Rescue};
 use crate::state::{Access, Disk, DiskState, Refusals, Snapshot};
+use crate::stick::Stick;
 use crate::{api, report};
 
 impl From<abfs_ui::Form> for report::Form {
@@ -154,6 +155,7 @@ impl Screen {
                     why: one_line(why),
                     device: one_line(device),
                 }),
+            sticks: snapshot.sticks.iter().map(shown_stick).collect(),
             list,
             again_in,
             disks: disks
@@ -265,6 +267,14 @@ impl Page {
         let left = self.at + COPY_EVERY - now;
         // More than that is a clock that went back.
         (left > 0.0 && left <= COPY_EVERY).then(|| Duration::from_secs_f64(left))
+    }
+}
+
+fn shown_stick(stick: &Stick) -> abfs_ui::Stick {
+    abfs_ui::Stick {
+        title: stick.title().into(),
+        text: stick.text(),
+        device: one_line(&stick.device),
     }
 }
 

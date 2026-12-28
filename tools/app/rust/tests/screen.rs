@@ -8,6 +8,7 @@ use abfs_app::losses::{Count, Counts, Entry, Listed, Missing, Part, What};
 use abfs_app::rescue::{Offer, Rescue};
 use abfs_app::screen::Screen;
 use abfs_app::state::{Access, Disk, DiskState, Failure, Snapshot};
+use abfs_app::stick::{Reader, Stick};
 use abfs_fs_read::{Cause, Doubt, DoubtKind, SubvolInum};
 use abfs_ui::egui::{Context, RawInput, Theme, vec2};
 use abfs_ui::{Action, PAGE, Warning, texts};
@@ -231,6 +232,30 @@ fn what_is_known_beside_the_open_disks_is_told() {
     let advised = "Damage found while reading. Copy your files to another disk before you try to \
                    repair this one.";
     assert!(frame.has_text(advised), "{}", frame.text());
+}
+
+#[test]
+fn a_stick_that_is_not_ours_is_on_the_screen_and_in_the_text() {
+    let snapshot = Snapshot {
+        sticks: vec![Stick {
+            device: "usb:\n3".into(),
+            found: None,
+            reader: Reader::Android,
+        }],
+        ..Snapshot::default()
+    };
+    let said = format!("{}: {}", texts::STICK_LEFT, texts::STICK_NOT_TOUCHED);
+    assert!(snapshot.text().contains(&said), "{}", snapshot.text());
+    let frame = Test::new(snapshot).settle();
+    for text in [
+        texts::NO_DISK,
+        texts::STICK_LEFT,
+        texts::STICK_NOT_TOUCHED,
+        "usb:\u{fffd}3",
+    ] {
+        assert!(frame.has_text(text), "{text}: {}", frame.text());
+    }
+    assert!(!frame.has_text(texts::LAST_FAILURE), "{}", frame.text());
 }
 
 #[test]

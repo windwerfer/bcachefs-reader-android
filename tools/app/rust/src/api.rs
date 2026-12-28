@@ -27,6 +27,7 @@ use crate::rescue::{Rescue, Switches, locked as switches_of};
 use crate::rows::{Table, doc_table, root_table};
 use crate::settings::{self, Asked, Settings};
 use crate::state::{Failure, Refusals, Snapshot};
+use crate::stick::{self, Android, Reader, Seen, Stick};
 
 /// The lists of losses: held only to add to them or to copy one, never over an engine call.
 static LISTS: LazyLock<Arc<Mutex<Lists>>> = LazyLock::new(Arc::default);
@@ -53,6 +54,7 @@ static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot {
     disks: Vec::new(),
     closed: Vec::new(),
     failure: None,
+    sticks: Vec::new(),
     stopped: None,
     settings: Settings::DEFAULT,
     unsaved: false,
@@ -156,31 +158,58 @@ impl Drop for Opening {
 /// its root id; logged, as the one sign of an open over adb.
 pub fn open_source(dev: NamedSource, device: String) -> Result<String> {
     let _opening = Opening::new(&device);
-    register(dev, device)
+    remembered(&device, register(dev, &device))
 }
 
-/// As [`open_source`], in an open already shown.
-fn register(dev: NamedSource, device: String) -> Result<String> {
-    let shown = device.clone();
-    let root = remembered(&shown, on_engine(move |r| r.open(dev, &device)))?;
-    log(Priority::Info, &format!("{shown}: opened, root {root}"));
+/// As [`open_source`], in an open already shown and with its outcome not remembered.
+fn register(dev: NamedSource, device: &str) -> std::result::Result<String, Refused> {
+    let name = device.to_string();
+    let root = on_engine(move |r| r.open(dev, &name))?;
+    log(Priority::Info, &format!("{device}: opened, root {root}"));
     Ok(root)
 }
 
 /// The USB mass-storage device open on @fd (the caller's, neither kept nor closed: `Usbfs`
 /// duplicates it), named by Android's @device: its interface and endpoints found in its
-/// descriptors, LUN 0 read as a disk, its filesystem opened and registered; its root id.
+/// descriptors, LUN 0 read as a disk, its filesystem opened and registered; its root id. Not if Android has a USB
+/// disk open or opens one within [`stick::PATIENCE`]: then the device is not touched. One without bcachefs is given
+/// back, and as long as it is plugged in it is not taken again.
 #[cfg(any(target_os = "android", target_os = "linux"))]
 pub fn open_usb(fd: BorrowedFd<'_>, device: &str) -> Result<String> {
+    open_usb_beside(Android::REAL, fd, device)
+}
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn open_usb_beside(android: Android, fd: BorrowedFd<'_>, device: &str) -> Result<String> {
     use abfs_block_source::usb::disk::UsbDisk;
-    use abfs_block_source::usb::usbfs::Usbfs;
+    use abfs_block_source::usb::usbfs::{Usbfs, Watch};
     use bcachefs_kernel::os::block_source::Aligned;
 
     use crate::error::source_kind;
 
     let name = format!("usb:{device}");
-    let _opening = Opening::new(&name);
     let at = |kind, e: &dyn std::fmt::Display| AppError::new(kind, format!("{name}: {e}"));
+    let known = shown().sticks.iter().find(|s| s.device == name).cloned();
+    if let Some(stick) = known.filter(|stick| stick.found.is_some()) {
+        return Err(at(Kind::Unsupported, &stick.text()));
+    }
+    let _opening = Opening::new(&name);
+    let watch = Watch::new(fd).map_err(|e| Refused::from(at(usbfs_kind(&e), &e)));
+    let watch = remembered(&name, watch)?;
+    match stick::wait(
+        android.patience,
+        |limit| watch.is_gone_within(limit),
+        android.has_one,
+    ) {
+        Seen::Opened => {
+            let stick = Stick::left(&name);
+            let e = at(Kind::Refused, &stick.text());
+            follow(watch, stick, android);
+            return Err(e);
+        }
+        Seen::Unplugged => return Err(at(Kind::Gone, &"unplugged")),
+        Seen::NotOpened => forget(&name),
+    }
     let disk = Usbfs::open(fd, &name)
         .map_err(|e| at(usbfs_kind(&e), &e))
         .and_then(|transport| UsbDisk::open(transport, &name).map_err(|e| at(init_kind(&e), &e)))
@@ -191,7 +220,84 @@ pub fn open_usb(fd: BorrowedFd<'_>, device: &str) -> Result<String> {
             .map_err(|_| AppError::new(Kind::Unsupported, "the USB device's name has a NUL"))?,
         source: Arc::new(source),
     };
-    register(dev, name)
+    let opened = register(dev, &name);
+    let Err(Refused {
+        error,
+        not_ours: Some(found),
+        ..
+    }) = opened
+    else {
+        return remembered(&name, opened);
+    };
+    // Dropped with the refusal, the disk is claimed no more.
+    let (priority, back) = match watch.give_back() {
+        Ok(true) => (Priority::Info, "given back to the system".to_string()),
+        Ok(false) => (Priority::Warn, "given back, but no driver took it".into()),
+        Err(e) => (Priority::Warn, e.to_string()),
+    };
+    let stick = Stick::looked_at(&name, *found);
+    log(priority, &format!("{name}: {}; {back}", stick.text()));
+    follow(watch, stick, android);
+    Err(error)
+}
+
+/// @stick shown until its device, which @watch is on, is unplugged; and if it is not known who reads it, that
+/// found out: [`Android::grace`] later nobody does.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn follow(watch: abfs_block_source::usb::usbfs::Watch, stick: Stick, android: Android) {
+    /// The wait has no end but the unplug: only how often it begins anew.
+    const LONG: Duration = Duration::from_secs(3600);
+    let device = stick.device.clone();
+    let reader = stick.reader;
+    forget(&device);
+    {
+        let mut shown = shown();
+        shown.failure = None;
+        shown.sticks.push(stick);
+    }
+    let name = device.clone();
+    let follows = std::thread::Builder::new().name("abfs-stick".into());
+    let follows = follows.spawn(move || {
+        if reader == Reader::NotKnown {
+            let is_gone_within = |limit| watch.is_gone_within(limit);
+            match stick::wait(android.grace, is_gone_within, android.has_one) {
+                Seen::Opened => read_by(&name, Reader::Android),
+                Seen::NotOpened => read_by(&name, Reader::Nobody),
+                Seen::Unplugged => {}
+            }
+        }
+        while !watch.is_gone_within(LONG) {}
+        forget(&name);
+    });
+    if let Err(e) = follows {
+        // Without it a notification would stay after the unplug.
+        log(Priority::Warn, &format!("{device}: not followed: {e}"));
+        forget(&device);
+    }
+}
+
+/// It is known now that the stick @device is read by @reader.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn read_by(device: &str, reader: Reader) {
+    let who = match reader {
+        Reader::Android => "Android has opened a USB disk",
+        Reader::NotKnown | Reader::Nobody => "not opened by Android either",
+    };
+    log(Priority::Info, &format!("{device}: {who}"));
+    let mut shown = shown();
+    let stick = shown.sticks.iter_mut().find(|s| s.device == device);
+    if let Some(stick) = stick {
+        stick.reader = reader;
+        drop(shown);
+        NOTICES_NEWS.tell();
+    }
+}
+
+/// The stick @device is no longer one that is not ours: unplugged, or to be looked at.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn forget(device: &str) {
+    shown().sticks.retain(|stick| stick.device != device);
+    NOTICES_NEWS.tell();
 }
 
 /// The USB device that Android calls @device is there and was not opened: the user did not allow it, or,
@@ -220,7 +326,9 @@ fn usbfs_kind(e: &abfs_block_source::usb::usbfs::OpenError) -> Kind {
     match e {
         OpenError::Dup(_) | OpenError::Descriptors(_) => Kind::Io,
         OpenError::Interface(_) | OpenError::AltSetting { .. } => Kind::Unsupported,
-        OpenError::Disconnect { .. } | OpenError::Claim { .. } => Kind::Refused,
+        OpenError::Disconnect { .. } | OpenError::Claim { .. } | OpenError::Connect { .. } => {
+            Kind::Refused
+        }
     }
 }
 
@@ -339,6 +447,8 @@ pub fn notices_asked() {
 /// The user has answered that, whatever the answer: never again.
 pub fn notices_answered() {
     settings::change(|settings| settings.notices_asked = Asked::Done);
+    notices().answered();
+    NOTICES_NEWS.tell();
 }
 
 /// A row per open volume, in @projection (null: the default columns). Its summary begins with the damage
@@ -700,13 +810,20 @@ mod tests {
         }
     }
 
+    /// None that opens disks, and nobody waits for it.
+    const NO_ANDROID: Android = Android {
+        has_one: || false,
+        patience: Duration::ZERO,
+        grace: Duration::ZERO,
+    };
+
     /// `open_usb` on a regular file of @bytes: its error.
     #[cfg(any(target_os = "android", target_os = "linux"))]
     fn open_usb_file(test: &str, bytes: &[u8]) -> AppError {
         use std::os::fd::AsFd;
         let scratch = Scratch::new(test, bytes);
         let file = std::fs::File::open(&scratch.0).expect("the scratch file");
-        open_usb(file.as_fd(), "/dev/bus/usb/001/002").unwrap_err()
+        open_usb_beside(NO_ANDROID, file.as_fd(), "/dev/bus/usb/001/002").unwrap_err()
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -729,9 +846,98 @@ mod tests {
         assert!(e.msg.starts_with(usb), "{e}");
         // A directory cannot be read.
         let dir = std::fs::File::open(std::env::temp_dir()).expect("the temporary directory");
-        let e = open_usb(std::os::fd::AsFd::as_fd(&dir), "dir").unwrap_err();
+        let e = open_usb_beside(NO_ANDROID, std::os::fd::AsFd::as_fd(&dir), "dir").unwrap_err();
         assert_eq!(e.kind, Kind::Io, "{e}");
         assert!(e.msg.starts_with("usb:dir: "), "{e}");
+    }
+
+    /// Whether @is comes true within a minute.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    fn comes_true(is: impl Fn() -> bool) -> bool {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !is() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        is()
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    fn stick(device: &str) -> Option<Stick> {
+        shown().sticks.iter().find(|s| s.device == device).cloned()
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_that_android_has_is_not_touched_and_can_be_tried_again() {
+        use std::os::fd::AsFd;
+        let has_it = Android {
+            has_one: || true,
+            ..NO_ANDROID
+        };
+        // Its other end closed, a pipe tells what usbfs does at an unplug.
+        let (device, plug) = std::io::pipe().expect("a pipe");
+        let e = open_usb_beside(has_it, device.as_fd(), "left").unwrap_err();
+        // Anything done to it would have failed with another error.
+        assert_eq!(e.msg, format!("usb:left: {}", texts::STICK_NOT_TOUCHED));
+        assert_eq!(e.kind, Kind::Refused);
+        assert_eq!(stick("usb:left"), Some(Stick::left("usb:left")));
+        assert!(status().contains(texts::STICK_LEFT));
+        // Once Android has none open the stick is looked at: here, that it is none.
+        let e = open_usb_beside(NO_ANDROID, device.as_fd(), "left").unwrap_err();
+        assert_ne!(e.kind, Kind::Refused, "{e}");
+        assert_eq!(stick("usb:left"), None);
+        open_usb_beside(has_it, device.as_fd(), "left").unwrap_err();
+        assert!(stick("usb:left").is_some());
+        drop(plug);
+        assert!(comes_true(|| stick("usb:left").is_none()), "unplugged");
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_that_was_looked_at_is_followed_until_the_unplug_and_not_taken_again() {
+        use crate::foreign::{Foreign, Found};
+        use abfs_block_source::usb::usbfs::Watch;
+        use std::os::fd::AsFd;
+        let android = |has_one, grace| Android {
+            has_one,
+            grace,
+            ..NO_ANDROID
+        };
+        let later = Duration::from_millis(50);
+        for (name, is, android, reader) in [
+            (
+                "apfs",
+                Foreign::Apfs,
+                android(|| false, later),
+                Reader::Nobody,
+            ),
+            (
+                "ntfs",
+                Foreign::Ntfs,
+                android(|| true, later),
+                Reader::Android,
+            ),
+            // Also if we do not see that Android has it.
+            (
+                "exfat",
+                Foreign::ExFat,
+                android(|| false, later),
+                Reader::Android,
+            ),
+        ] {
+            let (device, plug) = std::io::pipe().expect("a pipe");
+            let usb = format!("usb:{name}");
+            let watch = Watch::new(device.as_fd()).expect("a watch");
+            follow(watch, Stick::looked_at(&usb, Found::of(is)), android);
+            let known = || stick(&usb).is_some_and(|s| s.reader == reader);
+            assert!(comes_true(known), "{:?}", stick(&usb));
+            let e = open_usb_beside(NO_ANDROID, device.as_fd(), name).unwrap_err();
+            assert_eq!(e.kind, Kind::Unsupported);
+            assert!(e.msg.contains(texts::ONLY_BCACHEFS), "{e}");
+            assert!(known(), "as before");
+            drop(plug);
+            assert!(comes_true(|| stick(&usb).is_none()), "{name}: unplugged");
+        }
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]

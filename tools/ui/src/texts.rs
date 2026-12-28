@@ -229,10 +229,40 @@ pub const APP_TELLS_MORE: &str = "The app \"bcachefs reader\" tells more.";
 pub const OPEN_AGAIN: &str =
     "Files that cannot be verified have to be allowed before they are opened: open it again.";
 
+/// Of a USB disk that is not ours, on the first screen, and in a notification if nobody can read it. First of one
+/// that Android has.
+pub const STICK_LEFT: &str = "This stick is left to Android";
+/// It was not looked at: Android has a USB disk open, and it cannot be told whether it is this one.
+pub const STICK_NOT_TOUCHED: &str = "Android has opened a USB disk, so this app does not touch this stick. Look for \
+    its files in the Files app. If this stick has bcachefs, unplug the other USB disks, then open this app again by \
+    its icon.";
+pub const IN_THE_FILES_APP: &str = "Look for its files in the Files app.";
+pub const STICK_UNREAD: &str = "This stick can't be read";
+pub const ONLY_BCACHEFS: &str = "bcachefs reader only opens bcachefs disks.";
+pub const NOT_KNOWN: &str = "What is on it is not known to this app.";
+pub const NOTHING_KNOWN_IN_PARTITIONS: &str =
+    "It has partitions, and what is in them is not known to this app.";
+/// Of a disk that would open without its partition table (docs/gaps.md, G27).
+pub const BCACHEFS_IN_A_PARTITION: &str = "It has bcachefs in a partition. This version of bcachefs reader only \
+    opens a disk that has bcachefs on all of it, without partitions.";
+
+pub fn formatted_with(name: &str) -> String {
+    format!("It is formatted with {name}.")
+}
+
+pub fn encrypted_with(name: &str) -> String {
+    format!("It is encrypted with {name}.")
+}
+
+/// Of a disk with several partitions, or with what is left from an earlier use.
+pub fn has_several(names: &[&str]) -> String {
+    format!("It has the marks of {}.", names.join(", "))
+}
+
 /// The notifications, which other people may see on a locked device: no names of files. First how Android's settings
 /// call the two kinds.
 pub const NOTICE_DISKS: &str = "Connected disks";
-pub const NOTICE_REFUSED: &str = "Files that did not open";
+pub const NOTICE_REFUSED: &str = "Files and sticks that did not open";
 
 /// Of a disk: its file system, its size and whether its files can be reached.
 pub fn basics(bytes: u64, access: &str) -> String {

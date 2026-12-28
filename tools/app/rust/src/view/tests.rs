@@ -828,6 +828,22 @@ fn the_user_is_asked_for_notifications_when_a_disk_is_there_until_there_is_an_an
     test.settle();
     assert_eq!(test.view.waiting, None, "answered, or asked twice");
 
+    // A stick that nobody can read has a notification too; one that Android has does not.
+    for (reader, asks) in [
+        (Reader::Android, false),
+        (Reader::NotKnown, false),
+        (Reader::Nobody, true),
+    ] {
+        let mut test = Test::new();
+        test.snapshot = Snapshot::default();
+        test.snapshot.sticks = vec![Stick {
+            reader,
+            ..Stick::left("usb:1")
+        }];
+        test.settle();
+        assert_eq!(test.view.waiting.is_some(), asks, "{reader:?}");
+    }
+
     let mut later = Test::new();
     later.snapshot = open_disk();
     later.settle();
