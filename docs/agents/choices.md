@@ -27,17 +27,23 @@ How the owner's rule of the day ("a stick is opened only when Android has looked
   Android 10, 13, 15 and 16). It is asked only within the native calls `UsbVolumes.open` and `DiskService.notice`, on their Java threads.
 - **The states** (`VolumeInfo`, the same in 10 and 16): 6 is "cannot be mounted"; 0, 1, 7 and 8 are not decided yet; every other number, one we do not know too, is Android's.
 - **"Not in the list" is not "nothing found".** Not in the list is in doubt, as a check is. In the list without a volume is "nothing found" from 2 s after the
-  plug-in on, and not within 0.5 s of its coming, if we saw it come. There is no better sign: vold makes the entry before it starts `sgdisk` (`VolumeManager::handleBlockEvent`,
+  plug-in on, and only when Android has said the same for some time: 2 s the first time that we ask, as the user may have it formatted just now; 0.5 s later on, as when it came into the
+  list; 30 s if it had volumes and they went. There is no better sign: vold makes the entry before it starts `sgdisk` (`VolumeManager::handleBlockEvent`,
   `Disk::create`), `DiskInfo.volumeCount` is 0 before and after and is closed to apps, and `onDiskScanned` is closed to apps that target Android 12 or later.
 - **The time of the plug-in** is the change time of the device's node: made at the plug-in, and set later only by transfers through usbfs, so that we wait too long at most, never too
   short. It counts from our start on if the clock was set back since, or says more than the time since the tablet started. A smaller step of the clock in between is not seen.
 - **The disk is found by its port:** `DiskInfo.toString()` has the path in `/sys`, with the port in it (`1-1.4`); ours is from `USBDEVFS_CONNINFO_EX` (Linux 5.2). If one is not known, any USB disk
-  of Android may be ours, and all must be free. The label is not looked at: it is the vendor that the disk gives by SCSI (`Disk::readMetadata`), not the USB device's, so another one proves nothing.
+  of Android may be ours: all must be free, and there must be as many in the list as USB devices with a disk are plugged in (`UsbManager.getDeviceList`), without those that we have. The label is not looked at: it is the vendor that the disk gives by SCSI (`Disk::readMetadata`), not the USB device's, so another one proves nothing.
 - **An empty card slot is a disk without a volume** (a guess from vold's source): it holds up nothing. "No medium" (sense 2/3A) is told from a disk that cannot be read, and gets no notification.
 - **Another app has it** if usbfs is the driver (`USBDEVFS_GETDRIVER`): asked before the kernel's driver is unbound, which would take it from the app too. Between the two calls another app could still come.
-- **A stick that is left to Android is opened later without a new plug-in:** the notifications' thread looks every 2 s for 2 minutes, and `notice` answers `{"open"}` when
-  Android has no use for it. Java then opens the attached sticks again (4 lines more). One that Android has opened is not looked at again before the app is opened again: its volumes also go when the user has Android format it.
-- **If the list fails once, it is not asked again** before the app's next start, as each call would fail with an exception. The log says so once, and the report at each stick.
+- **A stick that is left to Android is opened later without a new plug-in:** the notifications' thread looks every 2 s for 2 minutes, and `notice` answers `{"open", device}` when
+  Android has no use for it. Java then opens that one, without a question for the permission. Once for each stick; again only when the user opens the app or plugs it in. If Java
+  does not open it within 30 s, as when Android gives no connection, the screen says to open the app again. One that Android has opened is not looked at again before the app is opened again: its volumes also go when the user has Android format it.
+- **A disk that has no driver is free 2 s after the plug-in,** or after our start, without asking the list: Android reads a disk only through the kernel's driver, and another app shows as usbfs. Our own app
+  leaves a bcachefs stick so when it is ended. It is claimed without unbinding anything, so if a driver came in the meantime the kernel refuses (`EBUSY`), and the list is asked. Without bcachefs it
+  is given back afterwards, as any other; with it, it is not, so that Android is not made to offer formatting it.
+- **If the list cannot be read, it is asked again at the next look.** The mounts count only until then: free is a disk after 15 s without a mount, from the first failure in a row on, and never if the list has shown
+  a volume of it that was in use, waiting or being checked. If the mounts cannot be read either, that is no answer: the stick is in doubt. The log says when the way changes, and the report at each stick.
 - **What a stick taken from Android loses:** `USBDEVFS_DISCONNECT` ends in `del_gendisk`, which writes what is waiting (`fsync_bdev`, `sync_filesystem`) and the disk's cache (`SYNCHRONIZE CACHE`) first
   (read by the manager in Linux 5.15, the tablet's version). So what was handed to the kernel is written; what is cut off is a program in the middle of its work, as `fsck.ntfs`. "Torn away from it,
   writes in hand included" in the entry of session names below says too much.
@@ -86,7 +92,7 @@ What Android offers (its source, branch android16-release, and Linux 6.6; read, 
 
 What was built from that:
 
-- **Android goes first:** if it has a USB disk open, or opens one within 5 s, we do not touch the stick, and our screen says so. A bcachefs stick opens 5 s
+- **Android goes first** (since the same day by its own list, no longer by 5 s of waiting: "Android's list of disks" above)**:** if it has a USB disk open, or opens one within 5 s, we do not touch the stick, and our screen says so. A bcachefs stick opens 5 s
   later for that. With several sticks it may be the wrong one that is left: without the others, a start by the icon tries again. A button for it needs a new
   kind of action in the JNI contract: not built.
 - **A stick without bcachefs is given back,** in place of "the kernel driver is not rebound" (2026-12-19, g5-s4-usbfs), and not taken again before the next plug-in,
