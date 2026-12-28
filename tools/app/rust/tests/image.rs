@@ -8,7 +8,8 @@
 //! closed and opened again as a replugged stick (a handle of the first open `Gone`, the same id
 //! opened and read anew, unknown and released handles refused), the encrypted image as a locked
 //! root, a closed volume's documents not found, the encrypted image with its key in the clear opened and read
-//! whole, the links image's symlinks to directories as their targets, and the debug build's image
+//! whole, the links image's symlinks to directories as their targets, the snapshots image's two folders with
+//! more subvolumes than one call of the engine lists, and the debug build's image
 //! root (E11) opened by name. One test:
 //! the registry is the process's. Ignored unless run with `--ignored`, as it needs the images:
 //! scripts/host-smoke.sh makes them and runs this with `ABFS_APP_IMAGES` set to their directory.
@@ -18,6 +19,8 @@ use std::ffi::CString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::time::Duration;
 
 use abfs_app::api;
 use abfs_app::error::Kind;
@@ -443,6 +446,58 @@ fn check_links(image: &Path, tree: &Path) {
     println!("image: links: ok: {docs} documents");
 }
 
+/// For the listings of [`check_snapshots`], which take far less than a second.
+const LISTING_LIMIT: Duration = Duration::from_secs(60);
+
+/// The snapshots image (its tree @tree): its folders of 1100 snapshots and of 1100 subvolumes list each name
+/// once, in time, and a snapshot from before and from after the changes has its own files, sound and with the
+/// bytes of the tree, one of them with extents of two snapshots.
+fn check_snapshots(image: &Path, tree: &Path) {
+    let root = api::open_source(
+        named("snapshots.img", Arc::new(FileSource::open(image).unwrap())),
+        "snapshots".into(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let root_doc = text(&rows(&api::roots(None).unwrap())[0], "document_id");
+    let mut count = 0;
+    for folder in ["snapshots", "subvolumes"] {
+        let id = text(&row_at(&root_doc, folder), "document_id");
+        let (done, listed) = channel();
+        std::thread::spawn(move || done.send(api::children(id, None)));
+        let table = match listed.recv_timeout(LISTING_LIMIT) {
+            Ok(table) => table.unwrap_or_else(|e| panic!("{folder}: {e}")),
+            Err(RecvTimeoutError::Timeout) => panic!("{folder}: no end after {LISTING_LIMIT:?}"),
+            Err(e) => panic!("{folder}: {e}"),
+        };
+        assert_eq!(table.warning, None, "{folder}: sound");
+        let names: Vec<String> = rows(&table)
+            .iter()
+            .map(|r| text(r, "_display_name"))
+            .collect();
+        assert_eq!(names, shown_names(tree, &tree.join(folder)), "{folder}");
+        count += names.len();
+    }
+    for (snapshot, own) in [
+        ("snapshots/0000", "gone.bin"),
+        ("snapshots/1099", "new.bin"),
+    ] {
+        let dir = tree.join(snapshot);
+        let names = shown_names(tree, &dir);
+        assert!(names.iter().any(|n| n == own), "{names:?}");
+        let id = text(&row_at(&root_doc, snapshot), "document_id");
+        let listed = rows(&api::children(id, None).unwrap());
+        let is: Vec<String> = listed.iter().map(|r| text(r, "_display_name")).collect();
+        assert_eq!(is, names, "{snapshot}");
+        for (row, name) in listed.iter().zip(&names) {
+            let data = read_whole(&text(row, "document_id"));
+            let want = fs::read(dir.join(name)).unwrap();
+            assert!(data == want, "{snapshot}/{name}: bytes");
+        }
+    }
+    api::close(root).unwrap();
+    println!("image: snapshots: ok: {count} subvolumes and snapshots listed");
+}
+
 /// The encrypted image: a locked root with no children, nothing else.
 fn check_locked(image: &Path) {
     let root = api::open_source(
@@ -505,14 +560,16 @@ fn image() {
     let encrypted = dir.join("encrypted/encrypted.img");
     let clear_key = dir.join("encrypted/clear-key.img");
     let links = dir.join("links/links.img");
+    let snapshots = dir.join("snapshots/snapshots.img");
     assert!(
         smoke.is_file()
             && tree.is_dir()
             && encrypted.is_file()
             && clear_key.is_file()
-            && links.is_file(),
+            && links.is_file()
+            && snapshots.is_file(),
         "{} has no smoke/smoke.img, smoke/tree/, encrypted/encrypted.img, \
-         encrypted/clear-key.img and links/links.img: run scripts/make-test-image.sh first",
+         encrypted/clear-key.img, links/links.img and snapshots/snapshots.img: run scripts/make-test-image.sh first",
         dir.display()
     );
     check_smoke(
@@ -529,6 +586,7 @@ fn image() {
     check_locked(&encrypted);
     check_clear_key(&clear_key, &dir.join("encrypted/tree"));
     check_links(&links, &dir.join("links/tree"));
+    check_snapshots(&snapshots, &dir.join("snapshots/tree"));
     // The debug build's image root (decision E11): the smoke image by its name in its directory.
     let root = api::open_image(smoke.parent().unwrap(), "smoke.img").unwrap();
     assert_eq!(root, SMOKE_ROOT);

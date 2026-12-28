@@ -31,7 +31,7 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ABFS/target}
 
 # Before RUSTC_BOOTSTRAP is set, as in host-smoke.sh: the CLI is built with upstream's own settings.
 rm -rf "$IMAGES"
-for kind in smoke compressed nochecksum encrypted many links unclean; do
+for kind in smoke compressed nochecksum encrypted many links snapshots unclean; do
   "$ROOT/scripts/make-test-image.sh" --kind "$kind" "$IMAGES/$kind" | tail -n 1
 done
 # The three images of tools/app/rust/tests/state.rs, as host-smoke.sh makes them.
