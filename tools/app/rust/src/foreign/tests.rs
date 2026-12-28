@@ -442,6 +442,29 @@ impl BlockSource for Memory {
     }
 }
 
+/// A disk of which what holds the byte @bad cannot be read.
+struct Failing {
+    disk: Memory,
+    bad: u64,
+}
+
+impl BlockSource for Failing {
+    fn size(&self) -> u64 {
+        self.disk.size()
+    }
+
+    fn logical_block_size(&self) -> u32 {
+        self.disk.logical_block_size()
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
+        if (offset..offset + buf.len() as u64).contains(&self.bad) {
+            return Err(SourceError::Timeout);
+        }
+        self.disk.read_at(offset, buf)
+    }
+}
+
 /// A disk with the partitions @parts, each with its type and its start; 128 KiB apart, the first at 128 KiB.
 fn with_gpt(sector: usize, parts: &[([u8; 16], Start)]) -> Memory {
     let mut bytes = vec![0; 1 << 20];
@@ -595,5 +618,17 @@ fn a_wrong_partition_table_leads_nowhere() {
         let is = found(&Memory { bytes, block: 512 });
         assert_eq!(is.parts, [], "{at}: {wrong:?}");
         assert!(is.text().starts_with(texts::NOTHING_KNOWN_IN_PARTITIONS));
+    }
+}
+
+#[test]
+fn a_failed_read_of_the_partition_table_is_not_nothing_there() {
+    for sector in [512, 4096] {
+        let disk = with_gpt(sector, &[([7; 16], apfs())]);
+        // The last of the 128 entries, past what is read of every disk.
+        let bad = (2 * sector + 127 * 128) as u64;
+        let disk = Failing { disk, bad };
+        let start = Start::read(&disk, 0).expect("the start");
+        assert_eq!(parts(&disk, &start), Err(SourceError::Timeout));
     }
 }
