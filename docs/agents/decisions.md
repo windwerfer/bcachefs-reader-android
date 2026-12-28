@@ -6,6 +6,15 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: partitions: the Java, the contracts, and a second test stick
+
+Owner decision (Thomas, 2026-12-28), on [plan-partitions](plan-partitions.md), section 7:
+
+- The Java of the app may grow by about 6 lines (1072 today; no library, no permission), for a button that opens Android's storage settings, where the user ejects a
+  stick, and one that gives a stick back to Android without unplugging it. The contracts between Java and Rust, for block sources and for test images change to match the plan.
+- The owner has a second stick that may be erased. The manager writes a script for it; **only the owner runs it on a stick**, a session tries it on image files only.
+  The bcachefs reference stick stays as it is.
+
 ## 2026-12-28: a stick with bcachefs and something else on it: the app asks
 
 Owner decision (Thomas, 2026-12-28), for the support of partitions (G27). Only Android or our app can have a USB stick at one time, never both. So:
