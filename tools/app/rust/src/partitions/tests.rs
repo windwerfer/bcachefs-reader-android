@@ -653,8 +653,10 @@ fn the_reads_before_the_engine_starts_are_limited() {
     }
     let damaged = Arc::new(damaged);
     assert!(choose_if(&damaged, true).is_ok());
-    let reads = damaged.reads.lock().expect("the reads").len();
-    assert!(reads <= 10 + 2 * 16, "{reads}");
+    let reads = damaged.reads.lock().expect("the reads").clone();
+    let is_in_one = |read: &&Range<u64>| (64 << 10..704 << 10).contains(&read.start);
+    assert_eq!(reads.iter().filter(is_in_one).count(), 16, "{reads:?}");
+    assert!(reads.len() <= 10 + 16, "{reads:?}");
 }
 
 #[test]
