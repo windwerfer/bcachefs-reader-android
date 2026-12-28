@@ -12,7 +12,8 @@
 # the commands on the read-only allow-list); the stick gone mid-walk, a clean error; a walk through
 # faults it recovers from, the same tree. Copies with one bit flipped in a btree node, or a node
 # that cannot be read, which must not be read wrong without that known; damaged files rescued, zeroes
-# only for what is lost. Disks without bcachefs, which the app must name. Exits non-zero on any failure.
+# only for what is lost. Disks without bcachefs, which the app must name; bcachefs in a partition
+# (scripts/make-partitioned-image.py). Exits non-zero on any failure.
 # Log: $ABFS/logs/host-smoke.log (ABFS defaults to /var/tmp/abfs), or $LOG.
 # usage: scripts/host-smoke.sh [--expect MANIFEST] [--damage-short] [--damage-jobs N]
 #        (--expect: compare against MANIFEST instead of the image's own, to show that a mismatch
@@ -328,6 +329,28 @@ if (cd "$ROOT/tools" && ABFS_APP_IMAGES=$ABFS/images RUSTC_BOOTSTRAP=$ENGINE_RUS
 else
   tail -n 20 "$APP_LOG" | sed 's/^/  app: /'
   problem "app: the provider's calls on the images failed (log $APP_LOG)"
+fi
+
+# bcachefs in a partition (plan-partitions, P2; tools/app/rust/tests/partitions.rs): the smoke image in a GPT
+# and in an MBR, as USB sticks of 512- and 4096-byte blocks, opens by itself with the tree of the whole-disk image,
+# also beside the older superblock of the compressed image on the whole disk; no read is outside the partition.
+PARTITIONS=$ABFS/images/partitions
+make_partitioned_images "$PARTITIONS" "$IMG" "$ABFS/images/compressed/compressed.img"
+# What is no regular file, and a DISK that exists, are refused: a device is never opened for writing.
+for wrong in "/dev/null $PARTITIONS/none.img" "$IMG /dev/null" "$IMG $PARTITIONS/mbr-one-512.img"; do
+  read -r image disk <<< "$wrong"
+  if python3 -I "$ROOT/scripts/make-partitioned-image.py" mbr-one 512 "$image" "$disk" 2> /dev/null; then
+    problem "partitions: make-partitioned-image.py took $image and $disk"
+  fi
+done
+PARTITIONS_LOG=$ABFS/images/partitions.log
+if (cd "$ROOT/tools" && ABFS_APP_IMAGES=$ABFS/images RUSTC_BOOTSTRAP=$ENGINE_RUSTC_BOOTSTRAP \
+    cargo test --locked --release --quiet -p abfs-app --test partitions -- --ignored --nocapture) \
+    > "$PARTITIONS_LOG" 2>&1 && grep -qa '^partitions: passed$' "$PARTITIONS_LOG"; then
+  grep -aE '^partitions: [^:]*: ok' "$PARTITIONS_LOG" | sed 's/^/host-smoke: /'
+else
+  tail -n 20 "$PARTITIONS_LOG" | sed 's/^/  partitions: /'
+  problem "partitions: bcachefs in a partition was not opened, or read wrong (log $PARTITIONS_LOG)"
 fi
 
 # Why a read failed (tools/app/rust/tests/errors.rs): wrong bytes, a bad sector, a stick that is gone

@@ -19,6 +19,8 @@
 4. **An image is made by a script** in `scripts/`, from pinned tools, so that anyone can make it
    again. The script records what the image contains (names, sizes, a hash of each file), and that
    record is what a test compares against.
+   A disk image with a partition table is made the same way, by `scripts/make-partitioned-image.py` from images that exist:
+   regular files only, into a new file, each field of the table written by its name.
 5. **Hostile images are welcome.** A truncated or corrupt image is a test case: the engine must give
    an error, never crash ([block-source](block-source.md)).
 
@@ -43,6 +45,7 @@
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-28 | the owner's approval of plan-partitions (section 4) | Rule 4: disk images with a partition table |
 | 2026-12-28 | "a program of ours may put snapshots into a test image" | Rule 3: the exception for `abfs-make-snapshots` |
 | 2026-12-20 | owner approved 2026-12-19 (plan-goal5) | Real USB disks: a pointer to usb-stick.md |
 | 2026-12-16 | factual correction | Images on the tablet: the adb set-up is described in android-build.md, not here |

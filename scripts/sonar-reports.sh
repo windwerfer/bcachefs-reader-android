@@ -34,6 +34,7 @@ rm -rf "$IMAGES"
 for kind in smoke compressed nochecksum encrypted many links snapshots unclean long-journal; do
   "$ROOT/scripts/make-test-image.sh" --kind "$kind" "$IMAGES/$kind" | tail -n 1
 done
+make_partitioned_images "$IMAGES/partitions" "$IMAGES/smoke/smoke.img" "$IMAGES/compressed/compressed.img"
 # The three images of tools/app/rust/tests/state.rs, as host-smoke.sh makes them.
 BCACHEFS=$CARGO_TARGET_DIR/release/bcachefs
 mkdir "$IMAGES/state"
@@ -98,8 +99,8 @@ image_tests() {
 image_tests '^test result: ok\. 1 passed' 1 --lib -- --ignored --exact \
   tests::damage_nobody_saw_before_the_close_is_told_by_it
 # Two of them are called image: tools/fs-read's and the app's.
-image_tests '^(image|errors|state|report|damage): passed$' 6 \
-  --test image --test errors --test state --test report --test damage -- --ignored --nocapture
+image_tests '^(image|errors|state|report|damage|partitions): passed$' 7 \
+  --test image --test errors --test state --test report --test damage --test partitions -- --ignored --nocapture
 image_tests '^test result: ok\. 1 passed' 1 --test foreign -- --ignored
 image_tests '^rescue: passed$' 1 --test rescue -- --ignored
 

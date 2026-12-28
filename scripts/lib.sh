@@ -143,3 +143,17 @@ ANDROID_SMOKE_APK=$ANDROID_SMOKE_OUT/gradle/app/outputs/apk/debug/app-debug.apk
 APP_OUT=$ABFS/build/app
 APP_APK_DEBUG=$APP_OUT/gradle/outputs/apk/debug/abfs-app-debug.apk
 APP_APK_RELEASE=$APP_OUT/gradle/outputs/apk/release/abfs-app-release-unsigned.apk
+
+# make_partitioned_images DIR IMAGE OLD: the disks of scripts/make-partitioned-image.py with IMAGE in a partition, in
+# the new DIR, each for blocks of 512 and 4096 bytes: DIR/KIND-BLOCK.img. OLD: the image whose superblock is on the
+# whole disk before.
+make_partitioned_images() {
+  local dir=$1 image=$2 old=$3 block make=$ROOT/scripts/make-partitioned-image.py
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  for block in 512 4096; do
+    python3 -I "$make" gpt-one "$block" "$image" "$dir/gpt-one-$block.img"
+    python3 -I "$make" mbr-one "$block" "$image" "$dir/mbr-one-$block.img"
+    python3 -I "$make" mbr-old-super "$block" "$image" "$dir/mbr-old-super-$block.img" "$old"
+  done
+}
