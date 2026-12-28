@@ -83,10 +83,9 @@ commands are set by the goal 6 plan, not yet written.
 ### Beside goal 6
 - [ ] Partition tables ([gaps](docs/gaps.md) G27): the MVP reads whole-disk sticks only (E6);
   read-only MBR and GPT parsing comes later.
-- The stick belongs to the app (G30): the app takes over the stick and detaches the kernel's
-  usb-storage driver from it; no NotificationListenerService in the MVP (owner decision
-  2026-12-20). `tools/block-source` unbinds the kernel's driver when it claims the interface
-  (`usbfs.rs`); no new work is planned for this.
+- [ ] The app opens only a stick that Android has looked at and cannot use (G30; owner decision 2026-12-28, which replaces
+  that of 2026-12-20): it asks Android's own list of volumes, waits while Android checks a stick, and leaves alone what is
+  mounted or in use. No NotificationListenerService.
 - [ ] Shared test images: the generator moves to the shared repository
   `windwerfer/bcachefs-test-images` (made by the winbcachefs project). Our
   `scripts/make-test-image.sh` kinds map to its rows: smoke to `smoke`, compressed to

@@ -23,15 +23,16 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   deliberate faults as the whole test; not measured again since. The full set stays the gate; whether a short one is used anywhere is the manager's decision.
 - **The disk's state** says damaged now also when a part of the journal to be replayed failed its checks (`Sign::Journal`).
 - **Two cloud computers** (cloud-jobs.md) compile and test. The queue of heavy jobs here is mostly taken by other projects.
-- **On the tablet:** the debug app of 3f6d5ef, left there on 2026-12-28; the next script removes it.
+- **On the tablet:** no app of ours (the debug app was uninstalled on 2026-12-28).
 
 ## Exact next step
 1. Under way since 2026-12-28: (a) `main` (folders with many snapshots, the image kind `snapshots`, the app's name) passed all 9 gates and the licences on the second cloud
-   computer (59dc832) and is pushed: look at GitHub's checks and SonarCloud. (b) **Paused on the owner's word (2026-12-28): no builds and no coding here until told.** `/var/tmp/abfs/wt-names`, branch `names`: commits up
-   to e94f7ae tested; on top of them, NOT committed and not tested, 25 files: a stick is opened by Android's own list of volumes (decision of 2026-12-28).
-   Next: its tests, lint, android-build, docs-check, commits, a review, two sentences for the contracts (jni-boundary, block-source), gates, `main`, the tablet.
-   (c) The first cloud computer: sticks pulled out once and twice; patches in folder
-   `journal/` of the exchange artifact; the manager decides on two proposals.
+   computer (59dc832) and is pushed: look at GitHub's checks and SonarCloud. (b) Going on again: `/var/tmp/abfs/wt-names`, branch `names`: a stick is opened by Android's own list of volumes
+   (decision of 2026-12-28); a worker tests and commits the last 25 files. Then a review, sentences for the contracts (jni-boundary, block-source; the owner
+   is asked), gates, `main`, the tablet.
+   (c) Sticks pulled out: `/var/tmp/abfs/wt-journal`, branch `journal`, two commits (an older state of a long journal gets a word), passed `ci.sh` in the
+   cloud on 31e7a17, under review here. The first cloud computer builds two more, patches in folder `journal2/` of the exchange artifact: a disk pulled out twice
+   that does not open, and entries after a clean mark. A third proposal (times that run backwards) is not built: it flagged right disks.
 2. The tablet is reached over Wi-Fi again. With the owner: D5, D8 in the Files app with a damaged image,
    light and dark (G38); an exFAT and an Apple stick once `names` is on `main`; `scripts/ui-smoke.sh` again, for d.
    Today's two sticks: bcachefs, and one with exFAT and NTFS partitions. Another day, the owner has them: a hub with a card reader in it, a card reader with
