@@ -15,6 +15,9 @@ Owner decision (Thomas, 2026-12-28), for the support of partitions (G27). Only A
 - **The settings get a list of all known drives,** each with one of three choices: default (ask), ignore, always (open it with bcachefs reader).
 
 Adds to "a stick is opened only when Android has looked and found nothing" below: that entry stays the rule for every stick for which the user has not chosen otherwise.
+Added by the owner the same day: the question says why it is asked: only Android or our app can have the stick at one time, so the user can use either the other
+partition, named by its kind where the app knows it, or the bcachefs one.
+
 How the app learns of the bcachefs partition while Android has the stick, and when it is safe to take it, is for the plan (plan-partitions.md) to say; texts are not final.
 
 ## 2026-12-28: the Java and the contracts for the rule about sticks
