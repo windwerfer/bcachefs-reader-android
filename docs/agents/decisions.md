@@ -13,8 +13,11 @@ disks and volumes, for every stick, also one it opened before, as it may have be
 
 - the stick is not in the list: Android has not got to it yet (a hard disk that starts slowly): wait;
 - it is there without a volume, or Android could not mount what it found: ours to look at; without bcachefs it is given back, with the notification;
-- a volume is being checked or waits for that: wait, however long it takes, as Android may be writing to it;
+- a volume is being checked or waits for that: wait, as Android may be writing to it;
 - a volume is mounted, or another app has the stick: left alone.
+
+With several USB disks that cannot be told apart for certain, all of them must be free before one is taken. While it is in doubt the app asks again every few seconds,
+for two minutes; then it touches nothing and says so, and opening the app tries again.
 
 Only if Android does not answer: 15 seconds, then a look. Reason: on the owner's tablet Android repaired an NTFS partition for 11 seconds before it mounted it, and a stick
 taken in that time would be left half repaired. How long each step took goes into the app's report, so that other devices can be tested without adb.

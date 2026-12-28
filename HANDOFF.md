@@ -33,6 +33,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    `journal/` of the exchange artifact; the manager decides on two proposals.
 2. The tablet is reached over Wi-Fi again. With the owner: D5, D8 in the Files app with a damaged image,
    light and dark (G38); an exFAT and an Apple stick once `names` is on `main`; `scripts/ui-smoke.sh` again, for d.
+   Today's two sticks: bcachefs, and one with exFAT and NTFS partitions. Another day, the owner has them: a hub with a card reader in it, a card reader with
+   five slots (the app reads LUN 0 only), a USB hard disk. No Apple stick.
    Later, once that passed on the tablet: the same with sticks on the owner's second device, a Xiaomi phone (owner, 2026-12-28); say before what is installed and shown.
    After the work under way is on `main`: the package name `io.github.windwerfer.bcachefsreader`, then tell the owner to rename the repository to
    `bcachefs-reader-android` on GitHub, then links, scripts, push and backup commands, SonarCloud (decision of 2026-12-28); and the README's first lines and GitHub's description say that it is not an official part of bcachefs.
