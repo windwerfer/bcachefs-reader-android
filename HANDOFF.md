@@ -36,12 +36,12 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    Later, once that passed on the tablet: the same with sticks on the owner's second device, a Xiaomi phone (owner, 2026-12-28); say before what is installed and shown.
    **Renamed on GitHub by the owner on 2026-12-28:** `windwerfer/bcachefs-reader-android`; links, scripts and the README's first lines follow it, SonarCloud keeps its key. Never make a
    new repository `androidbcachefs`. The package name is `io.github.windwerfer.bcachefsreader` since 2026-12-28; on the tablet 10 of 11 parts of `ui-smoke.sh` passed under it (d: not unlocked in time).
-   **Partitions (G27), under way:** [plan-partitions](docs/agents/plan-partitions.md), approved by the owner with about 6 lines of Java. P1 (table and window) is built in
-   `/var/tmp/abfs/wt-part`, branch `partitions`, reviewed, all gates passed in the cloud (32f70d8); P2 is being built there. **P4, first half, seen on the tablet** (devlog
-   tablet-eject): an ejected stick stays in Android's list and reachable, so P5 can be built as planned. For P5: the owner ejected it with the button in Android's notification, not in
-   the settings; the text of the eject card should name that way first. The owner's second stick has exFAT beside bcachefs now (script `second-stick/`, not in the repository).
-   After P2, before P3: **the app is quiet when a stick is plugged in** (G41, decision of 2026-12-28); tell the owner the Java lines before it goes in. The screen for a stick that
-   Android has: the decision after it, for P5.
+   **Partitions (G27), under way** ([plan-partitions](docs/agents/plan-partitions.md), approved; about 6 lines of Java), in `/var/tmp/abfs/wt-part`, branch `partitions`, rebased
+   on `main`, pushed as `test/partitions` (1b58957). P1 (table, window): reviewed, cured, all gates passed in the cloud. P2 (a bcachefs partition opens when Android leaves the
+   stick alone): built, its own tests passed. **Next: (a) all gates for 1b58957 in the cloud, `sonar-reports.sh` too; (b) a separate review of P2** (`Looked::choose`,
+   `may_be_androids` in `partitions.rs`, `foreign::content`, `register` in `api.rs`); (c) `main`; (d) the tablet with the owner's second stick, layout 1 (`second-stick/`, not in the
+   repository). Then **the app is quiet at a plug-in** (G41 and the two newest decisions; tell the owner the Java lines before it goes in), P3, P5 with the screen the owner decided.
+   P4, first half, seen on the tablet (devlog tablet-eject): an ejected stick stays in Android's list and reachable. The owner ejects with the button in Android's notification.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
