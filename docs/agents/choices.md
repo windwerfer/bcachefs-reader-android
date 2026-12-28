@@ -9,6 +9,16 @@ moved unchanged.
 
 "bcachefs reader settings, version 1", with the new package name. Replaces the point below that kept the old name: a new package is a new app for Android, so there are no
 settings to lose, and nothing has been released.
+## 2026-12-28: taken by session partitions-p1 (the partition table, G27)
+
+- **What is in a partition of a damaged table is named by a call of its own** (`table::gpt_entries_unchecked`): the first copy of a GPT whatever its
+  checksums say, as before. `Table::read`, for opening, gives no partition of a GPT whose checksums are wrong. So naming reads no more than
+  before, nothing at the end of the disk above all.
+- **If neither copy of a GPT is right and one could not be read, that is a failed read,** not a damaged table: what is there is not known.
+- **The size of the disk's logical block is tried first for a GPT's header,** then the other of 512 and 4096: a disk made anew may still have an old
+  header where the other size has it. For naming it stays 512 first, as before.
+- **A GPT is not refused for the range that its header states for partitions:** each partition is checked against the disk itself, so that a disk shorter
+  than its table is told partition by partition.
 
 ## 2026-12-28: taken by session journal-mark (a stick pulled out without ejecting, G38)
 

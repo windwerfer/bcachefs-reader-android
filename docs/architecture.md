@@ -15,7 +15,7 @@ tools/android-glue                     the one engine thread, poison after a pan
 tools/fs-read                          opens the engine read-only; stat, directory, bytes, symlink, damage met
    |  the engine (bcachefs-tools at UPSTREAM + patches/)
 os/block_source (patches 0006-0009)    contract: block-source; refuses every write
-tools/block-source                     FileSource (an image file) or UsbDisk (SCSI over USB bulk)
+tools/block-source                     FileSource (an image file) or UsbDisk (SCSI over USB bulk); the partition table (table.rs)
    |  usbfs ioctls on the UsbDeviceConnection's descriptor
 the USB stick
 ```

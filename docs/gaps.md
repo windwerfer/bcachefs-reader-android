@@ -333,6 +333,8 @@ Withdrawn: it concerned tooling outside this repository.
 - Since 2026-12-24 the app says that such a stick has a partition table and that this version reads only disks
   without one ([plan-goal6](agents/plan-goal6.md) 4.2). Since 2026-12-28 it reads the start of up to 16 partitions to name
   what is in them, bcachefs too; it opens none.
+- Since 2026-12-28 the parts for it are there, not yet used to open one (step P1 of [plan-partitions](agents/plan-partitions.md)): a reader
+  of MBR and GPT that checks the table (`table.rs` in `tools/block-source`) and a source over a part of a disk (`window.rs`).
 
 ## G28: only LUN 0 of a USB device
 - **Status:** open (plan-goal5 2.1).
