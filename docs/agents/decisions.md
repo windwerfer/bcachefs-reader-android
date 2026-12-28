@@ -6,6 +6,17 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-28: what the app's screen shows for a stick that Android has
+
+Owner decision (Thomas, 2026-12-28), after the eject was seen to work on the tablet (devlog tablet-eject); for step P5 of [plan-partitions](plan-partitions.md):
+
+- The app's own screen shows such a stick: it is plugged in and has a partition that Android can read by itself. There may also be a bcachefs partition on it, which the app
+  cannot see. No notification of ours, as before.
+- A button on that card looks for bcachefs partitions. Only then does the app say that the stick has to be ejected first and left plugged in, with Android's notification named as
+  the way (the shade opens over our app, so nobody has to change between apps). The app waits for the eject, then looks by itself and opens what it finds.
+- With the button there is a checkbox, "Always do this with this stick". It is the choice "always" of the list of known drives: the app then waits for the eject without the button
+  being pressed. Changes the plan, in which this step had no checkbox. The eject itself stays with the user, each time.
+
 ## 2026-12-28: partitions: the Java, the contracts, and a second test stick
 
 Owner decision (Thomas, 2026-12-28), on [plan-partitions](plan-partitions.md), section 7:
