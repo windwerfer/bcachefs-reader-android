@@ -6,7 +6,7 @@ Current state only, at most 60 lines (AGENTS.md section 10). History is in
 ## State
 Goals 1 to 5 are met: a normal app reads a bcachefs USB stick on the owner's tablet and shows it to
 other apps, read-only. The project runs with a manager and workers ([manager.md](docs/agents/manager.md)).
-`main` has D9, check A and tests for the faults that nothing noticed, since 2026-12-26: all 9 gates and the licences passed here on 3f6d5ef.
+`main` has D9, check A and tests for the faults that nothing noticed, since 2026-12-26, and since 2026-12-28 folders with many snapshots.
 Look at GitHub's own checks and SonarCloud for the newest push.
 
 - **On `main`, reviewed and tested:** D1 to D6, D8 and D9 (the notifications; D5: damage told in other apps' lists; D6 and D8: the rescue, a place of its own in the Files app), D12 ("Open unverified files too"), S1 to S6: the app's own
@@ -26,8 +26,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 - **On the tablet:** the debug app of 3f6d5ef, left there on 2026-12-28; the next script removes it.
 
 ## Exact next step
-1. Under way since 2026-12-28: (a) local `main` (59dc832: folders with many snapshots, the image kind `snapshots`, the app's name) is reviewed and on
-   `test/snapshots-and-name`; the second cloud computer runs all gates on it: if they pass, push `main`, delete nothing. (b) A worker in
+1. Under way since 2026-12-28: (a) `main` (folders with many snapshots, the image kind `snapshots`, the app's name) passed all 9 gates and the licences on the second cloud
+   computer (59dc832) and is pushed: look at GitHub's checks and SonarCloud. (b) A worker in
    `/var/tmp/abfs/wt-names`, branch `names`, cures the review of the notification for a stick that nobody can read (above all: give it back after every failure;
    shorten the 5 s wait before a bcachefs stick opens). Then gates, `main`. (c) The first cloud computer: sticks pulled out once and twice; patches in folder
    `journal/` of the exchange artifact; the manager decides on two proposals.
