@@ -107,3 +107,5 @@ commands are set by the goal 6 plan, not yet written.
   far back `journal_rewind` goes and whether it works read-only.
 - Later, wanted by the owner (2026-12-23), after the recovery of damaged files, no priority: getting deleted files back,
   by the same way as the older state ([decision](docs/agents/decisions.md)). Read only, like everything else.
+- Later, wanted by the owner (2026-12-28), no priority: from one picture on the stick to the next in the picture viewer. First to find out: what a viewer
+  that the Files app opens gets to see of the folder, and whether our app can help without a viewer of its own.
