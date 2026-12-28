@@ -32,6 +32,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    Here: a worker in `/var/tmp/abfs/wt-names`, branch `names`: the name, and the notification for a stick that nobody can read (decisions of 2026-12-28).
 2. The tablet again (not reached on 2026-12-25: connection refused; the owner was asked for wireless debugging and for a yes to the run), `scripts/ui-smoke.sh` (tablet unlocked, no stick; it has to be unlocked once near the end). Then with the owner: D5, D8 and
    D9 in the Files app with a damaged image or a stick, light and dark (G38).
+   After the work under way is on `main`: the package name `io.github.windwerfer.bcachefsreader`, then tell the owner to rename the repository to
+   `bcachefs-reader-android` on GitHub, then links, scripts, push and backup commands, SonarCloud (decision of 2026-12-28).
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
@@ -39,7 +41,6 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 ## Questions to the owner
 1. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right? To be looked at with the owner in the tablet run.
 2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
-3. The package name `io.github.windwerfer.bcachefsreader` with the rename of the repository (decision of 2026-12-28): recommended, before the first release.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 

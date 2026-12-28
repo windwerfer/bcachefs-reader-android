@@ -12,8 +12,8 @@ Owner decision (Thomas, 2026-12-28), changes "the repository keeps its name" in 
 `bcachefs-reader-android`, so that it matches the app, bcachefs reader, and has the system at its end, as there are three readers. The owner renames it on
 GitHub; the manager then adapts links, scripts and SonarCloud. Not before the work under way is on `main`.
 
-Proposed by the manager with it, to be confirmed by the owner before it is done: the app's package name changes too, from `org.androidbcachefs` to
-`io.github.windwerfer.bcachefsreader`, before the first release, as it cannot change after one.
+Confirmed by the owner the same day: the app's package name changes with it, from `org.androidbcachefs` to `io.github.windwerfer.bcachefsreader`,
+before the first release, as it cannot change after one.
 
 ## 2026-12-28: a notification for a stick that nobody can read, the name, and the order of the next work
 
