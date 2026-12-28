@@ -33,8 +33,9 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    `journal/` of the exchange artifact; the manager decides on two proposals.
 2. The tablet is reached over Wi-Fi again. With the owner: D5, D8 in the Files app with a damaged image,
    light and dark (G38); an exFAT and an Apple stick once `names` is on `main`; `scripts/ui-smoke.sh` again, for d.
+   Later, once that passed on the tablet: the same with sticks on the owner's second device, a Xiaomi phone (owner, 2026-12-28); say before what is installed and shown.
    After the work under way is on `main`: the package name `io.github.windwerfer.bcachefsreader`, then tell the owner to rename the repository to
-   `bcachefs-reader-android` on GitHub, then links, scripts, push and backup commands, SonarCloud (decision of 2026-12-28).
+   `bcachefs-reader-android` on GitHub, then links, scripts, push and backup commands, SonarCloud (decision of 2026-12-28); and the README's first lines and GitHub's description say that it is not an official part of bcachefs.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
