@@ -39,7 +39,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    before it goes in), P3, P5 with the screen the owner decided.
    P4, first half, seen on the tablet (devlog tablet-eject): an ejected stick stays in Android's list and reachable. The owner ejects with the button in Android's notification.
    **Week from the owner's next quota on:** the decision "we do not repair bcachefs" (2026-12-28): all 21 patches stay for now; one run of the damage tests in the cloud without 0011
-   to 0021, then the owner decides which stay; 0021 stays (2026-12-29). The run looks above all for content that is wrong or missing with no warning (0014, 0016, 0017); 0020: question 3; the rest goes with the next move of the pin. No new engine patch.
+   to 0021, then the owner decides which stay; 0021 stays (2026-12-29). The run looks above all for content that is wrong or missing with no warning (0014, 0016, 0017); 0020 goes with the next move of the pin (2026-12-29); the rest goes with the next move of the pin. No new engine patch.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
@@ -47,9 +47,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 ## Questions to the owner
 1. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right? To be looked at with the owner in the tablet run.
 2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
-3. Asked on 2026-12-29, after the owner's rules for all three readers ("How we speak" and files that cannot be verified, kept outside the repository): such files open without a setting
-   and are listed once; those in which a loss could go unnoticed open too, marked "parts may be missing"; patch 0020 goes if the run shows nothing unexpected; 0021 is the next report.
-   First a list of all our messages for the owner. Also open: a trial of the engine in a process of its own, after the partitions. Nothing of it is decided for this app or built.
+3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream; a trial of the engine in a process of its own, after the partitions.
+   Decided that day (decisions.md), not built: files that cannot be verified open and are listed once. First a list of all our messages for the owner, also the one about files without checksums, if there is one.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 

@@ -6,6 +6,18 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-29: files that cannot be verified open, and it is said once
+
+Owner decision (Thomas, 2026-12-29), for all three readers; it replaces "An option 'Open unverified files too'" (2026-12-23) and "unverified files open only when the user has allowed it" (2026-12-24).
+A file that reads well, but whose part of the disk's index is damaged, opens under its own name without a setting. The app says it once, with a list of these files apart from the damaged ones: "Part of
+the disk's index is damaged. 312 files were opened that could not be checked." If the damaged part is a folder's list or the list of files itself, it ends "..., and files may be missing." Files in which a
+piece could be missing unnoticed are treated the same, with no mark of their own. A file known to be damaged stays closed and named. Our messages say what happened, not what we suspect, and what the
+user can do. Not built yet: first a list of all our messages for the owner; the contracts change with the code.
+
+## 2026-12-29: patch 0020 goes with the next move of the pin
+
+Owner decision (Thomas, 2026-12-29): it is taken out then and kept outside the repository; if a user reports the fault, it comes back.
+
 ## 2026-12-29: patch 0021 stays for now
 
 Owner decision (Thomas, 2026-12-29), an exception to the entry below: patch 0021 stays until it has been reported upstream. A USB stick pulled out while it is written to is
