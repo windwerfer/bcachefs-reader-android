@@ -799,12 +799,12 @@ fn the_report_that_is_shared_is_the_one_that_was_read() {
         (
             texts::REPORT_DEFAULT,
             abfs_ui::Form::Default,
-            "androidbcachefs: report\n",
+            "bcachefs reader: report\n",
         ),
         (
             texts::REPORT_FULL,
             abfs_ui::Form::Full,
-            "androidbcachefs: full report\n",
+            "bcachefs reader: full report\n",
         ),
     ] {
         test.press(form);
