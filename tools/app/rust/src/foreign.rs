@@ -4,6 +4,7 @@
 //! opened (docs/gaps.md G27).
 //! Where each mark is, where that is written down and what counts if there are several: that section.
 
+use abfs_block_source::table::{self, Kind as Type, LOOKED_INTO_MAX, PROTECTIVE};
 use abfs_fs_read::Error;
 use abfs_ui::texts;
 use bcachefs_kernel::os::block_source::{BlockSource, SourceError};
@@ -20,10 +21,6 @@ const BTRFS_BYTES: usize = 512;
 
 /// The unit of an MBR entry's start, at least: a disk of larger sectors counts in those.
 const SECTOR_BYTES: u64 = 512;
-const TABLE_AT: usize = 446;
-const ENTRY_BYTES: usize = 16;
-/// The type of the MBR entry that covers a disk with a GPT.
-const PROTECTIVE: u8 = 0xee;
 /// MBR entries that hold no filesystem of the user's: extended ones, which only lead to others, and EFI's.
 const NOT_LOOKED_AT: [u8; 4] = [0x05, 0x0f, 0x85, 0xef];
 /// MBR entries of the types that Android opens (vold's `Disk::readPartitions`), whatever is in them.
@@ -37,12 +34,6 @@ const BASIC_DATA: [u8; 16] = [
 const EFI_SYSTEM: [u8; 16] = [
     0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b,
 ];
-/// The bytes of a GPT's entry: more are allowed, and nobody makes them.
-const GPT_ENTRY_BYTES: usize = 128;
-/// The most entries of a GPT, and of those in use the most that are looked into.
-const GPT_ENTRIES_MAX: usize = 128;
-const LOOKED_INTO_MAX: usize = 16;
-
 /// BitLocker's identifiers as on the disk: the usual one, and that of "used disk space only".
 const BITLOCKER_IDS: [[u8; 16]; 2] = [
     [
@@ -317,38 +308,19 @@ impl Start {
     /// but not in the boot sector of a filesystem, where FAT's formatter writes one for Windows
     /// (`mkfs.fat --mbr`).
     fn partitions(&self) -> Vec<(u8, u32)> {
-        let entries = [0, 1, 2, 3].map(|i| TABLE_AT + i * ENTRY_BYTES);
-        let is_table = |at: &usize| matches!(self.bytes[*at], 0 | 0x80);
-        if !self.is_boot_sector() || !entries.iter().all(is_table) {
-            return Vec::new();
-        }
         let in_boot_sector = self.boot_sector_of().is_some();
-        let is_partition = |at: &usize| {
-            let (kind, first, sectors) =
-                (self.bytes[at + 4], self.le32(at + 8), self.le32(at + 12));
-            let begin = u64::from(first) * SECTOR_BYTES;
-            let of_boot_sector = first == 0 && in_boot_sector;
-            kind != 0 && sectors != 0 && !of_boot_sector && begin < self.size
+        let is_partition = |entry: &table::MbrEntry| {
+            let begin = u64::from(entry.first) * SECTOR_BYTES;
+            let of_boot_sector = entry.first == 0 && in_boot_sector;
+            !of_boot_sector && begin < self.size
         };
-        let there = entries.into_iter().filter(is_partition);
-        there
-            .map(|at| (self.bytes[at + 4], self.le32(at + 8)))
-            .collect()
-    }
-
-    /// Where a GPT's header is: in the second sector, of 512 or 4096 bytes.
-    fn gpt_header(&self) -> Option<usize> {
-        [512, 4096]
-            .into_iter()
-            .find(|at| self.has(*at, b"EFI PART"))
+        let entries = table::mbr_entries(&self.bytes).into_iter();
+        let there = entries.filter(is_partition);
+        there.map(|entry| (entry.kind, entry.first)).collect()
     }
 
     fn has_gpt_header(&self) -> bool {
-        self.gpt_header().is_some()
-    }
-
-    fn le64(&self, at: usize) -> u64 {
-        u64::from(self.le32(at)) | u64::from(self.le32(at + 4)) << 32
+        table::gpt_sector(&self.bytes).is_some()
     }
 
     /// The partitions that may hold the user's files; those that are on the disk.
@@ -373,35 +345,16 @@ impl Start {
         Ok(places)
     }
 
+    /// Those of a GPT, also of one that is damaged, as far as its first copy leads to them.
     fn gpt_places(&self, source: &dyn BlockSource) -> Result<Vec<Place>, SourceError> {
-        // A sector of the size with which the table was made.
-        let Some(sector) = self.gpt_header() else {
-            return Ok(Vec::new());
+        let entries = table::gpt_entries_unchecked(source, &self.bytes)?;
+        let looked = entries.iter();
+        let looked = looked.filter(|entry| entry.kind != Type::Gpt(EFI_SYSTEM));
+        let place = |entry: &table::Entry| Place {
+            begin: entry.start,
+            is_androids: entry.kind == Type::Gpt(BASIC_DATA),
         };
-        let entries = (self.le32(sector + 80) as usize).min(GPT_ENTRIES_MAX);
-        let mut table = vec![0; entries * GPT_ENTRY_BYTES];
-        let at = self.le64(sector + 72).checked_mul(sector as u64);
-        let end = at.and_then(|at| at.checked_add(table.len() as u64));
-        let is_there = end.is_some_and(|end| end <= self.size);
-        let (Some(at), true) = (at, is_there) else {
-            return Ok(Vec::new());
-        };
-        if self.le32(sector + 84) as usize != GPT_ENTRY_BYTES || table.is_empty() {
-            return Ok(Vec::new());
-        }
-        source.read_at(at, &mut table)?;
-        let is_used =
-            |entry: &&[u8; GPT_ENTRY_BYTES]| entry[..16] != [0; 16] && entry[..16] != EFI_SYSTEM;
-        let place = |entry: &[u8; GPT_ENTRY_BYTES]| {
-            let first = entry[32..40].iter().rev();
-            let first = first.fold(0, |all, byte| all << 8 | u64::from(*byte));
-            Some(Place {
-                begin: first.checked_mul(sector as u64)?,
-                is_androids: entry[..16] == BASIC_DATA,
-            })
-        };
-        let (table, _) = table.as_chunks::<GPT_ENTRY_BYTES>();
-        Ok(table.iter().filter(is_used).filter_map(place).collect())
+        Ok(looked.map(place).collect())
     }
 
     /// What a partition with this start holds, if it is known; @androids for whether Android takes its type.
