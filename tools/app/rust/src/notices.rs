@@ -662,8 +662,10 @@ mod tests {
         assert_eq!(test.refused(&snapshot), texts::STICK_UNREAD, "another one");
         snapshot.sticks.remove(0);
         assert_eq!(test.refused(&snapshot), "", "that of the other one stays");
-        snapshot.sticks.clear();
+        // Android opened a disk after all.
+        snapshot.sticks[0].reader = Reader::Android;
         assert_eq!(test.refused(&snapshot), "gone");
+        assert_eq!(test.refused(&snapshot), "");
     }
 
     #[test]

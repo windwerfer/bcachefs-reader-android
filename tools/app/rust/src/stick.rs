@@ -19,6 +19,8 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
 /// The same after we gave a disk back, before the user is told that nobody can read it. Nobody waits for it.
 pub(crate) const GRACE: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// How often a stick that is on the screen is thought of again: whether Android opened a disk since.
+const SLOWLY: Duration = Duration::from_secs(5);
 
 /// How it is seen whether Android has a USB disk open, and how long it is waited for.
 #[derive(Debug, Clone, Copy)]
@@ -26,6 +28,7 @@ pub(crate) struct Android {
     pub has_one: fn() -> bool,
     pub patience: Duration,
     pub grace: Duration,
+    pub slowly: Duration,
 }
 
 impl Android {
@@ -33,6 +36,7 @@ impl Android {
         has_one: android_has_one,
         patience: PATIENCE,
         grace: GRACE,
+        slowly: SLOWLY,
     };
 }
 

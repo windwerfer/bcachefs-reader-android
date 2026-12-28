@@ -274,38 +274,82 @@ fn open_taken(
     })
 }
 
-/// @stick shown until its device, which @usb is, is unplugged; and if it is not known who reads it, that
-/// found out: [`Android::grace`] later nobody does.
+/// @stick shown until its device, which @usb is, is unplugged, and kept true meanwhile by a thread: the one that
+/// the device has already, if it was left to Android before.
 #[cfg(any(target_os = "android", target_os = "linux"))]
 fn follow(usb: impl Device, stick: Stick, android: Android) {
-    /// The wait has no end but the unplug: only how often it begins anew.
-    const LONG: Duration = Duration::from_secs(3600);
     let device = stick.device.clone();
-    let reader = stick.reader;
     forget(&device);
     {
         let mut shown = shown();
         shown.failure = None;
         shown.sticks.push(stick);
     }
+    let mut followed = followed();
+    if followed.contains(&device) {
+        return;
+    }
     let name = device.clone();
     let follows = std::thread::Builder::new().name("abfs-stick".into());
-    let follows = follows.spawn(move || {
-        if reader == Reader::NotKnown {
-            let is_gone_within = |limit| usb.is_gone_within(limit);
-            match stick::wait(android.grace, is_gone_within, android.has_one) {
-                Seen::Opened => read_by(&name, Reader::Android),
-                Seen::NotOpened => read_by(&name, Reader::Nobody),
-                Seen::Unplugged => {}
-            }
+    match follows.spawn(move || until_forgotten(&usb, &name, android)) {
+        Ok(_) => followed.push(device),
+        Err(e) => {
+            // Without it a notification would stay after the unplug.
+            log(Priority::Warn, &format!("{device}: not followed: {e}"));
+            forget(&device);
         }
-        while !usb.is_gone_within(LONG) {}
-        forget(&name);
-    });
-    if let Err(e) = follows {
-        // Without it a notification would stay after the unplug.
-        log(Priority::Warn, &format!("{device}: not followed: {e}"));
-        forget(&device);
+    }
+}
+
+/// The devices that a thread follows.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn followed() -> MutexGuard<'static, Vec<String>> {
+    static FOLLOWED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Follows the stick @device, which @usb is, as long as it is one that is not ours. Who reads it if that is not
+/// known: [`Android::grace`] later nobody does, until Android opens a disk after all.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn until_forgotten(usb: &impl Device, device: &str, android: Android) {
+    let reader = || {
+        let shown = shown();
+        let stick = shown.sticks.iter().find(|s| s.device == device);
+        stick.map(|stick| stick.reader)
+    };
+    let is_gone_within = |limit| usb.is_gone_within(limit);
+    loop {
+        let is_gone = match reader() {
+            Some(Reader::Android) => is_gone_within(android.slowly),
+            Some(Reader::NotKnown) => {
+                let seen = stick::wait(android.grace, is_gone_within, android.has_one);
+                match seen {
+                    Seen::Opened => read_by(device, Reader::Android),
+                    Seen::NotOpened => read_by(device, Reader::Nobody),
+                    Seen::Unplugged => {}
+                }
+                seen == Seen::Unplugged
+            }
+            Some(Reader::Nobody) => {
+                let is_gone = is_gone_within(android.slowly);
+                if !is_gone && (android.has_one)() {
+                    read_by(device, Reader::Android);
+                }
+                is_gone
+            }
+            None => {
+                let mut followed = followed();
+                // Not if it was left to Android again in between.
+                if reader().is_none() {
+                    followed.retain(|name| name != device);
+                    return;
+                }
+                false
+            }
+        };
+        if is_gone {
+            forget(device);
+        }
     }
 }
 
@@ -851,6 +895,7 @@ mod tests {
         has_one: || false,
         patience: Duration::ZERO,
         grace: Duration::ZERO,
+        slowly: Duration::from_millis(1),
     };
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -1197,6 +1242,53 @@ mod tests {
                 assert_eq!(stick(&format!("usb:{name}")), None, "{name}");
             }
         }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_that_android_opens_later_is_not_called_unreadable_any_more() {
+        use std::sync::atomic::AtomicBool;
+        static HAS_ONE: AtomicBool = AtomicBool::new(false);
+        let android = Android {
+            has_one: || HAS_ONE.load(Ordering::SeqCst),
+            ..NO_ANDROID
+        };
+        let usb = Fake::new(&[(32, b"NXSB"), (36, &4096u32.to_le_bytes())]);
+        open_usb_beside(android, usb.clone(), "later").unwrap_err();
+        let is = |reader| stick("usb:later").is_some_and(|s| s.reader == reader);
+        assert!(comes_true(|| is(Reader::Nobody)));
+        // The user let Android format it.
+        HAS_ONE.store(true, Ordering::SeqCst);
+        assert!(comes_true(|| is(Reader::Android)));
+        usb.asked().is_unplugged = true;
+        assert!(comes_true(|| stick("usb:later").is_none()));
+        assert_eq!(usb.counts(), (1, 1));
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_has_one_thread_however_often_the_app_is_started() {
+        let has_it = Android {
+            has_one: || true,
+            ..NO_ANDROID
+        };
+        let usb = Fake::exfat();
+        for _ in 0..5 {
+            open_usb_beside(has_it, usb.clone(), "often").unwrap_err();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // This thread asks for no unplug: Android has the disk at the first look.
+        assert_eq!(usb.asked().waited.len(), 1);
+        assert_eq!(usb.counts(), (0, 0));
+        // It ends when the stick is ours to look at, and a later one can have its own.
+        forget("usb:often");
+        let is_followed = || followed().contains(&"usb:often".to_string());
+        assert!(comes_true(|| !is_followed()));
+        open_usb_beside(has_it, usb.clone(), "often").unwrap_err();
+        assert!(is_followed());
+        usb.asked().is_unplugged = true;
+        assert!(comes_true(|| !is_followed()));
+        assert_eq!(stick("usb:often"), None);
     }
 
     /// Runs itself in a process of its own, as the engine stops for all.
