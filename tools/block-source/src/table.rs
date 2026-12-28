@@ -76,6 +76,9 @@ impl Entry {
 pub enum Wrong {
     /// It starts or ends past the end of the disk.
     PastTheDisk,
+    /// It does not start or end with a logical block of the disk, as [`crate::Window`] asks for: the table
+    /// was made with smaller blocks.
+    NotWholeBlocks,
     /// It has bytes in common with another one: the table contradicts itself.
     Overlaps,
     /// An extended one, which only leads to others: those are not looked for.
@@ -99,12 +102,15 @@ pub enum Damage {
     HeaderChecksum,
     /// The header is of another place on the disk.
     HeaderPlace(u64),
-    /// Entries of another size than all tools make.
+    /// Entries of another size than all tools make: not supported.
     EntrySize(u32),
+    /// More than are read: not supported.
     TooManyEntries(u32),
     /// The entries are not on the disk.
     EntriesPlace,
     EntriesChecksum,
+    /// It is of another table than the first copy, whose header is right: an old one.
+    AnotherTable,
     /// It could not be read.
     Unread(SourceError),
 }
@@ -116,32 +122,47 @@ pub enum Scheme {
     Mbr,
     /// A GPT, by its first copy.
     Gpt,
-    /// A GPT, by the copy at the end of the disk, and why not by the first.
+    /// A GPT, by the copy at the end of the disk, and why not by the first, whose header is right and
+    /// of the same table.
     GptLastCopy(Damage),
+    /// A GPT, by the copy at the end of the disk alone, and what is wrong with the header of the first:
+    /// it may be from an earlier use of the disk.
+    GptMaybeOld(Damage),
+    /// A GPT that is right as far as is known, but of a kind that is not read: it has no partitions.
+    GptUnsupported(Damage),
     /// A GPT of which neither copy is right: it has no partitions.
     GptDamaged { first: Damage, last: Damage },
+}
+
+/// Whether the partitions of a table are those of the disk's present use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Age {
+    Present,
+    /// They may be from an earlier use: whoever opens one has to say so.
+    MaybeOld,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
     pub scheme: Scheme,
-    /// In the order of the table, at most [`LOOKED_INTO_MAX`]. Entries without a length and those
-    /// that start with the disk are not among them.
-    pub partitions: Vec<Partition>,
+    partitions: Vec<Partition>,
     /// How many more there are.
     pub left_out: usize,
 }
 
 impl Table {
-    fn of(scheme: Scheme, mut entries: Vec<Entry>, disk_bytes: u64) -> Table {
+    fn of(scheme: Scheme, mut entries: Vec<Entry>, disk: &dyn BlockSource) -> Table {
+        let block = u64::from(disk.logical_block_size());
         entries.retain(|entry| entry.bytes != 0 && entry.start != 0);
         let wrong = |at: usize, entry: &Entry| {
-            let is_on_disk = entry.end().is_some_and(|end| end <= disk_bytes);
+            let is_on_disk = entry.end().is_some_and(|end| end <= disk.size());
+            let is_whole = entry.start.is_multiple_of(block) && entry.bytes.is_multiple_of(block);
             let mut others = entries.iter().enumerate().filter(|(i, _)| *i != at);
             let overlaps = others.any(|(_, other)| entry.overlaps(other));
             let is_extended = matches!(entry.kind, Kind::Mbr(kind) if EXTENDED.contains(&kind));
             [
                 (!is_on_disk, Wrong::PastTheDisk),
+                (is_on_disk && !is_whole, Wrong::NotWholeBlocks),
                 (overlaps, Wrong::Overlaps),
                 (is_extended, Wrong::Extended),
             ]
@@ -160,6 +181,16 @@ impl Table {
                 .collect(),
             left_out: entries.len().saturating_sub(LOOKED_INTO_MAX),
         }
+    }
+
+    /// The partitions in the order of the table, at most [`LOOKED_INTO_MAX`], and whether they may be from an
+    /// earlier use of the disk. Entries without a length and those that start with the disk are not among them.
+    pub fn partitions(&self) -> (Age, &[Partition]) {
+        let age = match self.scheme {
+            Scheme::GptMaybeOld(_) => Age::MaybeOld,
+            _ => Age::Present,
+        };
+        (age, &self.partitions)
     }
 
     /// The table of @disk, if its first sector has one. That sector may as well be a filesystem's boot
@@ -186,17 +217,10 @@ impl Table {
                 start: u64::from(entry.first).saturating_mul(block),
                 bytes: u64::from(entry.blocks).saturating_mul(block),
             });
-            return Ok(Some(Table::of(Scheme::Mbr, entries.collect(), disk.size())));
+            return Ok(Some(Table::of(Scheme::Mbr, entries.collect(), disk)));
         }
-        let (scheme, entries) = match gpt_copy(disk, Copy::First) {
-            Ok(entries) => (Scheme::Gpt, entries),
-            Err(first) => match (first, gpt_copy(disk, Copy::Last)) {
-                (first, Ok(entries)) => (Scheme::GptLastCopy(first), entries),
-                (Damage::Unread(e), Err(_)) | (_, Err(Damage::Unread(e))) => return Err(e),
-                (first, Err(last)) => (Scheme::GptDamaged { first, last }, Vec::new()),
-            },
-        };
-        Ok(Some(Table::of(scheme, entries, disk.size())))
+        let (scheme, entries) = read_gpt(disk)?;
+        Ok(Some(Table::of(scheme, entries, disk)))
     }
 }
 
@@ -258,25 +282,64 @@ enum Copy {
     Last,
 }
 
-/// The entries in use of one copy of the GPT of @disk, if all of the copy is right.
-fn gpt_copy(disk: &dyn BlockSource, copy: Copy) -> Result<Vec<Entry>, Damage> {
+/// A copy of a GPT whose header is right.
+struct GptCopy {
+    sector: usize,
+    header: GptHeader,
+    /// Those in use, if they are right too.
+    entries: Result<Vec<Entry>, Damage>,
+}
+
+/// The entries in use of the GPT of @disk, by the copy that counts, and which that is.
+fn read_gpt(disk: &dyn BlockSource) -> Result<(Scheme, Vec<Entry>), SourceError> {
     let mut sectors = GPT_SECTORS;
     // A disk made anew may have an old header where the other size has it.
     sectors.sort_by_key(|sector| *sector as u64 != u64::from(disk.logical_block_size()));
-    let mut damage = Damage::NoHeader;
-    for sector in sectors {
-        match gpt_copy_of(disk, copy, sector) {
-            Ok(entries) => return Ok(entries),
-            Err(Damage::NoHeader) => {}
-            Err(e @ Damage::Unread(_)) => damage = e,
-            Err(e) if damage == Damage::NoHeader => damage = e,
-            Err(_) => {}
+    let (damage, known) = match gpt_copy(disk, Copy::First, &sectors) {
+        Ok(first) => match first.entries {
+            Ok(entries) => return Ok((Scheme::Gpt, entries)),
+            Err(damage) => (damage, Some((first.header, first.sector))),
+        },
+        Err(damage) => (damage, None),
+    };
+    match damage {
+        Damage::Unread(SourceError::Gone) => return Err(SourceError::Gone),
+        // The last copy of the same table is no better.
+        Damage::EntrySize(_) | Damage::TooManyEntries(_) => {
+            return Ok((Scheme::GptUnsupported(damage), Vec::new()));
         }
+        _ => {}
     }
-    Err(damage)
+    let last = match &known {
+        None => gpt_copy(disk, Copy::Last, &sectors).and_then(|last| last.entries),
+        Some((first, sector)) => gpt_copy(disk, Copy::Last, &[*sector]).and_then(|last| {
+            if last.header.is_of_table(first) {
+                last.entries
+            } else {
+                Err(Damage::AnotherTable)
+            }
+        }),
+    };
+    match (damage, last) {
+        (_, Err(Damage::Unread(SourceError::Gone))) => Err(SourceError::Gone),
+        (first, Ok(entries)) if known.is_some() => Ok((Scheme::GptLastCopy(first), entries)),
+        (first, Ok(entries)) => Ok((Scheme::GptMaybeOld(first), entries)),
+        (Damage::Unread(e), Err(_)) | (_, Err(Damage::Unread(e))) => Err(e),
+        (first, Err(last)) => Ok((Scheme::GptDamaged { first, last }, Vec::new())),
+    }
 }
 
-fn gpt_copy_of(disk: &dyn BlockSource, copy: Copy, sector: usize) -> Result<Vec<Entry>, Damage> {
+/// One copy of the GPT of @disk, made in sectors of the first of the sizes @sectors with which there is a
+/// header at all.
+fn gpt_copy(disk: &dyn BlockSource, copy: Copy, sectors: &[usize]) -> Result<GptCopy, Damage> {
+    let copies = sectors
+        .iter()
+        .map(|sector| gpt_copy_of(disk, copy, *sector));
+    let mut there = copies.filter(|copy| !matches!(copy, Err(Damage::NoHeader)));
+    there.next().unwrap_or(Err(Damage::NoHeader))
+}
+
+fn gpt_copy_of(disk: &dyn BlockSource, copy: Copy, sector: usize) -> Result<GptCopy, Damage> {
     let sectors = disk.size() / sector as u64;
     // The MBR, a header and its entries, at the least.
     if sectors < 3 {
@@ -294,11 +357,17 @@ fn gpt_copy_of(disk: &dyn BlockSource, copy: Copy, sector: usize) -> Result<Vec<
     }
     let header = GptHeader::parse(&bytes).ok_or(Damage::NoHeader)?;
     header.check(&bytes, place)?;
-    let table = header.read_entries(disk, sector)?;
-    if crc32(&table) != header.entries_checksum {
-        return Err(Damage::EntriesChecksum);
-    }
-    Ok(gpt_entries(&table, sector))
+    let entries = header.read_entries(disk, sector).and_then(|table| {
+        if crc32(&table) != header.entries_checksum {
+            return Err(Damage::EntriesChecksum);
+        }
+        Ok(gpt_entries(&table, sector))
+    });
+    Ok(GptCopy {
+        sector,
+        header,
+        entries,
+    })
 }
 
 /// The fields of a GPT's header that matter here, places in its sectors.
@@ -306,6 +375,7 @@ struct GptHeader {
     header_bytes: u32,
     checksum: u32,
     place: u64,
+    disk_guid: [u8; 16],
     entries_place: u64,
     entries: u32,
     entry_bytes: u32,
@@ -319,6 +389,7 @@ impl GptHeader {
             header_bytes: le32(header, 12),
             checksum: le32(header, 16),
             place: le64(header, 24),
+            disk_guid: *header[56..].first_chunk()?,
             entries_place: le64(header, 72),
             entries: le32(header, 80),
             entry_bytes: le32(header, 84),
@@ -343,6 +414,19 @@ impl GptHeader {
             return Err(Damage::HeaderPlace(self.place));
         }
         Ok(())
+    }
+
+    /// Whether it is of the same table as the header @other: the other copy's.
+    fn is_of_table(&self, other: &GptHeader) -> bool {
+        let table = |header: &GptHeader| {
+            (
+                header.disk_guid,
+                header.entries,
+                header.entry_bytes,
+                header.entries_checksum,
+            )
+        };
+        table(self) == table(other)
     }
 
     /// The bytes of its entries, on a disk with a GPT made in sectors of @sector bytes.

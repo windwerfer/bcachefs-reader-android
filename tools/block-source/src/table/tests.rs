@@ -91,6 +91,7 @@ fn gpt_of(places: &Places, entries: &[([u8; 16], u64, u64)]) -> Disk {
         put(&mut bytes, at + 12, &92u32.to_le_bytes());
         put(&mut bytes, at + 24, &(header as u64).to_le_bytes());
         put(&mut bytes, at + 32, &(other as u64).to_le_bytes());
+        put(&mut bytes, at + 56, &[5; 16]);
         put(&mut bytes, at + 72, &(table as u64).to_le_bytes());
         put(&mut bytes, at + 80, &(places.entries as u32).to_le_bytes());
         put(&mut bytes, at + 84, &128u32.to_le_bytes());
@@ -159,7 +160,13 @@ fn a_gpt_with_right_checksums_is_trusted() {
             disk.block = block;
             let table = table(&disk);
             assert_eq!(table.scheme, Scheme::Gpt);
-            assert_eq!(seen(&table), seen_two(sector as u64));
+            if sector >= block as usize {
+                assert_eq!(seen(&table), seen_two(sector as u64));
+            } else {
+                let wrong = table.partitions.iter().map(|part| &part.wrong[..]);
+                let wrong: Vec<_> = wrong.collect();
+                assert_eq!(wrong, [[Wrong::NotWholeBlocks]; 2]);
+            }
             assert_eq!(table.partitions[0].entry.kind, Kind::Gpt(LINUX));
             assert_eq!(table.left_out, 0);
             let end = (2 * sector + 128 * 128) as u64;
@@ -194,6 +201,26 @@ fn of_a_hybrid_mbr_only_the_sign_of_a_gpt_counts() {
 }
 
 #[test]
+fn the_sign_of_a_gpt_is_an_entry_that_starts_on_the_disk() {
+    let blocks = (DISK_BYTES / 512) as u32;
+    for number in 1..=4 {
+        let mut disk = two(512);
+        disk.bytes[446..510].fill(0);
+        put_mbr_entry(&mut disk.bytes, number % 4 + 1, 0x83, 100, 10);
+        for (first, scheme) in [
+            (0, Scheme::Gpt),
+            (1, Scheme::Gpt),
+            (blocks - 1, Scheme::Gpt),
+            (blocks, Scheme::Mbr),
+            (u32::MAX, Scheme::Mbr),
+        ] {
+            put_mbr_entry(&mut disk.bytes, number, PROTECTIVE, first, 1);
+            assert_eq!(table(&disk).scheme, scheme, "{first} in {number}");
+        }
+    }
+}
+
+#[test]
 fn a_gpt_without_its_sign_in_the_mbr_is_a_leftover() {
     let mut disk = two(512);
     disk.bytes[..512].fill(0);
@@ -204,74 +231,197 @@ fn a_gpt_without_its_sign_in_the_mbr_is_a_leftover() {
     assert_eq!(seen(&table), [(1, 100 * 512, 10 * 512, &[][..])]);
 }
 
-/// A change of a header's field, where it is and what it becomes, and what is said of it.
-fn header_damages() -> Vec<(usize, Vec<u8>, Damage)> {
+/// What becomes of the table if a field of the first header is changed.
+enum Then {
+    /// The header is not right: the last copy alone counts.
+    MaybeOld(Damage),
+    /// It is, and the last copy is of the same table.
+    LastCopy(Damage),
+    /// It is, and is of another table than the last copy.
+    Damaged(Damage),
+    Unsupported(Damage),
+}
+
+/// A change of a header's field: where it is, what it becomes, and what follows.
+fn header_changes(sector: usize) -> Vec<(usize, Vec<u8>, Then)> {
     let le32 = |n: u32| n.to_le_bytes().to_vec();
     let le64 = |n: u64| n.to_le_bytes().to_vec();
+    let size = |n: u32| (12, le32(n), Then::MaybeOld(Damage::HeaderSize(n)));
     vec![
-        (0, b"EFI PARS".to_vec(), Damage::NoHeader),
-        (12, le32(91), Damage::HeaderSize(91)),
-        (12, le32(4097), Damage::HeaderSize(4097)),
-        (12, le32(u32::MAX), Damage::HeaderSize(u32::MAX)),
-        (24, le64(7), Damage::HeaderPlace(7)),
-        (72, le64(u64::MAX), Damage::EntriesPlace),
-        (72, le64(u64::MAX / 512), Damage::EntriesPlace),
-        (72, le64(DISK_BYTES as u64), Damage::EntriesPlace),
-        (80, le32(129), Damage::TooManyEntries(129)),
-        (80, le32(u32::MAX), Damage::TooManyEntries(u32::MAX)),
-        (80, le32(127), Damage::EntriesChecksum),
-        (84, le32(256), Damage::EntrySize(256)),
-        (84, le32(0), Damage::EntrySize(0)),
+        (0, b"EFI PARS".to_vec(), Then::MaybeOld(Damage::NoHeader)),
+        size(0),
+        size(91),
+        size(sector as u32 + 1),
+        size(u32::MAX),
+        (24, le64(7), Then::MaybeOld(Damage::HeaderPlace(7))),
+        (72, le64(u64::MAX), Then::LastCopy(Damage::EntriesPlace)),
+        (
+            72,
+            le64(u64::MAX / 512),
+            Then::LastCopy(Damage::EntriesPlace),
+        ),
+        (
+            72,
+            le64(DISK_BYTES as u64),
+            Then::LastCopy(Damage::EntriesPlace),
+        ),
+        (72, le64(9), Then::LastCopy(Damage::EntriesChecksum)),
+        (80, le32(127), Then::Damaged(Damage::EntriesChecksum)),
+        (88, le32(1), Then::Damaged(Damage::EntriesChecksum)),
+        (
+            80,
+            le32(129),
+            Then::Unsupported(Damage::TooManyEntries(129)),
+        ),
+        (
+            80,
+            le32(u32::MAX),
+            Then::Unsupported(Damage::TooManyEntries(u32::MAX)),
+        ),
+        (84, le32(256), Then::Unsupported(Damage::EntrySize(256))),
+        (84, le32(0), Then::Unsupported(Damage::EntrySize(0))),
     ]
 }
 
 #[test]
-fn the_last_copy_counts_if_the_first_is_wrong_and_none_if_both_are() {
+fn which_copy_counts() {
     for sector in [512, 4096] {
         let places = places(sector);
-        let spoil = |disk: &mut Disk, last: bool, at: usize, field: &[u8]| {
+        let change = |disk: &mut Disk, last: bool, at: usize, field: &[u8]| {
             put(&mut disk.bytes, places.header_at(last) + at, field);
             // The number itself is what is wrong, not the checksum.
             places.sign_header(&mut disk.bytes, last);
         };
-        for (at, field, damage) in header_damages() {
+        for (at, field, then) in header_changes(sector) {
             let mut disk = two(sector);
-            spoil(&mut disk, true, at, &field);
+            change(&mut disk, true, at, &field);
             let is = table(&disk);
             assert_eq!(is.scheme, Scheme::Gpt, "the last copy is not needed");
 
             let mut disk = two(sector);
-            spoil(&mut disk, false, at, &field);
+            change(&mut disk, false, at, &field);
             let is = table(&disk);
-            assert_eq!(is.scheme, Scheme::GptLastCopy(damage.clone()));
-            assert_eq!(seen(&is), seen_two(sector as u64));
+            let (scheme, age) = match &then {
+                Then::MaybeOld(first) => (Scheme::GptMaybeOld(first.clone()), Age::MaybeOld),
+                Then::LastCopy(first) => (Scheme::GptLastCopy(first.clone()), Age::Present),
+                Then::Damaged(first) => {
+                    let (first, last) = (first.clone(), Damage::AnotherTable);
+                    (Scheme::GptDamaged { first, last }, Age::Present)
+                }
+                Then::Unsupported(first) => (Scheme::GptUnsupported(first.clone()), Age::Present),
+            };
+            assert_eq!(is.scheme, scheme);
+            assert_eq!(is.partitions(), (age, &is.partitions[..]));
+            let counts = matches!(then, Then::MaybeOld(_) | Then::LastCopy(_));
+            let expected = if counts {
+                seen_two(sector as u64)
+            } else {
+                Vec::new()
+            };
+            assert_eq!(seen(&is), expected);
 
-            spoil(&mut disk, true, at, &field);
+            change(&mut disk, true, at, &field);
             let is = table(&disk);
-            let (first, last) = (damage.clone(), damage);
-            assert_eq!(is.scheme, Scheme::GptDamaged { first, last });
+            let scheme = match then {
+                Then::MaybeOld(damage) | Then::LastCopy(damage) | Then::Damaged(damage) => {
+                    let (first, last) = (damage.clone(), damage);
+                    Scheme::GptDamaged { first, last }
+                }
+                Then::Unsupported(damage) => Scheme::GptUnsupported(damage),
+            };
+            assert_eq!(is.scheme, scheme);
             assert_eq!(seen(&is), []);
         }
     }
 }
 
 #[test]
+fn a_last_copy_of_another_table_does_not_stand_in_for_a_right_header() {
+    let places = places(512);
+    let entries = places.entries_at(false);
+    // Another disk GUID, or other entries, each right in itself.
+    for at in [places.header_at(true) + 56, places.entries_at(true) + 32] {
+        let mut disk = two(512);
+        disk.bytes[at] ^= 1;
+        places.sign(&mut disk.bytes, true);
+        disk.bytes[entries] ^= 1;
+        let is = table(&disk);
+        let (first, last) = (Damage::EntriesChecksum, Damage::AnotherTable);
+        assert_eq!(is.scheme, Scheme::GptDamaged { first, last });
+        assert_eq!(seen(&is), []);
+        // Without the first header nobody can tell.
+        disk.bytes[places.header_at(false)] = 0;
+        assert_eq!(table(&disk).partitions().0, Age::MaybeOld);
+    }
+}
+
+#[test]
 fn a_byte_that_a_checksum_covers() {
     let places = places(512);
-    for (at, damage) in [
-        (places.header_at(false) + 40, Damage::HeaderChecksum),
-        (places.header_at(false) + 16, Damage::HeaderChecksum),
-        (places.entries_at(false), Damage::EntriesChecksum),
-        (places.entries_at(false) + 32, Damage::EntriesChecksum),
-        (
-            places.entries_at(false) + 128 * 128 - 1,
-            Damage::EntriesChecksum,
-        ),
+    let (header, entries) = (places.header_at(false), places.entries_at(false));
+    let of_header = Scheme::GptMaybeOld(Damage::HeaderChecksum);
+    let of_entries = Scheme::GptLastCopy(Damage::EntriesChecksum);
+    for (at, scheme) in [
+        (header + 40, &of_header),
+        (header + 16, &of_header),
+        (entries, &of_entries),
+        (entries + 32, &of_entries),
+        (entries + 128 * 128 - 1, &of_entries),
     ] {
         let mut disk = two(512);
         disk.bytes[at] ^= 1;
-        assert_eq!(table(&disk).scheme, Scheme::GptLastCopy(damage), "{at}");
+        assert_eq!(table(&disk).scheme, *scheme, "{at}");
     }
+}
+
+#[test]
+fn a_header_larger_than_usual_has_its_checksum_over_all_of_it() {
+    for sector in [512, 4096] {
+        for size in [93, 200, sector] {
+            let mut disk = two(sector);
+            put(&mut disk.bytes, sector + 12, &(size as u32).to_le_bytes());
+            disk.bytes[sector + size - 1] = 1;
+            put(&mut disk.bytes, sector + 16, &[0; 4]);
+            let checksum = crc32(&disk.bytes[sector..sector + size]);
+            put(&mut disk.bytes, sector + 16, &checksum.to_le_bytes());
+            assert_eq!(table(&disk).scheme, Scheme::Gpt, "{size} of {sector}");
+            disk.bytes[sector + size - 1] = 2;
+            let is = Scheme::GptMaybeOld(Damage::HeaderChecksum);
+            assert_eq!(table(&disk).scheme, is, "{size} of {sector}");
+        }
+    }
+}
+
+#[test]
+fn the_other_size_counts_only_without_any_header_at_the_disks_own() {
+    let old = Places {
+        sector: 512,
+        entries: 8,
+    };
+    let old_disk = gpt_of(&old, &[(LINUX, 80, 87)]);
+    // The first copy: the old one has the header at 512, the disk's own at 4096 is damaged.
+    let mut disk = two(4096);
+    disk.bytes[512..2048].copy_from_slice(&old_disk.bytes[512..2048]);
+    disk.bytes[4096 + 40] ^= 1;
+    let is = table(&disk);
+    assert_eq!(is.scheme, Scheme::GptMaybeOld(Damage::HeaderChecksum));
+    assert_eq!(seen(&is), seen_two(4096));
+    disk.bytes[4096] = 0;
+    assert_eq!(table(&disk).scheme, Scheme::Gpt, "the old one");
+    assert_eq!(seen(&table(&disk)), [(1, 80 * 512, 8 * 512, &[][..])]);
+
+    // The last copy: both are there, then the disk's own is damaged, then it is gone.
+    let mut disk = two(4096);
+    disk.bytes[4096] = 0;
+    let from = old.entries_at(true);
+    disk.bytes[from..].copy_from_slice(&old_disk.bytes[from..]);
+    assert_eq!(seen(&table(&disk)), seen_two(4096));
+    let own = places(4096).header_at(true);
+    disk.bytes[own + 40] ^= 1;
+    let (first, last) = (Damage::NoHeader, Damage::HeaderChecksum);
+    assert_eq!(table(&disk).scheme, Scheme::GptDamaged { first, last });
+    disk.bytes[own] = 0;
+    assert_eq!(seen(&table(&disk)), [(1, 80 * 512, 8 * 512, &[][..])]);
 }
 
 #[test]
@@ -280,32 +430,52 @@ fn a_copy_that_cannot_be_read() {
     for sector in [512, 4096] {
         let places = places(sector);
         for part in [Places::header_at, Places::entries_at] {
-            let bad = |last| {
+            let is_header = part(&places, false) == places.header_at(false);
+            let bad = |last, e: &SourceError| {
                 let at = part(&places, last) as u64;
                 (at..at + 1, e.clone())
             };
             let mut disk = two(sector);
-            disk.bad = vec![bad(true)];
+            disk.bad = vec![bad(true, &e)];
             assert_eq!(table(&disk).scheme, Scheme::Gpt);
-            disk.bad = vec![bad(false)];
+            disk.bad = vec![bad(false, &e)];
             let is = table(&disk);
-            assert_eq!(is.scheme, Scheme::GptLastCopy(Damage::Unread(e.clone())));
+            let unread = Damage::Unread(e.clone());
+            let scheme = if is_header {
+                Scheme::GptMaybeOld(unread)
+            } else {
+                Scheme::GptLastCopy(unread)
+            };
+            assert_eq!(is.scheme, scheme);
             assert_eq!(seen(&is), seen_two(sector as u64));
-            // Neither: that is a failed read, whatever is wrong with the other copy.
-            disk.bad = vec![bad(false), bad(true)];
-            assert_eq!(Table::read(&disk), Err(e.clone()));
-            for last in [false, true] {
-                let mut disk = two(sector);
-                disk.bytes[places.header_at(!last)] = 0;
-                disk.bad = vec![bad(last)];
-                assert_eq!(Table::read(&disk), Err(e.clone()));
+            // Neither: the first one's error, but a disk that is gone before all.
+            let (gone, refused) = (SourceError::Gone, SourceError::Refused);
+            for (first, last, is) in [
+                (&e, &refused, &e),
+                (&refused, &e, &refused),
+                (&e, &gone, &gone),
+                (&gone, &e, &gone),
+            ] {
+                disk.bad = vec![bad(false, first), bad(true, last)];
+                assert_eq!(Table::read(&disk), Err(is.clone()));
             }
+            // That is a failed read, whatever is wrong with the other copy.
+            for e in [&e, &gone] {
+                for last in [false, true] {
+                    let mut disk = two(sector);
+                    disk.bytes[places.header_at(!last)] = 0;
+                    disk.bad = vec![bad(last, e)];
+                    assert_eq!(Table::read(&disk), Err(e.clone()));
+                }
+            }
+            disk.bad = vec![bad(false, &gone)];
+            assert_eq!(Table::read(&disk), Err(gone), "the last copy is right");
         }
     }
-    // A wrong header, and where one of the other size would be nothing can be read.
+    // No header at the disk's own size, and where the other size has it nothing can be read.
     let mut disk = two(512);
     for last in [false, true] {
-        disk.bytes[places(512).header_at(last) + 40] ^= 1;
+        disk.bytes[places(512).header_at(last)] = 0;
     }
     assert!(matches!(table(&disk).scheme, Scheme::GptDamaged { .. }));
     disk.bad = vec![(5000..5001, e.clone())];
@@ -410,6 +580,22 @@ fn the_end_of_the_largest_disk_is_not_passed_by_a_number_that_is_too_large() {
     let mut disk = gpt_of(&places(512), &[(LINUX, 100, u64::MAX)]);
     disk.size = u64::MAX;
     assert_eq!(table(&disk).partitions[0].wrong, [Wrong::PastTheDisk]);
+}
+
+#[test]
+fn a_partition_that_is_not_whole_blocks_of_the_disk() {
+    const PART: &[Wrong] = &[Wrong::NotWholeBlocks];
+    for (first, last, wrong) in [
+        (80, 87, &[][..]),
+        (80, 88, PART),
+        (81, 88, PART),
+        (81, 87, PART),
+    ] {
+        let mut disk = gpt_of(&places(512), &[(LINUX, first, last)]);
+        assert_eq!(table(&disk).partitions[0].wrong, []);
+        disk.block = 4096;
+        assert_eq!(table(&disk).partitions[0].wrong, wrong, "{first} to {last}");
+    }
 }
 
 #[test]
@@ -529,8 +715,8 @@ impl Random {
     }
 }
 
-/// The first sector, and of each copy of a GPT the header and the entries: two reads for each sector size.
-const READS_MAX: usize = 1 + 2 * 2 * 2;
+/// The first sector, and of each copy of a GPT a header of each size and the entries of one.
+const READS_MAX: usize = 1 + 2 * (2 + 1);
 
 /// What holds for every disk, whatever is on it.
 fn check_any(disk: Disk, what: &str) -> Option<Table> {
@@ -552,10 +738,8 @@ fn check_any(disk: Disk, what: &str) -> Option<Table> {
             let apart = end <= other.start || other.start + other.bytes <= entry.start;
             assert!(apart, "{what}: {entry:?} {other:?}");
         }
-        let block = u64::from(disk.logical_block_size());
-        let is_whole = entry.start.is_multiple_of(block) && entry.bytes.is_multiple_of(block);
         let window = Window::new(disk.clone(), entry.start, entry.bytes);
-        assert_eq!(window.is_ok(), is_whole, "{what}: {entry:?}");
+        assert!(window.is_ok(), "{what}: {entry:?}");
     }
     Some(table)
 }
@@ -582,6 +766,7 @@ fn no_changed_bytes_lead_out_of_the_disk() {
     ];
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     let (mut firsts, mut lasts, mut damaged, mut mbrs, mut wrong) = (0, 0, 0, 0, 0);
+    let (mut old, mut unsupported) = (0, 0);
     for round in 0..ROUNDS {
         let made = round % good.len();
         let mut bytes = good[made].clone();
@@ -618,18 +803,22 @@ fn no_changed_bytes_lead_out_of_the_disk() {
             Scheme::Mbr => mbrs += 1,
             Scheme::Gpt => firsts += 1,
             Scheme::GptLastCopy(_) => lasts += 1,
+            Scheme::GptMaybeOld(_) => old += 1,
+            Scheme::GptUnsupported(_) => unsupported += 1,
             Scheme::GptDamaged { .. } => damaged += 1,
         }
         wrong += usize::from(table.partitions.iter().any(|part| !part.wrong.is_empty()));
     }
     // The changes reach every way through the reader.
-    for (what, count) in [
-        ("MBR", mbrs),
-        ("GPT", firsts),
-        ("last copy", lasts),
-        ("damaged", damaged),
-        ("a wrong partition", wrong),
+    for (what, count, least) in [
+        ("MBR", mbrs, ROUNDS / 50),
+        ("GPT", firsts, ROUNDS / 50),
+        ("last copy", lasts, ROUNDS / 50),
+        ("maybe an old one", old, ROUNDS / 50),
+        ("not supported", unsupported, ROUNDS / 200),
+        ("damaged", damaged, ROUNDS / 50),
+        ("a wrong partition", wrong, ROUNDS / 50),
     ] {
-        assert!(count > ROUNDS / 50, "{what}: only {count} of {ROUNDS}");
+        assert!(count > least, "{what}: only {count} of {ROUNDS}");
     }
 }
