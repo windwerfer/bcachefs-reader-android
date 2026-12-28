@@ -12,7 +12,7 @@ set -euo pipefail
 COMMIT=$2
 export ABFS=${ABFS:-/var/tmp/abfs}
 REPO=${REPO:-/var/tmp/abfs-repo}
-URL=https://github.com/windwerfer/androidbcachefs
+URL=https://github.com/windwerfer/bcachefs-reader-android
 say() { echo "cloud-setup: $*"; }
 die() { say "FAIL: $*" >&2; exit 1; }
 
