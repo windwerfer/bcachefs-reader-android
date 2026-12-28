@@ -13,7 +13,7 @@ use std::fmt;
 use std::ops::Range;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Once, OnceLock};
 
 use bcachefs_kernel::btree::bkey::spos;
 use bcachefs_kernel::btree_trans;
@@ -41,6 +41,8 @@ mod rescue;
 mod trust;
 
 use damage::{Before, FailedReads, Mark, Watch, says_node_unreadable};
+
+use journal::GivenUp;
 
 pub use bcachefs_kernel::os::block_source::NamedSource;
 use bcachefs_kernel::os::block_source::SourceError;
@@ -241,6 +243,7 @@ fn look_before(
     devs: &[DevSpec<'_>],
     opts: &mut OptsGiven,
     passphrase: Option<&[u8]>,
+    given_up: Option<(&OnceLock<GivenUp>, bool)>,
 ) -> Result<(Option<Key>, Before, Vec<Member>)> {
     let mut supers = Vec::with_capacity(devs.len());
     for dev in devs {
@@ -265,6 +268,9 @@ fn look_before(
         opts.set_read_entire_journal(true);
     }
     let before = supers.iter().map(|s| Before::of(s.sb()));
+    if let Some((at, leave_out)) = given_up {
+        at.get_or_init(|| GivenUp::of(supers.iter().map(|s| s.sb()), leave_out));
+    }
     Ok((key, Before::newest(before), members))
 }
 
@@ -318,6 +324,7 @@ fn open_devs(
     devs: &[DevSpec<'_>],
     failed: Option<Arc<FailedReads>>,
     passphrase: Option<&[u8]>,
+    given_up: Option<(&OnceLock<GivenUp>, bool)>,
 ) -> Result<Engine> {
     let mut opts = OptsGiven::default();
     opts.set_read_only(true);
@@ -325,7 +332,7 @@ fn open_devs(
     opts.set_norecovery(true);
     opts.set_errors(ErrorAction::fix_safe);
 
-    let (key, before, members) = look_before(label, devs, &mut opts, passphrase)?;
+    let (key, before, members) = look_before(label, devs, &mut opts, passphrase, given_up)?;
     let fs = OpenFs::open_devs(devs.iter().copied(), &mut opts, key.as_ref())
         .map_err(|e| Error::engine(format!("opening {}", label.display()), e))?;
     Ok(Engine {
@@ -363,22 +370,55 @@ pub fn open_engine(devs: &[NamedSource], passphrase: Option<&[u8]>) -> Result<En
         .name
         .to_string_lossy()
         .into_owned();
-    let (devs, failed) = damage::noted(devs);
+    let (first, given_up) = open_noted(&label, devs, passphrase, false);
+    // A disk pulled out twice may not open at the first try. The error has no name of its own, so it
+    // is also asked whether a flush that was given up was read.
+    let stopped = |e: &Error| {
+        e.engine
+            .is_some_and(|e| e.matches(Errcode::fsck_errors_not_fixed))
+    };
+    if !(given_up && first.as_ref().is_err_and(stopped)) {
+        return first;
+    }
+    match open_noted(&label, devs, passphrase, true).0 {
+        Err(e) if e.device.is_none() => first,
+        second => second,
+    }
+}
+
+/// @devs opened, with their failed reads noted; again if damage was met. Whether a flush that was given up was read
+/// ([`GivenUp`]); without them if @leave_out.
+fn open_noted(
+    label: &str,
+    devs: &[NamedSource],
+    passphrase: Option<&[u8]>,
+    leave_out: bool,
+) -> (Result<Engine>, bool) {
+    let given_up = Arc::new(OnceLock::new());
+    let devs = journal::watched(devs, &given_up);
+    let (devs, failed) = damage::noted(&devs);
     let specs: Vec<DevSpec> = devs.iter().map(DevSpec::Source).collect();
-    twice(|| {
+    let opened = twice(|| {
         let begin = failed.mark();
         let opened = open_devs(
-            Path::new(&label),
+            Path::new(label),
             &specs,
             Some(Arc::clone(&failed)),
             passphrase,
+            Some((&given_up, leave_out)),
         );
         opened.map_err(|e| {
             let device = failed.since(begin);
             let node = e.engine.is_some_and(damage::says_node_unreadable);
             e.met(node && device.is_none(), device)
         })
-    })
+    });
+    let Some(given_up) = given_up.get() else {
+        return (opened, false);
+    };
+    // One of them may be whole: what was saved then is not shown, and the look after the open finds it.
+    given_up.leave_in();
+    (opened, given_up.met())
 }
 
 /// @read, and if it says [`Cause::Damaged`] once more, whose answer counts.
@@ -394,7 +434,7 @@ fn twice<T>(mut read: impl FnMut() -> Result<T>) -> Result<T> {
 pub fn open_engine_path(image: &Path, passphrase: Option<&[u8]>) -> Result<Engine> {
     let dev = CString::new(image.as_os_str().as_bytes())
         .map_err(|_| Error::new(format!("{}: the path has a NUL", image.display())))?;
-    open_devs(image, &[DevSpec::Path(&dev)], None, passphrase)
+    open_devs(image, &[DevSpec::Path(&dev)], None, passphrase, None)
 }
 
 /// What a filesystem's superblock says before it is opened.

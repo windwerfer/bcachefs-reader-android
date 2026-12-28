@@ -3,16 +3,24 @@
 //! (docs/gaps.md G38). Only a flush that is whole counts: it is what
 //! was saved. A plain pull leaves entries after the newest flush that are torn or were never flushed.
 
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
+
 use bcachefs_kernel::c::req_op_REQ_OP_READ;
 use bcachefs_kernel::errcode::BchError;
-use bcachefs_kernel::format::Jset;
+use bcachefs_kernel::format::{Jset, Sb};
 use bcachefs_kernel::fs::{Fs, FsFlag};
+use bcachefs_kernel::journal::seq_blacklist_format::SbFieldJournalSeqBlacklist;
 use bcachefs_kernel::os::bio::{Bio, BioBox, BioSubmit, Buffer, IoBuf, io_buf};
+use bcachefs_kernel::os::block_source::{BlockSource, NamedSource, SourceError};
 use bcachefs_kernel::sb::members::{DevIoRef, DevReadRefKind};
 use bcachefs_kernel::util::alloc::Flags;
-use bcachefs_kernel::util::vstructs::{Head, Unvalidated, cast_plain};
+use bcachefs_kernel::util::vstructs::{
+    Head, Unvalidated, cast_plain, cast_plain_mut, plain_bytes_mut,
+};
 
-use crate::{SECTOR_BYTES, Volume};
+use crate::{SECTOR_BYTES, Volume, journal_ranges};
 
 type Reading = DevIoRef<DevReadRefKind>;
 
@@ -123,6 +131,117 @@ fn read(dev: &Reading, bucket: u64, from: u64, len: u64) -> Option<BioBox<Bio<Bu
     let sector = dev.bucket_to_sector(bucket) + from / SECTOR_BYTES;
     bio.submit_wait(dev.bdev(), sector).ok()?;
     Some(bio)
+}
+
+/// The entries of the journal that an earlier recovery gave up, by the superblock's list. A disk
+/// pulled out twice may not open at the first try; for a second one they can be left out: in what is read here they
+/// say that they are no flushes. Nothing is written.
+pub(crate) struct GivenUp {
+    magic: u64,
+    block: usize,
+    seqs: Vec<Range<u64>>,
+    /// Of each device, in bytes.
+    journals: Vec<Vec<Range<u64>>>,
+    met: AtomicBool,
+    /// Whether they are made no flushes.
+    leave_out: AtomicBool,
+}
+
+impl GivenUp {
+    /// By the newest of @supers, one of each device in their order.
+    pub(crate) fn of<'a>(supers: impl Iterator<Item = &'a Sb> + Clone, leave_out: bool) -> GivenUp {
+        let newest = supers.clone().max_by_key(|sb| sb.seq.get());
+        let list = newest.and_then(|sb| sb.field::<SbFieldJournalSeqBlacklist>());
+        GivenUp {
+            magic: newest.map_or(0, |sb| sb.jset_magic()),
+            block: newest.map_or(0, |sb| usize::from(sb.block_size.get())) * SECTOR_BYTES as usize,
+            seqs: list.map_or_else(Vec::new, |list| {
+                let ranges = list.start.iter();
+                ranges.map(|r| r.start.get()..r.end.get()).collect()
+            }),
+            journals: supers.map(journal_ranges).collect(),
+            met: AtomicBool::new(false),
+            leave_out: AtomicBool::new(leave_out),
+        }
+    }
+
+    /// Whether one was read.
+    pub(crate) fn met(&self) -> bool {
+        self.met.load(Relaxed)
+    }
+
+    /// From now on they are read as they are.
+    pub(crate) fn leave_in(&self) {
+        self.leave_out.store(false, Relaxed);
+    }
+
+    /// Looks for them in @buf, read from the byte @offset of the device @number; made no flushes there if they are
+    /// to be left out, their checksum left as it is.
+    fn look(&self, number: usize, offset: u64, buf: &mut [u8]) {
+        const HEAD: usize = size_of::<Head<Jset>>();
+        let Some(first) = offset.checked_next_multiple_of(self.block as u64) else {
+            return;
+        };
+        for at in (first..offset + buf.len() as u64).step_by(self.block.max(1)) {
+            if self.seqs.is_empty() || !self.journals[number].iter().any(|r| r.contains(&at)) {
+                continue;
+            }
+            let Some(bytes) = buf[(at - offset) as usize..].first_chunk_mut::<HEAD>() else {
+                return;
+            };
+            let mut room = [0u64; HEAD.div_ceil(size_of::<u64>())];
+            let copy = &mut plain_bytes_mut(&mut room[..])[..HEAD];
+            copy.copy_from_slice(bytes);
+            let Some(entry) = cast_plain_mut::<Head<Jset>>(copy) else {
+                return;
+            };
+            let named = self.seqs.iter().any(|r| r.contains(&entry.seq.get()));
+            if entry.magic.get() == self.magic && named && !entry.no_flush() {
+                self.met.store(true, Relaxed);
+                if self.leave_out.load(Relaxed) {
+                    entry.set_no_flush(true);
+                    bytes.copy_from_slice(copy);
+                }
+            }
+        }
+    }
+}
+
+struct Watched {
+    source: Arc<dyn BlockSource>,
+    number: usize,
+    given_up: Arc<OnceLock<GivenUp>>,
+}
+
+/// @devs, in whose journals @given_up looks once it is set ([`GivenUp::look`]).
+pub(crate) fn watched(devs: &[NamedSource], given_up: &Arc<OnceLock<GivenUp>>) -> Vec<NamedSource> {
+    let watched = devs.iter().enumerate().map(|(number, dev)| NamedSource {
+        name: dev.name.clone(),
+        source: Arc::new(Watched {
+            source: Arc::clone(&dev.source),
+            number,
+            given_up: Arc::clone(given_up),
+        }),
+    });
+    watched.collect()
+}
+
+impl BlockSource for Watched {
+    fn size(&self) -> u64 {
+        self.source.size()
+    }
+
+    fn logical_block_size(&self) -> u32 {
+        self.source.logical_block_size()
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
+        self.source.read_at(offset, buf)?;
+        if let Some(given_up) = self.given_up.get() {
+            given_up.look(self.number, offset, buf);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

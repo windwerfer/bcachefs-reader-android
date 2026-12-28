@@ -523,7 +523,10 @@ Withdrawn: it concerned tooling outside this repository.
   - **Still without a word:** the first block of the newest bucket lost, if the flushes after it are only in that bucket (100 of 100 made
     images); and more than 32 lost buckets in a row. The newest state is not shown in any of these cases, only that it is missing. With
     several devices, the rest of the newest bucket is not looked at on a device that does not hold the last entry replayed; not tested.
-  - **Pulled out twice** during a write, a disk may not open (`fsck_errors_not_fixed`), though nothing is lost.
+  - **Pulled out twice:** a disk pulled out twice during a write may not open at the first try; the reader then opens it once more, leaving
+    out the entries that the superblock lists as given up. Nothing is written. If a whole flush is among them, an older state is shown, and
+    the disk and its files are *unread*. If the second try fails too, the first error is told, or the read that failed in the second. Only
+    for an open of block sources, as the app's are, not for `open_engine_path`.
   - **A disk marked as clean** is read without its journal. If a stick loses the write that takes the mark away, though it said it was done,
     what was saved after it is not shown, without a word; used again and pulled out again, it may show a mixed state.
 - **Not used as a sign:** the device's checksum counter, as the torn journal entry of a normal unplug adds to it.

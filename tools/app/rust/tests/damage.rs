@@ -16,6 +16,7 @@
 //!   answer needs the failed read known by then, and the sound disk is never called damaged;
 //! - the same with the place of the newest flush in its journal, without which an older state is read;
 //! - a journal too long to be read whole, with one of its buckets empty or misnumbered (`check_long_journal`);
+//! - pulled out twice, each time with a flush half written (`check_pulled_twice`): all right;
 //! - a block of the newest bucket lost, in a journal that is read whole (`check_journal_hole`).
 //!
 //! A file that cannot be trusted is not opened (plan-damage D2), so no case gives out a file with
@@ -4471,10 +4472,10 @@ fn writer(image: &Path, cut: Cut) -> ExitCode {
 const STEPS_FILE: &str = "steps";
 const STEPS: u64 = 2700;
 
-/// The child that writes an empty file into the image file @image and gives it the sizes 1 to [`STEPS`], each one
+/// The child that writes the empty file @name into the image file @image and gives it the sizes 1 to @steps, each one
 /// saved before the next. It ends there without a shutdown, as an unplugged stick: what it saved is in the
 /// journal only.
-fn steps_writer(image: &Path) -> ! {
+fn steps_writer(image: &Path, name: &str, steps: u64) -> ! {
     abfs_fs_read::init();
     let dev = CString::new(image.to_str().unwrap()).unwrap();
     let fs = OpenFs::open(
@@ -4495,7 +4496,7 @@ fn steps_writer(image: &Path) -> ! {
                 &mut dir,
                 &mut file,
                 &mut Subvolume::default(),
-                Some(OsStr::new(STEPS_FILE)),
+                Some(OsStr::new(name)),
                 Owner::ROOT,
                 umode_t(0o100644),
                 Default::default(),
@@ -4512,7 +4513,7 @@ fn steps_writer(image: &Path) -> ! {
         subvol: 1,
         inum: made,
     };
-    for size in 1..=STEPS {
+    for size in 1..=steps {
         trans
             .commit_do(None, CommitFlags::NO_ENOSPC, |t| {
                 let mut iter = BtreeIter::uninit(t.trans());
@@ -4551,6 +4552,143 @@ fn journal_buckets(image: &Path, head: &[u8]) -> Vec<(u64, u64)> {
     buckets
         .map(|bucket| (bucket * size, first(bucket * size)))
         .collect()
+}
+
+/// [`steps_writer`] in a process of its own, which ends without closing the filesystem.
+fn write_steps(image: &Path, name: &str, steps: u64) {
+    let wrote = Command::new(std::env::current_exe().unwrap())
+        .env(
+            STEPS_ENV,
+            format!("{name} {steps} {}", image.to_str().unwrap()),
+        )
+        .stdout(Stdio::null())
+        .status();
+    assert!(wrote.unwrap().success());
+}
+
+/// A disk pulled out twice, each time with a flush half written: the first one is in the superblock's list of what a
+/// recovery gave up. Nothing that was saved is missing, and nothing is said. It is opened once more
+/// without the first one, and only then: another failure of that kind is told as it is. If that one is whole, unread.
+fn check_pulled_twice(image: &Path, copy: &Path) {
+    const SAVED: u64 = 20;
+    std::fs::copy(image, copy).unwrap();
+    write_steps(copy, STEPS_FILE, SAVED + 1);
+    let size = |shown: &Shown| shown.read(&shown.id(STEPS_FILE)).unwrap().len() as u64;
+    // The newest flush of @bytes after the entry @after torn, the entries after that one gone.
+    let tear = |bytes: &mut Vec<u8>, after: u64, first: bool| {
+        let entries = journal(bytes);
+        let mut flushes = entries.iter().filter(|e| e.flush && e.seq > after);
+        let torn = if first {
+            flushes.next()
+        } else {
+            flushes.next_back()
+        };
+        let torn = torn.expect("a flush").seq;
+        for e in entries.iter().filter(|e| e.seq >= torn) {
+            match e.seq == torn {
+                true => bytes[e.at] ^= 1,
+                false => bytes[e.at..][..e.len].fill(0),
+            }
+        }
+        torn
+    };
+    let mut bytes = std::fs::read(copy).unwrap();
+    let first = tear(&mut bytes, 0, false);
+    std::fs::write(copy, &bytes).unwrap();
+    let shown = open_own(copy, Vec::new(), Vec::new());
+    let saved = size(&shown);
+    assert!((SAVED..=SAVED + 1).contains(&saved), "{saved}");
+    shown.close();
+
+    write_steps(copy, "again", 1);
+    let mut bytes = std::fs::read(copy).unwrap();
+    let second = tear(&mut bytes, first, true);
+    std::fs::write(copy, &bytes).unwrap();
+    assert!(journal(&bytes).iter().any(|e| e.seq == first && e.flush));
+    let shown = open_own(copy, Vec::new(), Vec::new());
+    let (warning, state) = (shown.warning(&shown.top()), shown.state());
+    assert_eq!((warning, state), (None, DiskState::NoDamageRecorded));
+    assert_eq!(size(&shown), saved);
+    let opened = superblock_reads(&shown.reads);
+    shown.close();
+    assert_eq!(std::fs::read(copy).unwrap(), bytes, "written to");
+
+    // The first one whole after all, and nothing of the second use: a recovery did not find what was saved there. An
+    // older state is shown, with a word.
+    let entries = journal(&bytes);
+    let whole = entries.iter().find(|e| e.seq == first).unwrap().at;
+    let mut patches = vec![(whole as u64, vec![bytes[whole] ^ 1])];
+    let later = entries.iter().filter(|e| e.seq > first);
+    patches.extend(later.map(|e| (e.at as u64, vec![0; e.len])));
+    let shown = open_own(copy, patches, Vec::new());
+    assert_eq!(
+        shown.state(),
+        DiskState::Unread,
+        "a whole flush that was given up"
+    );
+    shown.close();
+
+    // The stick pulled out at the first read of the second try: that is told.
+    let reads = Arc::default();
+    let engine = open_engine(&[overlay(copy, Faults::default(), None, &reads)], None);
+    let vol = engine
+        .and_then(Volume::new)
+        .unwrap_or_else(|e| panic!("{e}"));
+    vol.close().result.unwrap();
+    let before = {
+        let reads = reads.lock().unwrap();
+        let starts = reads
+            .iter()
+            .enumerate()
+            .filter(|(_, at)| **at == SB_AT as u64);
+        starts.map(|(nr, _)| nr).nth(opened / 2).unwrap()
+    };
+    let gone = overlay(copy, Faults::default(), Some(before), &Arc::default());
+    let failed = open_engine(&[gone], None)
+        .err()
+        .expect("opened without the stick");
+    assert_eq!(failed.cause(), abfs_fs_read::Cause::Gone, "{failed}");
+
+    // An entry twice is an error of the same kind. It fails again: the first error, and no third open.
+    let entries = journal(&bytes);
+    let twice = entries.iter().rfind(|e| e.flush && e.seq < first).unwrap();
+    let empty = journal_buckets(copy, &bytes)
+        .into_iter()
+        .find(|b| b.1 == 0)
+        .unwrap();
+    let twice = (empty.0, bytes[twice.at..][..twice.len].to_vec());
+    let torn = journal(&bytes)
+        .into_iter()
+        .find(|e| e.seq == first)
+        .unwrap();
+    let gone = (torn.at as u64, vec![0; torn.len]);
+    // With the first torn flush, and without it, when there is no reason for a second open.
+    for (patches, most) in [
+        (vec![twice.clone()], opened),
+        (vec![twice, gone], opened / 2),
+    ] {
+        let reads = Arc::default();
+        let faults = Faults {
+            patches,
+            ..Faults::default()
+        };
+        let dev = overlay(copy, with_own_list(copy, faults), None, &reads);
+        let failed = open_engine(&[dev], None)
+            .err()
+            .expect("an entry twice opens")
+            .to_string();
+        assert!(failed.contains("fsck_errors_not_fixed"), "{failed}");
+        let tried = superblock_reads(&reads);
+        assert!(tried <= most, "{tried} reads of the superblock, not {most}");
+    }
+    println!(
+        "damage: pulled out twice: ok: entries {first} and {second} torn, {saved} steps shown, no word"
+    );
+}
+
+fn superblock_reads(reads: &Mutex<Vec<u64>>) -> usize {
+    let reads = reads.lock().unwrap();
+    reads.iter().filter(|at| **at == SB_AT as u64).count()
 }
 
 /// The bytes of the entry with the highest number in the journal bucket of 1 MiB that begins at @at in @image.
@@ -4594,11 +4732,7 @@ fn check_long_journal(image: &Path, copy: &Path) {
         .args([image, copy])
         .status();
     assert!(copied.unwrap().success());
-    let wrote = Command::new(std::env::current_exe().unwrap())
-        .env(STEPS_ENV, copy)
-        .stdout(Stdio::null())
-        .status();
-    assert!(wrote.unwrap().success());
+    write_steps(copy, STEPS_FILE, STEPS);
     let mut head = vec![0; 1 << 20];
     std::fs::File::open(copy)
         .unwrap()
@@ -4857,7 +4991,7 @@ const SMALL: [&str; 4] = ["smoke", "compressed", "links", "encrypted"];
 /// Into how many parts the unreadable nodes of the unclean image go.
 const UNREAD_PARTS: usize = 8;
 /// How many parts there are, without those of [`SOUND_ENV`]: one that gets lost is noticed.
-const NR_PARTS: usize = 84;
+const NR_PARTS: usize = 85;
 /// How many parts run at a time unless `--jobs` says otherwise.
 const JOBS: usize = 4;
 
@@ -5320,6 +5454,9 @@ fn parts() -> Vec<Part> {
         let image = images().join("long-journal/long-journal.img");
         check_long_journal(&image, &Dir::of_run().0.join("long-journal.img"));
     }));
+    parts.push(part("pulled-twice", SHORT, &[], |_| {
+        check_pulled_twice(&place("smoke").0, &Dir::of_run().0.join("pulled-twice.img"));
+    }));
     parts.push(on("torn", SHORT, "unclean", |image, bytes, _| {
         check_torn(image, &journal(bytes));
     }));
@@ -5694,8 +5831,9 @@ fn main() -> ExitCode {
         let cut: usize = std::env::var(CUT_ENV).unwrap().parse().unwrap();
         return writer(Path::new(&image), CUTS[cut]);
     }
-    if let Some(image) = std::env::var_os(STEPS_ENV) {
-        steps_writer(Path::new(&image));
+    if let Ok(steps) = std::env::var(STEPS_ENV) {
+        let parts: Vec<&str> = steps.splitn(3, ' ').collect();
+        steps_writer(Path::new(parts[2]), parts[0], parts[1].parse().unwrap());
     }
     if let Some(image) = std::env::var_os(RAW_ENV) {
         raw_child(Path::new(&image));
