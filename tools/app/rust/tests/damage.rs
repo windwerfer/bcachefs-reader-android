@@ -17,6 +17,7 @@
 //! - the same with the place of the newest flush in its journal, without which an older state is read;
 //! - a journal too long to be read whole, with one of its buckets empty or misnumbered (`check_long_journal`);
 //! - pulled out twice, each time with a flush half written (`check_pulled_twice`): all right;
+//! - used again after a clean shutdown, and the mark of it still there (`check_marked_clean`): unread;
 //! - a block of the newest bucket lost, in a journal that is read whole (`check_journal_hole`).
 //!
 //! A file that cannot be trusted is not opened (plan-damage D2), so no case gives out a file with
@@ -662,6 +663,7 @@ fn check_unclean(image: &Path, source: &Path) -> Vec<u64> {
 }
 
 /// An entry of the journal: where, and how long.
+#[derive(Debug)]
 struct Entry {
     seq: u64,
     flush: bool,
@@ -4475,7 +4477,7 @@ const STEPS: u64 = 2700;
 /// The child that writes the empty file @name into the image file @image and gives it the sizes 1 to @steps, each one
 /// saved before the next. It ends there without a shutdown, as an unplugged stick: what it saved is in the
 /// journal only.
-fn steps_writer(image: &Path, name: &str, steps: u64) -> ! {
+fn steps_writer(image: &Path, name: &str, steps: u64, close: bool) -> ! {
     abfs_fs_read::init();
     let dev = CString::new(image.to_str().unwrap()).unwrap();
     let fs = OpenFs::open(
@@ -4524,6 +4526,10 @@ fn steps_writer(image: &Path, name: &str, steps: u64) -> ! {
             .unwrap();
         fs.journal_flush().unwrap();
     }
+    drop(trans);
+    if close {
+        fs.exit().unwrap();
+    }
     std::process::exit(0);
 }
 
@@ -4554,12 +4560,12 @@ fn journal_buckets(image: &Path, head: &[u8]) -> Vec<(u64, u64)> {
         .collect()
 }
 
-/// [`steps_writer`] in a process of its own, which ends without closing the filesystem.
-fn write_steps(image: &Path, name: &str, steps: u64) {
+/// [`steps_writer`] in a process of its own, which closes the filesystem at the end only if @close.
+fn write_steps(image: &Path, name: &str, steps: u64, close: bool) {
     let wrote = Command::new(std::env::current_exe().unwrap())
         .env(
             STEPS_ENV,
-            format!("{name} {steps} {}", image.to_str().unwrap()),
+            format!("{name} {steps} {close} {}", image.to_str().unwrap()),
         )
         .stdout(Stdio::null())
         .status();
@@ -4572,7 +4578,7 @@ fn write_steps(image: &Path, name: &str, steps: u64) {
 fn check_pulled_twice(image: &Path, copy: &Path) {
     const SAVED: u64 = 20;
     std::fs::copy(image, copy).unwrap();
-    write_steps(copy, STEPS_FILE, SAVED + 1);
+    write_steps(copy, STEPS_FILE, SAVED + 1, false);
     let size = |shown: &Shown| shown.read(&shown.id(STEPS_FILE)).unwrap().len() as u64;
     // The newest flush of @bytes after the entry @after torn, the entries after that one gone.
     let tear = |bytes: &mut Vec<u8>, after: u64, first: bool| {
@@ -4600,7 +4606,7 @@ fn check_pulled_twice(image: &Path, copy: &Path) {
     assert!((SAVED..=SAVED + 1).contains(&saved), "{saved}");
     shown.close();
 
-    write_steps(copy, "again", 1);
+    write_steps(copy, "again", 1, false);
     let mut bytes = std::fs::read(copy).unwrap();
     let second = tear(&mut bytes, first, true);
     std::fs::write(copy, &bytes).unwrap();
@@ -4686,6 +4692,90 @@ fn check_pulled_twice(image: &Path, copy: &Path) {
     );
 }
 
+/// A disk used and closed properly, more often than its journal has buckets: never a word. Then used once more and
+/// pulled out, and the superblock's writes of that use lost, though the stick said they were done: it is marked as
+/// shut down cleanly, and what was saved is not shown. Unread; but not for the first entry after the mark, which a
+/// stick pulled out right at the start of a use has too, nor for one that is torn. Unread too if one of the places looked at
+/// cannot be read.
+fn check_marked_clean(image: &Path, copy: &Path) {
+    const USES: u64 = 20;
+    std::fs::copy(image, copy).unwrap();
+    for nr in 1..=USES {
+        write_steps(copy, &format!("use{nr}"), 7 * nr, true);
+        let shown = open_own(copy, Vec::new(), Vec::new());
+        let (warning, state) = (shown.warning(&shown.top()), shown.state());
+        assert_eq!(
+            (warning, state),
+            (None, DiskState::NoDamageRecorded),
+            "use {nr}"
+        );
+        let size = shown.read(&shown.id(&format!("use{nr}"))).unwrap().len() as u64;
+        assert_eq!(size, 7 * nr);
+        shown.close();
+    }
+    let before = std::fs::read(copy).unwrap();
+    // The section's own header, then its fields: the entry's number is the last of them, after 8 bytes.
+    let clean = section(&before[SB_AT..], SbFieldType::clean).unwrap().start + size_of::<u64>();
+    let mark = SB_AT + clean + 8;
+    let mark = u64::from_le_bytes(before[mark..][..8].try_into().unwrap());
+    write_steps(copy, "pulled", 5, false);
+    let mut lost = std::fs::read(copy).unwrap();
+    for (at, sb) in superblocks(&before, |_| ()) {
+        lost[at as usize..][..sb.len()].copy_from_slice(&sb);
+    }
+    std::fs::write(copy, &lost).unwrap();
+    let later = journal(&lost);
+    let later: Vec<&Entry> = later.iter().filter(|e| e.seq > mark).collect();
+    assert!(
+        later.iter().filter(|e| e.flush).count() > 2,
+        "{mark}: {later:?}"
+    );
+    let gone = |from: usize| later[from..].iter().map(|e| (e.at as u64, vec![0; e.len]));
+    let torn = (later[1].at as u64, vec![lost[later[1].at] ^ 1]);
+    for (what, patches, state) in [
+        (
+            "what was saved after the mark",
+            Vec::new(),
+            DiskState::Unread,
+        ),
+        (
+            "the first entry after it",
+            gone(1).collect(),
+            DiskState::NoDamageRecorded,
+        ),
+        (
+            "a torn one",
+            gone(2).chain([torn]).collect(),
+            DiskState::NoDamageRecorded,
+        ),
+    ] {
+        let shown = open_own(copy, patches, Vec::new());
+        assert_eq!(shown.state(), state, "{what}");
+        let warning = shown.warning(&shown.top());
+        let unread = warning.is_some_and(|w| w.ends_with(texts::DISK_UNREAD));
+        assert_eq!(unread, state == DiskState::Unread, "{what}");
+        shown.close();
+    }
+    // Closed properly, and a block that cannot be read: at a place looked at, or at the one after these.
+    std::fs::write(copy, &before).unwrap();
+    let at = later[0].at as u64;
+    let buckets = journal_buckets(copy, &before);
+    let here = buckets.iter().rposition(|(first, _)| *first <= at).unwrap();
+    let next = |n: usize| buckets[(here + n) % buckets.len()].0;
+    for (bad, state) in [
+        (at, DiskState::Unread),
+        (next(1), DiskState::Unread),
+        (next(2), DiskState::NoDamageRecorded),
+    ] {
+        let shown = open_own(copy, Vec::new(), vec![bad]);
+        assert_eq!(shown.state(), state, "closed properly, {bad} unreadable");
+        shown.close();
+    }
+    println!(
+        "damage: marked clean: ok: no word after {USES} uses closed properly; unread if the mark stayed"
+    );
+}
+
 fn superblock_reads(reads: &Mutex<Vec<u64>>) -> usize {
     let reads = reads.lock().unwrap();
     reads.iter().filter(|at| **at == SB_AT as u64).count()
@@ -4732,7 +4822,7 @@ fn check_long_journal(image: &Path, copy: &Path) {
         .args([image, copy])
         .status();
     assert!(copied.unwrap().success());
-    write_steps(copy, STEPS_FILE, STEPS);
+    write_steps(copy, STEPS_FILE, STEPS, false);
     let mut head = vec![0; 1 << 20];
     std::fs::File::open(copy)
         .unwrap()
@@ -4991,7 +5081,7 @@ const SMALL: [&str; 4] = ["smoke", "compressed", "links", "encrypted"];
 /// Into how many parts the unreadable nodes of the unclean image go.
 const UNREAD_PARTS: usize = 8;
 /// How many parts there are, without those of [`SOUND_ENV`]: one that gets lost is noticed.
-const NR_PARTS: usize = 85;
+const NR_PARTS: usize = 86;
 /// How many parts run at a time unless `--jobs` says otherwise.
 const JOBS: usize = 4;
 
@@ -5457,6 +5547,9 @@ fn parts() -> Vec<Part> {
     parts.push(part("pulled-twice", SHORT, &[], |_| {
         check_pulled_twice(&place("smoke").0, &Dir::of_run().0.join("pulled-twice.img"));
     }));
+    parts.push(part("marked-clean", SHORT, &[], |_| {
+        check_marked_clean(&place("smoke").0, &Dir::of_run().0.join("marked-clean.img"));
+    }));
     parts.push(on("torn", SHORT, "unclean", |image, bytes, _| {
         check_torn(image, &journal(bytes));
     }));
@@ -5832,8 +5925,9 @@ fn main() -> ExitCode {
         return writer(Path::new(&image), CUTS[cut]);
     }
     if let Ok(steps) = std::env::var(STEPS_ENV) {
-        let parts: Vec<&str> = steps.splitn(3, ' ').collect();
-        steps_writer(Path::new(parts[2]), parts[0], parts[1].parse().unwrap());
+        let parts: Vec<&str> = steps.splitn(4, ' ').collect();
+        let (steps, close) = (parts[1].parse().unwrap(), parts[2] == "true");
+        steps_writer(Path::new(parts[3]), parts[0], steps, close);
     }
     if let Some(image) = std::env::var_os(RAW_ENV) {
         raw_child(Path::new(&image));

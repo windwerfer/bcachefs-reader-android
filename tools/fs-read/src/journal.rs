@@ -9,12 +9,12 @@ use std::sync::{Arc, OnceLock};
 
 use bcachefs_kernel::c::req_op_REQ_OP_READ;
 use bcachefs_kernel::errcode::BchError;
-use bcachefs_kernel::format::{Jset, Sb};
+use bcachefs_kernel::format::{Jset, Sb, SbFieldClean};
 use bcachefs_kernel::fs::{Fs, FsFlag};
 use bcachefs_kernel::journal::seq_blacklist_format::SbFieldJournalSeqBlacklist;
 use bcachefs_kernel::os::bio::{Bio, BioBox, BioSubmit, Buffer, IoBuf, io_buf};
 use bcachefs_kernel::os::block_source::{BlockSource, NamedSource, SourceError};
-use bcachefs_kernel::sb::members::{DevIoRef, DevReadRefKind};
+use bcachefs_kernel::sb::members::{DevIoRef, DevReadRefKind, sb_member};
 use bcachefs_kernel::util::alloc::Flags;
 use bcachefs_kernel::util::vstructs::{
     Head, Unvalidated, cast_plain, cast_plain_mut, plain_bytes_mut,
@@ -32,14 +32,18 @@ const SEARCHED_BUCKETS: usize = 32;
 const LOOK_ON: usize = 32;
 
 impl Volume {
-    /// Whether the journal has a flush that is newer than the end of what was replayed; None if a part of the
+    /// Whether the journal has a flush that is newer than the end of what was replayed, or than the mark of a clean
+    /// shutdown ([`Volume::used_since_the_mark`]); None if a part of the
     /// look could not be read. It takes the rest of the bucket with that end, and those of the @LOOK_ON
     /// buckets after it that begin with a newer entry. What each bucket begins with is known from the open, but not of all
     /// in a journal that was not read whole: there the first block is read.
     pub(crate) fn journal_goes_on(&self) -> Option<bool> {
         let fs = self.engine();
+        if fs.flags.get(FsFlag::clean_recovery) {
+            return self.used_since_the_mark();
+        }
         let end = fs.journal_replay_seq_end.get();
-        if end == 0 || fs.flags.get(FsFlag::clean_recovery) {
+        if end == 0 {
             return Some(false);
         }
         // Where the entry at the end is: a device, its bucket in the ring, and the byte after it there.
@@ -66,11 +70,50 @@ impl Volume {
                 return Some(true);
             }
             let first = |i: usize| match seqs[i] {
-                0 if searched => first_seq(fs, &dev, buckets[i]),
+                0 if searched => first_seq(fs, &dev, buckets[i], 0),
                 seq => Some(seq),
             };
             for i in after_the_end(&seqs, end, here.map(|(_, bucket, _)| *bucket)) {
                 if first(i)? > end && newer_from(i, 0)? {
+                    return Some(true);
+                }
+            }
+        }
+        Some(false)
+    }
+
+    /// Whether the journal of a disk marked as shut down cleanly has a flush of later: a stick lost the write
+    /// that takes the mark away, and what was saved since is not shown. The first entry after the mark says nothing:
+    /// a stick pulled out right at the start of a use has it too. The superblock has the place where each device's
+    /// journal went on; one block is read there, and one of the bucket after it.
+    fn used_since_the_mark(&self) -> Option<bool> {
+        let fs = self.engine();
+        let (mark, places) = {
+            let sb = fs.sb_lock();
+            let sb = sb.sb();
+            let place = |dev| {
+                let member = sb_member(sb, dev)?;
+                let offset = u64::from(member.last_journal_bucket_offset.get()) * SECTOR_BYTES;
+                Some((member.last_journal_bucket.get() as usize, offset))
+            };
+            let places: Vec<_> = (0..sb.nr_devices.into()).map(place).collect();
+            let clean = sb.field::<SbFieldClean>();
+            (clean.map(|clean| clean.journal_seq.get()), places)
+        };
+        let Some(mark) = mark else {
+            return Some(false);
+        };
+        for dev in fs.online_members() {
+            let buckets = dev.with_journal_ring(|r| r.buckets().to_vec());
+            let place = places.get(usize::from(dev.dev_idx)).copied().flatten();
+            let Some((last, offset)) = place.filter(|(last, _)| *last < buckets.len()) else {
+                continue;
+            };
+            let next = (last + 1) % buckets.len();
+            for (bucket, from) in [(buckets[last], offset), (buckets[next], 0)] {
+                if first_seq(fs, &dev, bucket, from)? > mark
+                    && newer_flush(fs, &dev, bucket, from, mark + 1)?
+                {
                     return Some(true);
                 }
             }
@@ -90,9 +133,12 @@ fn after_the_end(seqs: &[u64], end: u64, bucket: Option<usize>) -> impl Iterator
     (1..nr).take(LOOK_ON).map(move |n| (last + n) % nr)
 }
 
-/// The number of the entry that the journal bucket @bucket of @dev begins with, 0 if there is none.
-fn first_seq(fs: &Fs, dev: &Reading, bucket: u64) -> Option<u64> {
-    let bio = read(dev, bucket, 0, fs.block_bytes())?;
+/// The number of the entry at the byte @from of the journal bucket @bucket of @dev, 0 if there is none.
+fn first_seq(fs: &Fs, dev: &Reading, bucket: u64, from: u64) -> Option<u64> {
+    if from >= dev.bucket_bytes() {
+        return Some(0);
+    }
+    let bio = read(dev, bucket, from, fs.block_bytes())?;
     let entry = cast_plain::<Head<Jset>>(bio.buf()).filter(|e| e.magic.get() == fs.jset_magic());
     Some(entry.map_or(0, |e| e.seq.get()))
 }

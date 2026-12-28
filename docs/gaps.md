@@ -527,8 +527,12 @@ Withdrawn: it concerned tooling outside this repository.
     out the entries that the superblock lists as given up. Nothing is written. If a whole flush is among them, an older state is shown, and
     the disk and its files are *unread*. If the second try fails too, the first error is told, or the read that failed in the second. Only
     for an open of block sources, as the app's are, not for `open_engine_path`.
-  - **A disk marked as clean** is read without its journal. If a stick loses the write that takes the mark away, though it said it was done,
-    what was saved after it is not shown, without a word; used again and pulled out again, it may show a mixed state.
+  - **A disk marked as clean** is read without its journal. A stick can lose the write that takes the mark away, though it said it was done;
+    what was saved after it is then not shown. The reader looks where the superblock says the journal went on, and at the bucket after it: a
+    whole flush two or more past the mark's number makes the disk and its files *unread*. Two reads of a block at an open of a clean disk.
+    If one of them fails, a disk that was closed properly is *unread* too; that is on purpose, never an older state without a word.
+  - **Such a disk used again and pulled out again:** may show a mixed state without a word (13 of 150 made images). Times that go back while
+    the numbers rise would tell, but they told of right disks too, so that is not built.
 - **Not used as a sign:** the device's checksum counter, as the torn journal entry of a normal unplug adds to it.
 - **"Found" can also be an inconsistency that harmed no answer:** in the test many cases have the damage known and every
   answer right.

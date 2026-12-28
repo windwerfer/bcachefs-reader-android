@@ -5,6 +5,11 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-28: taken by session journal-mark (a stick pulled out without ejecting, G38)
+
+- **A block of the journal that cannot be read makes a disk that was closed properly *unread*,** if it is one of the two the reader looks at
+  after the mark of a clean shutdown: whether the disk was used after the mark is not known then, and an older state is never shown without a word.
+
 ## 2026-12-28: taken by session snapshots (folders with many snapshots or subvolumes)
 
 - **A folder is listed in pieces of 128 entries** (`READDIR_PIECE`, `tools/fs-read`): one call of the engine's readdir holds something
