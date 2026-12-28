@@ -95,7 +95,7 @@ const LATER: Duration = Duration::from_millis(500);
 /// When its volumes went, as they do while it is formatted.
 const VOLUMES_GONE: Duration = Duration::from_secs(30);
 
-/// What was seen of one disk, for the log and the report: nothing that names it but the number that Android gave it.
+/// What was seen of one disk, when or in which partition, for the log and the report: nothing that names it but the number that Android gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timetable {
     pub device: String,

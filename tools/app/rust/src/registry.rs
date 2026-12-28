@@ -22,6 +22,7 @@ use crate::foreign::{self, Found};
 use crate::id::{DocId, ROOT, RescueId, inode_of, uuid_text};
 use crate::losses::{Entry as Loss, Key, Lists, What, locked as lists_of};
 use crate::mime;
+use crate::partitions::{Layout, Place};
 use crate::rescue::{
     Named, Offer, Rescue, Rescued, Switches, alike, locked as switches_of, only_unverified,
 };
@@ -294,7 +295,7 @@ struct Open {
     list: u64,
     uuid: [u8; 16],
     title: String,
-    device: String,
+    place: Place,
     /// What the disk said before the open.
     said: Super,
     /// The device, asked directly whether it is gone after a failure that does not say so.
@@ -396,16 +397,18 @@ fn title(said: &Super) -> String {
     }
 }
 
-/// The disk that @said this of itself, on @device of @size bytes, @damage being known of it.
-fn disk(said: &Super, (device, size): (&str, u64), access: Access, damage: &Damage) -> Disk {
+/// The disk that @said this of itself, at @place and of @size bytes, @damage being known of it.
+fn disk(said: &Super, (place, size): (&Place, u64), access: Access, damage: &Damage) -> Disk {
     Disk {
         root_id: uuid_text(&said.uuid),
         title: title(said),
-        device: device.to_string(),
+        device: place.device.clone(),
+        partition: place.partition,
         size,
         access,
         state: DiskState::of(damage, said.check_due),
         not_removed_safely: said.not_shut_down,
+        remarks: place.remarks.clone(),
         listed: None,
     }
 }
@@ -565,7 +568,7 @@ impl Open {
         let damage = self.damage();
         let disk = disk(
             &self.said,
-            (self.device.as_str(), self.source.size()),
+            (&self.place, self.source.size()),
             access,
             &damage,
         );
@@ -771,7 +774,7 @@ impl Open {
         {
             return Err(AppError::new(
                 source_kind(&e),
-                format!("{}: {e}", self.device),
+                format!("{}: {e}", self.place.text()),
             ));
         }
         let entries = all_count.then_some(lost);
@@ -982,7 +985,7 @@ impl Open {
             (Instant::now() < until).then(|| self.named(inum, met, &mut asked))
         })?;
         if self.failed_reads().0 != begin && self.still_reads(begin) == Err(SourceError::Gone) {
-            let gone = format!("{}: gone", self.device);
+            let gone = format!("{}: gone", self.place.text());
             return Err(AppError::new(Kind::Gone, gone));
         }
         if unjudged > 0 {
@@ -1154,7 +1157,7 @@ pub enum Holds {
     NotKnown,
     /// There is nothing in it to be read, as in a card reader without a card.
     Nothing,
-    /// It has a mark of a bcachefs on all of it.
+    /// It has a mark of a bcachefs where one was to be opened: on all of it, or in a partition.
     Bcachefs,
     Other(Box<Found>),
 }
@@ -1197,11 +1200,19 @@ impl Registry {
         }
     }
 
-    /// The filesystem on @dev, named @device in its root's summary, opened read-only and
-    /// registered; its root id. An encrypted one is registered locked, without an open.
-    pub fn open(&mut self, dev: NamedSource, device: &str) -> std::result::Result<String, Refused> {
-        let sb = abfs_fs_read::read_super(&dev)
-            .map_err(|e| foreign::refusal(dev.source.as_ref(), device, &e))?;
+    /// The filesystem on @dev, which is at @place and named so in its root's summary, opened read-only and
+    /// registered; its root id. An encrypted one is registered locked, without an open. @layout: the partitions of
+    /// the disk.
+    pub(crate) fn open(
+        &mut self,
+        dev: NamedSource,
+        place: Place,
+        layout: Option<Layout>,
+    ) -> std::result::Result<String, Refused> {
+        let sb = abfs_fs_read::read_super(&dev).map_err(|e| match place.partition {
+            None => foreign::refusal(&*dev.source, &place.device, layout, &e),
+            Some(_) => AppError::fs(&e, Kind::Io).into(),
+        })?;
         let root_id = uuid_text(&sb.uuid);
         if self.volumes.iter().any(|v| v.uuid == sb.uuid) {
             let error = AppError::new(
@@ -1218,7 +1229,7 @@ impl Registry {
             let error = AppError::fs(e, otherwise);
             let mut disk = disk(
                 &sb,
-                (device, dev.source.size()),
+                (&place, dev.source.size()),
                 Access::CannotOpen(error.unnamed().to_string()),
                 &sb.damage,
             );
@@ -1247,7 +1258,7 @@ impl Registry {
             list: lists_of(&self.lists).begin(Key::of(&sb)),
             uuid: sb.uuid,
             title: title(&sb),
-            device: device.to_string(),
+            place,
             said: sb,
             source: Arc::clone(&dev.source),
             vol,
@@ -1300,8 +1311,8 @@ impl Registry {
             }
         }
         open.log_new(&damage);
-        let device = (open.device.as_str(), open.source.size());
-        let last = disk(&open.said, device, Access::Closed, &damage);
+        let place = (&open.place, open.source.size());
+        let last = disk(&open.said, place, Access::Closed, &damage);
         lists_of(&self.lists).close(open.list, last);
         Ok(())
     }
@@ -1330,7 +1341,7 @@ impl Registry {
         Some(RootRow {
             root_id: choice.root_id(&uuid_text(&open.uuid)),
             title: texts::rescue_of(&open.title),
-            summary: format!("{}; {}", texts::ROOT_RESCUE, open.device),
+            summary: format!("{}; {}", texts::ROOT_RESCUE, open.place.text()),
             document_id: id.to_string(),
         })
     }
@@ -1349,7 +1360,8 @@ impl Registry {
                     State::Damaged => Some(texts::ROOT_DAMAGED),
                 };
                 let locked = v.vol.is_none().then_some(LOCKED);
-                let parts = damage.into_iter().chain([v.device.as_str()]).chain(locked);
+                let place = v.place.text();
+                let parts = damage.into_iter().chain([place.as_str()]).chain(locked);
                 let normal = RootRow {
                     root_id: uuid_text(&v.uuid),
                     title: v.title.clone(),
@@ -1998,7 +2010,10 @@ mod tests {
             list: lists.begin(Key::of(&said)),
             uuid: [7; 16],
             title: "t".into(),
-            device: "d".into(),
+            place: Place {
+                device: "d".into(),
+                ..Place::default()
+            },
             said,
             source: source.clone(),
             vol: None,
@@ -2114,7 +2129,7 @@ mod tests {
         let sound = |access| {
             disk(
                 &one_volume(false).0.volumes[0].said,
-                ("d", 0),
+                (&Place::default(), 0),
                 access,
                 &Damage::default(),
             )

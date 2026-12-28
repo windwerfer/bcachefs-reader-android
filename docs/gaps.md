@@ -325,16 +325,14 @@ Withdrawn: it concerned tooling outside this repository.
 - Was: only the smoke app existed; the [documents-provider](contracts/documents-provider.md)
   contract had no code and no check. Related: G21 (one owner of the work; protected entry points).
 
-## G27: partition tables are not read
-- **Status:** open, on the roadmap beside goal 6 (owner decision 2026-12-20: the MVP reads
-  whole-disk sticks only, E6).
-- A source is read from byte 0 as one filesystem. A stick with an MBR or GPT and bcachefs in a
-  partition is not found. Needs read-only MBR and GPT parsing as a source over a byte range.
-- Since 2026-12-24 the app says that such a stick has a partition table and that this version reads only disks
-  without one ([plan-goal6](agents/plan-goal6.md) 4.2). Since 2026-12-28 it reads the start of up to 16 partitions to name
-  what is in them, bcachefs too; it opens none.
-- Since 2026-12-28 the parts for it are there, not yet used to open one (step P1 of [plan-partitions](agents/plan-partitions.md)): a reader
-  of MBR and GPT that checks the table (`table.rs` in `tools/block-source`) and a source over a part of a disk (`window.rs`).
+## G27: bcachefs in a partition: only the first one, and only on a stick that Android leaves alone
+- **Status:** partly closed 2026-12-28 (steps P1 and P2 of [plan-partitions](agents/plan-partitions.md)); not seen on a device yet.
+- A stick with an MBR or a GPT that Android does not open, with bcachefs in a partition, opens by itself, read-only. What is
+  wrong with the table or a partition is said ([block-source](contracts/block-source.md), *A partition*).
+- **Open:** of several bcachefs partitions only the first is opened, the others are named (P3); a stick on which Android opens
+  something stays with Android (P5, P6); partitions inside an extended one are not looked for (P7); more than 16 are not looked at.
+- **Open:** a bcachefs that was on the whole disk before, under a newer table without bcachefs, is still opened as the whole
+  disk, as before P2: its superblock is there, and the table does not say how old it is.
 
 ## G28: only LUN 0 of a USB device
 - **Status:** open (plan-goal5 2.1).

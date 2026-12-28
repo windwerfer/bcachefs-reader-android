@@ -14,6 +14,7 @@ pub mod losses;
 pub mod mime;
 mod news;
 pub mod notices;
+pub mod partitions;
 mod registry;
 pub mod report;
 pub mod rescue;

@@ -19,9 +19,11 @@ const UPSTREAM: &str = include_str!("../../../../UPSTREAM");
 pub const TEXT_MAX: usize = 256 << 10;
 /// Of them for all but the lines of the log, and of these for the lines about disks.
 const HEAD_MAX: usize = 32 << 10;
-const DISKS_MAX: usize = 20 << 10;
+const DISKS_MAX: usize = 16 << 10;
 /// And for those about when Android did what with a stick.
 const STICKS_MAX: usize = 7 << 10;
+/// And for those about their partition tables.
+const TABLES_MAX: usize = 4 << 10;
 const _: () = assert!(HEAD_MAX + 2 * ROOM_MAX <= TEXT_MAX);
 /// The most bytes of a report that is shared. Android passes about 1 MiB at a time, for all that an app
 /// has under way; the text is in UTF-16 there, and twice in the intent (`migrateExtraStreamToClipData`).
@@ -31,6 +33,8 @@ const _: () = assert!(2 * HEAD_MAX <= SHARED_MAX);
 const ABOUT_LOG_MAX: usize = 512;
 
 const STICKS: &str = "USB sticks, the last ones since the app started, the newest first";
+
+const TABLES: &str = "Partition tables of the last disks that have one, the newest first";
 
 /// Which report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,11 +68,15 @@ fn of_at_most(most: usize, form: Form, shown: &Snapshot, log: &Kept) -> String {
     lines.extend(about(property));
     lines.extend([String::new(), "Disks".to_string()]);
     lines.extend(at_most(DISKS_MAX, &shown.lines(), "disks"));
-    if !shown.timetables.is_empty() {
-        lines.extend([String::new(), STICKS.to_string()]);
-        let tables = shown.timetables.iter();
-        let all: Vec<String> = tables.flat_map(Timetable::text).collect();
-        lines.extend(at_most(STICKS_MAX, &all, "sticks"));
+    for (title, of, most, what) in [
+        (STICKS, &shown.timetables, STICKS_MAX, "sticks"),
+        (TABLES, &shown.tables, TABLES_MAX, "partition tables"),
+    ] {
+        if !of.is_empty() {
+            lines.extend([String::new(), title.to_string()]);
+            let all: Vec<String> = of.iter().flat_map(Timetable::text).collect();
+            lines.extend(at_most(most, &all, what));
+        }
     }
     lines.extend([String::new(), "Log".to_string()]);
     let before: usize = lines.iter().map(|line| line.len() + 1).sum();
@@ -240,6 +248,8 @@ mod tests {
                 access: Access::Open,
                 state: DiskState::DamageFound,
                 not_removed_safely: true,
+                partition: None,
+                remarks: Vec::new(),
                 listed: Some(Listed {
                     list: 1,
                     counts: Counts {
@@ -294,6 +304,27 @@ mod tests {
                 ["e", "- 5 ms: x", "d", "- 4 ms: x", "b", "- 2 ms: x"]
             );
         }
+    }
+
+    #[test]
+    fn a_report_has_the_partition_tables_of_the_disks_that_have_one() {
+        let mut shown = Snapshot::default();
+        let table = |device: &str, lines: &[&str]| Timetable {
+            device: device.into(),
+            lines: lines.iter().map(ToString::to_string).collect(),
+        };
+        shown.keep_table(table("a", &["MBR", "partition 1"]));
+        shown.keep_table(table("b", &["GPT"]));
+        for form in FORMS {
+            let report = text(form, &shown, &Kept::new());
+            assert!(!report.contains(STICKS), "{report}");
+            let lines = section(&report, TABLES);
+            assert_eq!(lines, ["b", "- GPT", "a", "- MBR", "- partition 1"]);
+        }
+        // Without a table now.
+        shown.keep_table(table("a", &[]));
+        shown.keep_table(table("b", &[]));
+        assert!(!text(Form::Default, &shown, &Kept::new()).contains(TABLES));
     }
 
     #[test]
@@ -368,12 +399,14 @@ mod tests {
     #[test]
     fn a_report_is_never_longer_than_its_bound() {
         let long = "\u{202e}".repeat(LINE_MAX);
+        let table = Timetable {
+            device: long.clone(),
+            lines: vec![long.clone(); 1000],
+        };
         let shown = Snapshot {
             opening: vec![long.clone(); 1000],
-            timetables: vec![Timetable {
-                device: long.clone(),
-                lines: vec![long.clone(); 1000],
-            }],
+            timetables: vec![table.clone()],
+            tables: vec![table],
             ..Snapshot::default()
         };
         for text_of_log in ["x", long.as_str()] {

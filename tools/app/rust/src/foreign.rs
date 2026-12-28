@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! What is on a disk that holds no bcachefs filesystem, by a few marks at its start (plan-goal6 4.2):
-//! named for the user, never read further. Of a partition only its start is looked at, to name what is in it: none is
-//! opened (docs/gaps.md G27).
+//! named for the user, never read further. By the same marks [`crate::partitions`] tells what is in a partition.
 //! Where each mark is, where that is written down and what counts if there are several: that section.
 
-use abfs_block_source::table::{self, Kind as Type, LOOKED_INTO_MAX, PROTECTIVE};
+use abfs_block_source::table::{self, PROTECTIVE};
 use abfs_fs_read::Error;
 use abfs_ui::texts;
 use bcachefs_kernel::os::block_source::{BlockSource, SourceError};
 use bcachefs_kernel::sb::io::{BCACHE_MAGIC, BCHFS_MAGIC};
 
 use crate::error::{AppError, Kind, source_kind};
+use crate::partitions::{Content, Layout};
 use crate::registry::{Holds, Refused};
 
 /// The start of the disk that is looked at: all marks but btrfs's are in it.
@@ -19,21 +19,11 @@ const START_BYTES: usize = 8192;
 const BTRFS_AT: u64 = 64 << 10;
 const BTRFS_BYTES: usize = 512;
 
-/// The unit of an MBR entry's start, at least: a disk of larger sectors counts in those.
-const SECTOR_BYTES: u64 = 512;
-/// MBR entries that hold no filesystem of the user's: extended ones, which only lead to others, and EFI's.
-const NOT_LOOKED_AT: [u8; 4] = [0x05, 0x0f, 0x85, 0xef];
-/// MBR entries of the types that Android opens (vold's `Disk::readPartitions`), whatever is in them.
-const ANDROIDS_MBR: [u8; 5] = [0x06, 0x07, 0x0b, 0x0c, 0x0e];
-/// The only type of a GPT that it opens on a USB disk: basic data, ebd0a0a2-b9e5-4433-87c0-68b6b72699c7.
-const BASIC_DATA: [u8; 16] = [
-    0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7,
-];
-/// The type of EFI's system partition in a GPT, c12a7328-f81f-11d2-ba4b-00a0c93ec93b: macOS puts one, with
-/// FAT, on every disk, and Android does not open it.
-const EFI_SYSTEM: [u8; 16] = [
-    0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b,
-];
+/// The first sector, where an MBR is; the unit of an MBR entry's start, at least: a disk of larger sectors counts in
+/// those.
+const SECTOR_BYTES: usize = 512;
+/// What a failed read was of.
+const THE_START: &str = "the start of the disk";
 /// BitLocker's identifiers as on the disk: the usual one, and that of "used disk space only".
 const BITLOCKER_IDS: [[u8; 16]; 2] = [
     [
@@ -65,7 +55,7 @@ pub enum Foreign {
 }
 
 impl Foreign {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Foreign::Gpt => "a partition table (GPT)",
             Foreign::Mbr => "a partition table (MBR)",
@@ -88,33 +78,18 @@ impl Foreign {
     }
 
     /// Whether stock Android opens a disk with it (vold's `PublicVolume::doMount`; exFAT if its kernel can).
-    fn is_androids(self) -> bool {
+    pub(crate) fn is_androids(self) -> bool {
         matches!(self, Foreign::Fat | Foreign::ExFat)
     }
 }
 
-/// What a partition holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Part {
-    Bcachefs,
-    /// A filesystem that Android opens, in a partition of a type that it takes.
-    Androids(Foreign),
-    Other(Foreign),
-}
-
-/// Where a partition begins, in bytes, and whether Android takes one of its type.
-struct Place {
-    begin: u64,
-    is_androids: bool,
-}
-
-/// What was found on a disk that has no bcachefs of its own.
+/// What was found on a disk that was not opened, or that has no bcachefs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
     /// Of the disk as a whole.
     marks: Vec<Foreign>,
-    /// Of its partitions, what is known, each once.
-    parts: Vec<Part>,
+    /// Its partitions, if it has a table.
+    layout: Option<Layout>,
 }
 
 impl Found {
@@ -122,50 +97,41 @@ impl Found {
     pub(crate) fn of(whole: Foreign) -> Found {
         Found {
             marks: vec![whole],
-            parts: Vec::new(),
+            layout: None,
         }
-    }
-
-    fn has_table(&self) -> bool {
-        self.marks.iter().any(|mark| mark.is_table())
     }
 
     /// The filesystems on it: those in its partitions, if it has any.
     fn filesystems(&self) -> Vec<Foreign> {
-        if !self.has_table() {
-            return self.marks.clone();
-        }
-        let mut all = Vec::new();
-        for part in &self.parts {
-            if let Part::Androids(foreign) | Part::Other(foreign) = part
-                && !all.contains(foreign)
-            {
-                all.push(*foreign);
-            }
-        }
-        all
+        let layout = self.layout.as_ref();
+        layout.map_or_else(|| self.marks.clone(), Layout::filesystems)
     }
 
     /// Whether Android opens such a disk itself.
     pub(crate) fn is_androids(&self) -> bool {
-        if self.has_table() {
-            let is_androids = |part: &Part| matches!(part, Part::Androids(_));
-            return self.parts.iter().any(is_androids);
+        match &self.layout {
+            Some(layout) => layout.is_androids(),
+            None => self.marks.iter().any(|is| is.is_androids()),
         }
-        self.marks.iter().any(|is| is.is_androids())
     }
 
     pub(crate) fn has_bcachefs(&self) -> bool {
-        self.parts.contains(&Part::Bcachefs)
+        self.layout.as_ref().is_some_and(Layout::has_bcachefs)
+    }
+
+    /// What is to be said of its partitions ([`Layout::remarks`]).
+    fn remarks(&self) -> Vec<String> {
+        let layout = self.layout.as_ref();
+        let remarks = layout.map(|layout| layout.remarks(None));
+        let texts = remarks.into_iter().flatten().map(|remark| remark.text);
+        texts.collect()
     }
 
     /// What it is, for the user, and why this app does not open it.
     pub(crate) fn text(&self) -> String {
-        if self.has_bcachefs() {
-            return texts::BCACHEFS_IN_A_PARTITION.into();
-        }
         let is = match self.filesystems().as_slice() {
-            [] if self.has_table() => texts::NOTHING_KNOWN_IN_PARTITIONS.to_string(),
+            _ if self.has_bcachefs() => texts::BCACHEFS_NOT_OPENED.to_string(),
+            [] if self.layout.is_some() => texts::NOTHING_KNOWN_IN_PARTITIONS.to_string(),
             [] => texts::NOT_KNOWN.to_string(),
             [Foreign::BitLocker] => texts::encrypted_with("BitLocker"),
             [Foreign::Luks] => texts::encrypted_with("LUKS"),
@@ -175,13 +141,18 @@ impl Found {
                 texts::has_several(&names)
             }
         };
-        format!("{is} {}", texts::ONLY_BCACHEFS)
+        let mut all = vec![is];
+        all.extend(self.remarks());
+        if !self.has_bcachefs() {
+            all.push(texts::ONLY_BCACHEFS.into());
+        }
+        all.join(" ")
     }
 }
 
 /// The first bytes of a disk of @size bytes; what a shorter disk does not have is zero, which is part
 /// of no mark. The bytes are on the heap: the threads that open disks have small stacks.
-struct Start {
+pub(crate) struct Start {
     size: u64,
     /// [`START_BYTES`] and [`BTRFS_BYTES`] long, whatever the disk's size.
     bytes: Vec<u8>,
@@ -198,13 +169,46 @@ impl Start {
         }
     }
 
-    /// The disk's from the byte @at on, which is on it. Without [`Self::read_btrfs`], which is for one that is
-    /// not bcachefs's.
-    fn read(source: &dyn BlockSource, at: u64) -> Result<Start, SourceError> {
-        let mut start = Start::blank(source.size() - at);
-        let there = usize::try_from(start.size).map_or(START_BYTES, |n| n.min(START_BYTES));
+    /// Of the @size bytes of the disk from the byte @at on, all of them on it. Without [`Self::read_btrfs`],
+    /// which is for one that is not bcachefs's.
+    fn read(source: &dyn BlockSource, at: u64, size: u64) -> Result<Start, SourceError> {
+        Start::read_only(START_BYTES, source, at, size)
+    }
+
+    /// The same of its first @most bytes alone, as if the others were zero.
+    fn read_only(
+        most: usize,
+        source: &dyn BlockSource,
+        at: u64,
+        size: u64,
+    ) -> Result<Start, SourceError> {
+        let mut start = Start::blank(size);
+        let there = usize::try_from(size).map_or(most, |n| n.min(most));
         source.read_at(at, &mut start.bytes[..there])?;
         Ok(start)
+    }
+
+    /// Of the disk @source, if its first sector has a partition table. If more than that sector cannot be read,
+    /// that sector alone.
+    pub(crate) fn read_with_table(source: &dyn BlockSource) -> Result<Option<Start>, SourceError> {
+        let first = Start::read_only(SECTOR_BYTES, source, 0, source.size())?;
+        if first.partitions().is_empty() {
+            return Ok(None);
+        }
+        let start = match Start::read(source, 0, source.size()) {
+            Err(SourceError::Io(_)) => first,
+            read => read?,
+        };
+        Ok(start.table().is_some().then_some(start))
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn btrfs(&self) -> &[u8] {
+        &self.btrfs
     }
 
     fn read_btrfs(&mut self, source: &dyn BlockSource, at: u64) -> Result<(), SourceError> {
@@ -230,6 +234,12 @@ impl Start {
         u32::from(self.le16(at)) | u32::from(self.le16(at + 2)) << 16
     }
 
+    /// Whether a superblock of bcachefs has its mark where the first one is.
+    pub(crate) fn has_superblock(&self) -> bool {
+        const SUPER_MAGIC_AT: usize = 4096 + 24;
+        self.has_bcachefs_magic(SUPER_MAGIC_AT)
+    }
+
     fn has_bcachefs_magic(&self, at: usize) -> bool {
         self.has(at, &BCHFS_MAGIC) || self.has(at, &BCACHE_MAGIC)
     }
@@ -242,8 +252,7 @@ impl Start {
     /// Whether the disk is bcachefs's by its marks, whatever else is wrong with it. Making a bcachefs
     /// empties the first sector, so a partition table beside the layout alone is newer than it.
     fn is_bcachefs(&self) -> bool {
-        const SUPER_MAGIC_AT: usize = 4096 + 24;
-        self.has_bcachefs_magic(SUPER_MAGIC_AT) || self.has_layout() && self.table().is_none()
+        self.has_superblock() || self.has_layout() && self.table().is_none()
     }
 
     /// The mark at the end of a boot sector, an MBR's among them.
@@ -310,7 +319,7 @@ impl Start {
     fn partitions(&self) -> Vec<(u8, u32)> {
         let in_boot_sector = self.boot_sector_of().is_some();
         let is_partition = |entry: &table::MbrEntry| {
-            let begin = u64::from(entry.first) * SECTOR_BYTES;
+            let begin = u64::from(entry.first) * SECTOR_BYTES as u64;
             let of_boot_sector = entry.first == 0 && in_boot_sector;
             !of_boot_sector && begin < self.size
         };
@@ -321,53 +330,6 @@ impl Start {
 
     fn has_gpt_header(&self) -> bool {
         table::gpt_sector(&self.bytes).is_some()
-    }
-
-    /// The partitions that may hold the user's files; those that are on the disk.
-    fn places(&self, source: &dyn BlockSource) -> Result<Vec<Place>, SourceError> {
-        let mut places = match self.table() {
-            Some(Foreign::Gpt) => self.gpt_places(source)?,
-            Some(_) => {
-                let sector = u64::from(source.logical_block_size());
-                let looked = self.partitions().into_iter();
-                let looked = looked.filter(|(kind, _)| !NOT_LOOKED_AT.contains(kind));
-                let place = |(kind, first)| Place {
-                    begin: u64::from(first) * sector,
-                    is_androids: ANDROIDS_MBR.contains(&kind),
-                };
-                looked.map(place).collect()
-            }
-            None => Vec::new(),
-        };
-        // One that begins with the disk is the disk itself.
-        places.retain(|place| place.begin != 0 && place.begin < self.size);
-        places.truncate(LOOKED_INTO_MAX);
-        Ok(places)
-    }
-
-    /// Those of a GPT, also of one that is damaged, as far as its first copy leads to them.
-    fn gpt_places(&self, source: &dyn BlockSource) -> Result<Vec<Place>, SourceError> {
-        let entries = table::gpt_entries_unchecked(source, &self.bytes)?;
-        let looked = entries.iter();
-        let looked = looked.filter(|entry| entry.kind != Type::Gpt(EFI_SYSTEM));
-        let place = |entry: &table::Entry| Place {
-            begin: entry.start,
-            is_androids: entry.kind == Type::Gpt(BASIC_DATA),
-        };
-        Ok(looked.map(place).collect())
-    }
-
-    /// What a partition with this start holds, if it is known; @androids for whether Android takes its type.
-    fn part(&self, androids: bool) -> Option<Part> {
-        if self.is_bcachefs() {
-            return Some(Part::Bcachefs);
-        }
-        let is = self.marks().into_iter().find(|mark| !mark.is_table())?;
-        Some(if androids && is.is_androids() {
-            Part::Androids(is)
-        } else {
-            Part::Other(is)
-        })
     }
 
     /// The partition table in the first sector. BitLocker To Go has numbers of its own where an MBR's entries
@@ -438,10 +400,10 @@ impl Start {
     }
 }
 
-/// What the user is told of a disk without bcachefs that has the marks @found, and @earlier, a mark of a
-/// bcachefs it had.
-fn text(found: &[Foreign], earlier: bool) -> String {
-    let names: Vec<&str> = found.iter().map(|f| f.name()).collect();
+/// What a program that opened a disk with what was @found is told, and @earlier, that it has a mark of a bcachefs that
+/// it had.
+fn text(found: &Found, earlier: bool) -> String {
+    let names: Vec<&str> = found.marks.iter().map(|f| f.name()).collect();
     let is = match names.as_slice() {
         [] => "What is on this disk is not known to this app.".to_string(),
         [name] => format!("This disk looks like it has {name}."),
@@ -450,52 +412,59 @@ fn text(found: &[Foreign], earlier: bool) -> String {
             names.join(", ")
         ),
     };
-    let reads = if found.contains(&Foreign::Gpt) || found.contains(&Foreign::Mbr) {
-        "This version reads only bcachefs, and only on a disk without partitions."
-    } else {
-        "This app reads only bcachefs."
-    };
-    let earlier = if earlier {
-        " A mark of an earlier bcachefs is still there."
-    } else {
-        ""
-    };
-    format!("{is}{earlier} {reads}")
+    let mut all = vec![is];
+    if earlier {
+        all.push("A mark of an earlier bcachefs is still there.".into());
+    }
+    if found.has_bcachefs() {
+        all.push(texts::BCACHEFS_NOT_OPENED.into());
+    }
+    all.extend(found.remarks());
+    all.push("This app reads only bcachefs.".into());
+    all.join(" ")
 }
 
-/// What is in the partitions of the disk @source, which begins with @start.
-fn parts(source: &dyn BlockSource, start: &Start) -> Result<Vec<Part>, SourceError> {
-    let mut parts = Vec::new();
-    for place in start.places(source)? {
-        let mut start = Start::read(source, place.begin)?;
-        start.read_btrfs(source, place.begin)?;
-        let part = start.part(place.is_androids);
-        parts.extend(part.filter(|part| !parts.contains(part)));
+/// What the @size bytes from the byte @at on, a partition of the disk @source, hold. Making a bcachefs empties what
+/// comes before its layout, where all marks but btrfs's are: one of them beside a bcachefs's is newer, and counts.
+pub(crate) fn content(
+    source: &dyn BlockSource,
+    at: u64,
+    size: u64,
+) -> Result<Content, SourceError> {
+    let mut start = Start::read(source, at, size)?;
+    let filesystem = |start: &Start| start.marks().into_iter().find(|mark| !mark.is_table());
+    if start.is_bcachefs() && filesystem(&start).is_none() {
+        return Ok(Content::Bcachefs);
     }
-    Ok(parts)
+    start.read_btrfs(source, at)?;
+    Ok(filesystem(&start).map_or(Content::NotKnown, Content::Foreign))
 }
 
 /// Whether the disk @source can be read as far as a mark of a bcachefs on all of it.
 pub fn is_bcachefs(source: &dyn BlockSource) -> bool {
-    Start::read(source, 0).is_ok_and(|start| start.is_bcachefs())
+    Start::read(source, 0, source.size()).is_ok_and(|start| start.is_bcachefs())
 }
 
-/// The error for the disk @source, named @device, whose bcachefs superblock could not be read for @e:
-/// what else is there, unless a read failed or there is a superblock of bcachefs after all.
-pub fn refusal(source: &dyn BlockSource, device: &str, e: &Error) -> Refused {
+/// The error of a read of the disk @device, of @what, that failed with @e.
+pub(crate) fn unread(device: &str, what: &str, e: &SourceError) -> Refused {
+    AppError::new(source_kind(e), format!("{device}: reading {what}: {e}")).into()
+}
+
+/// The error for the disk @source, named @device and with the partitions @layout, whose bcachefs superblock could
+/// not be read for @e: what else is there, unless a read failed or there is a superblock of bcachefs after all.
+pub(crate) fn refusal(
+    source: &dyn BlockSource,
+    device: &str,
+    layout: Option<Layout>,
+    e: &Error,
+) -> Refused {
     let superblock = Refused::from(AppError::fs(e, Kind::Io));
     if e.device_error().is_some() {
         return superblock;
     }
-    let failed = |e: SourceError| {
-        Refused::from(AppError::new(
-            source_kind(&e),
-            format!("{device}: reading the start of the disk: {e}"),
-        ))
-    };
-    let mut start = match Start::read(source, 0) {
+    let start = match Start::read(source, 0, source.size()) {
         Ok(start) => start,
-        Err(e) => return failed(e),
+        Err(e) => return unread(device, THE_START, &e),
     };
     if start.is_bcachefs() {
         return Refused {
@@ -503,21 +472,28 @@ pub fn refusal(source: &dyn BlockSource, device: &str, e: &Error) -> Refused {
             ..superblock
         };
     }
+    what_is_there(source, device, start, layout)
+}
+
+/// The error for the disk @source, which begins with @start: what is there, @layout being its partitions.
+pub(crate) fn what_is_there(
+    source: &dyn BlockSource,
+    device: &str,
+    mut start: Start,
+    layout: Option<Layout>,
+) -> Refused {
     if let Err(e) = start.read_btrfs(source, 0) {
-        return failed(e);
+        return unread(device, THE_START, &e);
     }
-    let parts = match parts(source, &start) {
-        Ok(parts) => parts,
-        Err(e) => return failed(e),
-    };
     let marks = start.marks();
-    let text = text(&marks, start.has_layout());
+    let found = Found { marks, layout };
+    let text = text(&found, start.has_layout());
     let error = AppError::new(Kind::Unsupported, format!("{device}: {text}"));
     Refused {
-        holds: Holds::Other(Box::new(Found { marks, parts })),
+        holds: Holds::Other(Box::new(found)),
         ..error.into()
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

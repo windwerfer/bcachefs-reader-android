@@ -203,6 +203,8 @@ fn open_disk() -> Snapshot {
             access: Access::Open,
             state: DiskState::NoDamageRecorded,
             not_removed_safely: false,
+            partition: None,
+            remarks: Vec::new(),
             listed: None,
         }],
         ..asked()

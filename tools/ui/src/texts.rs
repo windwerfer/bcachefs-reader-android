@@ -266,9 +266,86 @@ pub const ONLY_BCACHEFS: &str = "bcachefs reader only opens bcachefs disks.";
 pub const NOT_KNOWN: &str = "What is on it is not known to this app.";
 pub const NOTHING_KNOWN_IN_PARTITIONS: &str =
     "It has partitions, and what is in them is not known to this app.";
-/// Of a disk that would open without its partition table (docs/gaps.md, G27).
-pub const BCACHEFS_IN_A_PARTITION: &str = "It has bcachefs in a partition. This version of bcachefs reader only \
-    opens a disk that has bcachefs on all of it, without partitions.";
+/// Of a disk with bcachefs in a partition, none of which is opened; why comes after it, from the next ones.
+pub const BCACHEFS_NOT_OPENED: &str = "It has bcachefs in a partition that this app does not open.";
+pub const TABLE_DAMAGED: &str = "The partition table of this stick is damaged.";
+pub const TABLE_NOT_SUPPORTED: &str =
+    "The partition table of this stick is of a kind that this version does not support.";
+/// Also of a disk of which a partition is opened.
+pub const TABLE_MAYBE_OLD: &str = "The start of this stick's partition table is damaged. This app used the copy at \
+    the end of the stick, which may be from an earlier use.";
+pub const HELD_FOR_ANDROID: &str = "It also has a partition that Android may be using. Only one of them can use the \
+    stick at a time, and this app could not find out whether Android does. To try again, unplug it and plug it in again.";
+pub const HELD_BY_THE_WHOLE_DISK: &str = "It also has the mark of a bcachefs on the whole stick, and this app can't \
+    tell which of the two is newer.";
+/// Of a disk that is opened as one without partitions.
+pub const START_UNREAD: &str = "The first sector of this stick could not be read, so this app can't tell whether it \
+    has partitions.";
+pub const PARTITION_EXTENDED: &str =
+    "This stick has an extended partition. This version does not look for partitions in it.";
+
+/// Of the partitions @numbers, @one for one and @many for several, each with `#` for the numbers; None if there are
+/// none.
+fn of_partitions(numbers: &[u32], one: &str, many: &str) -> Option<String> {
+    let (last, others) = numbers.split_last()?;
+    if others.is_empty() {
+        return Some(one.replace('#', &last.to_string()));
+    }
+    let others: Vec<String> = others.iter().map(u32::to_string).collect();
+    Some(many.replace('#', &format!("{} and {last}", others.join(", "))))
+}
+
+/// Of a disk of which another partition is opened.
+pub fn others_with_bcachefs(numbers: &[u32]) -> Option<String> {
+    of_partitions(
+        numbers,
+        "Partition # has bcachefs too. This version opens only the first one.",
+        "Partitions # have bcachefs too. This version opens only the first one.",
+    )
+}
+
+pub fn partitions_past_the_stick(numbers: &[u32]) -> Option<String> {
+    of_partitions(
+        numbers,
+        "Partition # is not completely on this stick.",
+        "Partitions # are not completely on this stick.",
+    )
+}
+
+pub fn partitions_not_whole_blocks(numbers: &[u32]) -> Option<String> {
+    of_partitions(
+        numbers,
+        "Partition # does not begin and end where a block of this stick does.",
+        "Partitions # do not begin and end where a block of this stick does.",
+    )
+}
+
+pub fn partitions_overlap(numbers: &[u32]) -> Option<String> {
+    of_partitions(
+        numbers,
+        "Partition # overlaps with another one.",
+        "Partitions # overlap with others.",
+    )
+}
+
+pub fn partitions_unread(numbers: &[u32]) -> Option<String> {
+    of_partitions(
+        numbers,
+        "The start of partition # could not be read.",
+        "The starts of partitions # could not be read.",
+    )
+}
+
+pub fn too_many_partitions(looked_into: usize) -> String {
+    format!(
+        "This stick has more than {looked_into} partitions. This version looks only at the first {looked_into}."
+    )
+}
+
+/// Where a filesystem is that is not on all of the disk @device.
+pub fn on_partition(device: &str, number: u32) -> String {
+    format!("{device}, partition {number}")
+}
 
 /// Of a stick at which looking ended with the error @e.
 pub fn stick_failed(e: &str) -> String {
@@ -408,6 +485,47 @@ mod tests {
         let label = include_str!("../../app/src/main/res/values/strings.xml");
         assert!(label.contains(&format!("<string name=\"app_name\">{APP}</string>")));
         assert!(APP_TELLS_MORE.contains(&format!("\"{APP}\"")));
+    }
+
+    #[test]
+    fn partitions_are_named_one_or_several() {
+        assert_eq!(partitions_overlap(&[]), None);
+        let is = |text: Option<String>| text.expect("a sentence");
+        for (text, one, several) in [
+            (
+                others_with_bcachefs as fn(&[u32]) -> Option<String>,
+                "Partition 2 has bcachefs too. This version opens only the first one.",
+                "Partitions 2, 3 and 5 have bcachefs too. This version opens only the first one.",
+            ),
+            (
+                partitions_past_the_stick,
+                "Partition 2 is not completely on this stick.",
+                "Partitions 2, 3 and 5 are not completely on this stick.",
+            ),
+            (
+                partitions_not_whole_blocks,
+                "Partition 2 does not begin and end where a block of this stick does.",
+                "Partitions 2, 3 and 5 do not begin and end where a block of this stick does.",
+            ),
+            (
+                partitions_overlap,
+                "Partition 2 overlaps with another one.",
+                "Partitions 2, 3 and 5 overlap with others.",
+            ),
+            (
+                partitions_unread,
+                "The start of partition 2 could not be read.",
+                "The starts of partitions 2, 3 and 5 could not be read.",
+            ),
+        ] {
+            assert_eq!(is(text(&[2])), one);
+            assert_eq!(is(text(&[2, 3, 5])), several);
+        }
+        assert_eq!(
+            too_many_partitions(16),
+            "This stick has more than 16 partitions. This version looks only at the first 16."
+        );
+        assert_eq!(on_partition("usb:1", 2), "usb:1, partition 2");
     }
 
     #[test]

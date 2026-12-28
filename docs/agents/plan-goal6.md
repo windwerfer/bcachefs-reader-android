@@ -210,8 +210,8 @@ Read there: Linux v6.16, util-linux v2.41 (`libblkid/src/superblocks/` and `part
 Everything else, an encrypted disk without a mark among it, is "not known to this app". No text speaks of damage or of formatting.
 
 **Since 2026-12-28** (G27, G30; choices of that day) a GPT's entries and the same places at the start of up to 16 partitions are read too, to name what is in them. For that,
-numbers from the disk are used as places to read, each checked against the disk's size first. EFI's partition and an MBR's extended ones are left out. No partition is opened.
-**Not built:** looking into partitions, which the first version of this plan had here. Tables are named, not followed (G27).
+numbers from the disk are used as places to read, each checked against the disk's size first. EFI's partition and an MBR's extended ones are left out. Since P2 of [plan-partitions](plan-partitions.md) one with bcachefs is opened.
+**Not built:** looking into partitions, which the first version of this plan had here. Tables were named, not followed, until [plan-partitions](plan-partitions.md) (G27).
 
 Before S2 the user saw `invalid_sb_layout at sb/io.rs:477` for such a stick, with the kind `Io`. It is `Unsupported` now, as
 [jni-boundary](../contracts/jni-boundary.md) has it for a device this version does not read; Java gets the same exception as

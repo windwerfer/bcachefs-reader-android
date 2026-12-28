@@ -287,7 +287,7 @@ fn weight(state: DiskState) -> Weight {
 }
 
 fn place(disk: &Disk) -> String {
-    one_line(&texts::place(&disk.root_id, &disk.device))
+    one_line(&texts::place(&disk.root_id, &disk.place()))
 }
 
 /// @disk, one of @snapshot, for the screen.
@@ -305,13 +305,21 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
         weight: Weight::Attention,
         text: text.into(),
     });
+    let remarks = disk.shown_remarks().iter().map(|remark| Line {
+        weight: if remark.is_warning {
+            Weight::Attention
+        } else {
+            Weight::Plain
+        },
+        text: remark.text.clone(),
+    });
     let listed = disk.listed.filter(|l| l.counts.any());
     abfs_ui::Disk {
         key: (disk.root_id.clone(), disk.listed.map(|l| l.list)),
         name: one_line(&disk.title),
         place: place(disk),
         access: one_line(&disk.access_text(stopped)),
-        lines: state.into_iter().chain(note).collect(),
+        lines: state.into_iter().chain(note).chain(remarks).collect(),
         counts: listed.map(|l| l.counts.parts()).unwrap_or_default(),
         root: is_read.then(|| disk.root_id.clone()),
         list: listed.map(|l| l.list),

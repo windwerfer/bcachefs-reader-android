@@ -168,7 +168,7 @@ fn a_disk_without_bcachefs_is_named() {
     check_named("exFAT", &[(3, b"EXFAT   "), boot]);
     let fat: &[u8] = &[0, 2, 8, 32, 0, 2, 0, 0, 0, 0, 0xf8];
     check_named("FAT", &[(11, fat), (82, b"FAT32   "), boot]);
-    let linux: &[u8] = &[0x83, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0];
+    let linux: &[u8] = &[0x83, 0, 0, 0, 8, 0, 0, 0, 8, 0, 0, 0];
     check_named("(MBR)", &[(450, linux), boot]);
     let all: &[u8] = &[0xee, 0, 0, 0, 1, 0, 0, 0, 0xff, 7, 0, 0];
     check_named("(GPT)", &[(450, all), (512, b"EFI PART"), boot]);

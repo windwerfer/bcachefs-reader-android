@@ -21,6 +21,7 @@ use crate::error::{AppError, Kind, Result};
 use crate::losses::{Lists, Losses, Part, locked};
 use crate::news::News;
 use crate::notices::{Next, Notice, Notices};
+use crate::partitions::Looked;
 pub use crate::registry::Opened;
 use crate::registry::{Holds, Refused, Registry};
 use crate::report::{self, Form};
@@ -29,7 +30,7 @@ use crate::rows::{Table, doc_table, root_table};
 use crate::settings::{self, Asked, Settings};
 use crate::state::{Disk, Failure, Refusals, Snapshot};
 use crate::stick::{Clock, Device, Known, Reader, Stick};
-use crate::vold::{self, Ask, History, Verdict, Word};
+use crate::vold::{self, Ask, History, Timetable, Verdict, Word};
 
 /// The lists of losses: held only to add to them or to copy one, never over an engine call.
 static LISTS: LazyLock<Arc<Mutex<Lists>>> = LazyLock::new(Arc::default);
@@ -63,6 +64,7 @@ static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot {
     refused: Refusals::NONE,
     rescues: Vec::new(),
     timetables: Vec::new(),
+    tables: Vec::new(),
 });
 
 fn notices() -> MutexGuard<'static, Notices> {
@@ -157,18 +159,32 @@ impl Drop for Opening {
     }
 }
 
-/// The filesystem on @dev opened read-only and registered, named @device in its root's summary;
-/// its root id; logged, as the one sign of an open over adb.
+/// The filesystem on @dev, or in the first of its partitions that has bcachefs, opened read-only and registered, named
+/// @device in its root's summary; its root id; logged, as the one sign of an open over adb.
 pub fn open_source(dev: NamedSource, device: String) -> Result<String> {
     let _opening = Opening::new(&device);
-    remembered(&device, register(dev, &device))
+    remembered(&device, register(dev, &device, true))
 }
 
-/// As [`open_source`], in an open already shown and with its outcome not remembered.
-fn register(dev: NamedSource, device: &str) -> std::result::Result<String, Refused> {
-    let name = device.to_string();
-    let root = on_engine(move |r| r.open(dev, &name))?;
-    log(Priority::Info, &format!("{device}: opened, root {root}"));
+/// As [`open_source`], in an open already shown and with its outcome not remembered. @is_free: see
+/// [`Looked::choose`].
+fn register(dev: NamedSource, device: &str, is_free: bool) -> std::result::Result<String, Refused> {
+    let looked = Looked::at(&*dev.source, device)?;
+    shown().keep_table(Timetable {
+        device: device.into(),
+        lines: looked.lines(),
+    });
+    let (dev, place, layout) = looked.choose(dev, device, is_free)?;
+    let (name, is_partition) = (place.text(), place.partition.is_some());
+    let root = on_engine(move |r| r.open(dev, place, layout)).map_err(|refused| {
+        if is_partition {
+            // Its mark was seen, whatever failed since.
+            let holds = Holds::Bcachefs;
+            return Refused { holds, ..refused };
+        }
+        refused
+    })?;
+    log(Priority::Info, &format!("{name}: opened, root {root}"));
     Ok(root)
 }
 
@@ -222,12 +238,13 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
             Ok(had) => had,
             Err(left) => break Err(left),
         };
+        let (had, is_free) = had;
         match usb.take(&name, had) {
             Err(OpenError::Changed { .. }) => history.note("it has a driver now"),
-            taken => break Ok(taken),
+            taken => break Ok((taken, is_free)),
         }
     };
-    let taken = match taken {
+    let (taken, is_free) = match taken {
         Ok(taken) => taken,
         Err(Left::Unplugged) => {
             decided(&name, &mut history, "unplugged");
@@ -253,7 +270,7 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
     let is_untouched = taken.as_ref().is_err_and(|e| !e.is_unbound());
     let opened = taken
         .map_err(|e| Refused::from(at(usbfs_kind(&e), &e)))
-        .and_then(|disk| open_taken(disk, &name));
+        .and_then(|disk| open_taken(disk, &name, is_free));
     let refused = match opened {
         Err(refused)
             if refused.holds != Holds::Bcachefs
@@ -358,15 +375,16 @@ enum Left {
     Unplugged,
 }
 
-/// Whether the disk of @usb is free to be taken, and who has had it until now: the kernel's driver, or nobody. Waits for
-/// what is known soon ([`Verdict::Soon`]), and not for Android's check of a disk.
+/// Whether the disk of @usb is free to be taken; if so, who has had it until now, the kernel's driver or nobody, and
+/// whether Android is known to have no use for it (else it was only not seen to have one). Waits for what is known soon
+/// ([`Verdict::Soon`]), and not for Android's check of a disk.
 #[cfg(any(target_os = "android", target_os = "linux"))]
 fn for_whom(
     ask: Ask<'_>,
     usb: &impl Device,
     port: Option<&str>,
     history: &mut History,
-) -> std::result::Result<abfs_block_source::usb::usbfs::Bound, Left> {
+) -> std::result::Result<(abfs_block_source::usb::usbfs::Bound, bool), Left> {
     use abfs_block_source::usb::usbfs::Bound;
 
     loop {
@@ -378,7 +396,7 @@ fn for_whom(
             // without either when it is ended.
             Bound::Nobody if history.is_settled(history.now()) => {
                 history.note("it has no driver, so nobody uses it");
-                return Ok(bound);
+                return Ok((bound, true));
             }
             // The kernel may still be about to find it.
             Bound::Nobody => {}
@@ -386,9 +404,9 @@ fn for_whom(
                 Verdict::Androids { sure: true } => return Err(Left::To(Reader::Android)),
                 Verdict::Androids { sure: false } => return Err(Left::To(Reader::Perhaps)),
                 Verdict::Busy => return Err(Left::To(Reader::NotKnown)),
-                Verdict::Free { .. } => {
+                Verdict::Free { sure } => {
                     history.note("Android has no use for it");
-                    return Ok(bound);
+                    return Ok((bound, sure));
                 }
                 Verdict::Soon => {}
             },
@@ -399,9 +417,14 @@ fn for_whom(
     }
 }
 
-/// The filesystem on @disk, a USB disk that is ours to read now, opened and registered as @name.
+/// The filesystem on @disk, a USB disk that is ours to read now, opened and registered as @name. @is_free: see
+/// [`Looked::choose`].
 #[cfg(any(target_os = "android", target_os = "linux"))]
-fn open_taken(disk: impl Transport + 'static, name: &str) -> std::result::Result<String, Refused> {
+fn open_taken(
+    disk: impl Transport + 'static,
+    name: &str,
+    is_free: bool,
+) -> std::result::Result<String, Refused> {
     use abfs_block_source::usb::disk::{InitError, UsbDisk};
     use bcachefs_kernel::os::block_source::{Aligned, BlockSource};
 
@@ -422,7 +445,7 @@ fn open_taken(disk: impl Transport + 'static, name: &str) -> std::result::Result
             .map_err(|_| AppError::new(Kind::Unsupported, "the USB device's name has a NUL"))?,
         source: Arc::clone(&source),
     };
-    register(dev, name).map_err(|refused| {
+    register(dev, name, is_free).map_err(|refused| {
         // A stopped engine, or an error further on, says nothing of what the disk is. One that no longer
         // answers is not asked again.
         let answers = !matches!(refused.error.kind, Kind::Gone | Kind::Timeout);
@@ -1097,6 +1120,8 @@ mod tests {
             access: Access::Open,
             state: DiskState::NoDamageRecorded,
             not_removed_safely: false,
+            partition: None,
+            remarks: Vec::new(),
             listed: None,
         }
     }
@@ -1659,6 +1684,92 @@ mod tests {
         }
     }
 
+    /// An MBR's entries: the type, the first sector and the number of sectors of each.
+    fn mbr(entries: &[(u8, u16, u16)]) -> Vec<(usize, Vec<u8>)> {
+        let mut marks = vec![(510, vec![0x55, 0xaa])];
+        for (i, (kind, first, sectors)) in entries.iter().enumerate() {
+            let at = 446 + 16 * i;
+            marks.push((at + 4, vec![*kind]));
+            marks.push((at + 8, first.to_le_bytes().to_vec()));
+            marks.push((at + 12, sectors.to_le_bytes().to_vec()));
+        }
+        marks
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    impl Fake {
+        /// It with the partitions @entries of an [`mbr`], the first with the mark of a superblock of bcachefs, the
+        /// second with exFAT.
+        fn with_partitions(entries: &[(u8, u16, u16)]) -> Fake {
+            use bcachefs_kernel::sb::io::BCHFS_MAGIC;
+            let at = |i: usize| entries.get(i).map(|entry| usize::from(entry.1) * 512);
+            let mut marks = mbr(entries);
+            marks.extend(at(0).map(|at| (at + 4096 + 24, BCHFS_MAGIC.to_vec())));
+            marks.extend(at(1).map(|at| (at + 3, b"EXFAT   ".to_vec())));
+            marks.extend(at(1).map(|at| (at + 510, vec![0x55, 0xaa])));
+            let marks: Vec<_> = marks.iter().map(|(at, mark)| (*at, &mark[..])).collect();
+            Fake::new(&marks)
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_with_bcachefs_in_a_partition_is_kept_and_one_that_opens_none_is_given_back() {
+        let _one = one_at_a_time();
+        // The mark of a superblock and nothing else of one: the open fails, as it does with one that is damaged.
+        let ours = Fake::with_partitions(&[(0x83, 64, 256)]);
+        let e = open_usb_beside(&free, ours.clone(), "part").unwrap_err();
+        assert!(e.msg.contains("usb:part, partition 1"), "{e}");
+        assert_eq!((ours.counts(), stick("usb:part")), ((1, 0), None));
+        let table = snapshot().tables[0].clone();
+        assert_eq!(table.device, "usb:part");
+        let line = "partition 1: type 0x83, start 32768, 131072 bytes, in it: bcachefs";
+        assert_eq!(table.lines, ["MBR", line]);
+
+        let past = Fake::with_partitions(&[(0x83, 64, 4096)]);
+        open_usb_beside(&free, past.clone(), "past").unwrap_err();
+        assert_eq!(past.counts(), (1, 1), "given back");
+        let text = stick("usb:past").expect("shown").text();
+        let why = "Partition 1 is not completely on this stick.";
+        assert_eq!(text, format!("{} {why}", texts::BCACHEFS_NOT_OPENED));
+        past.unplug("past");
+        // Plugged in again without a table: the report has none of it.
+        open_usb_beside(&free, Fake::apfs(), "past").unwrap_err();
+        assert!(snapshot().tables.iter().all(|t| t.device != "usb:past"));
+        forget("usb:past");
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_beside_androids_partition_is_opened_only_on_androids_word() {
+        let _one = one_at_a_time();
+        let mixed = || Fake::with_partitions(&[(0x83, 64, 256), (0x07, 512, 256)]);
+        let unmounted = || Word::Mounted(false);
+        for (name, usb, ask, counts) in [
+            ("said", mixed(), &unmountable as Ask<'_>, (1, 0)),
+            ("no-driver", mixed().of(Bound::Nobody), &unmounted, (1, 0)),
+            ("not-seen", mixed(), &unmounted, (1, 1)),
+        ] {
+            // By the mounts alone a stick is free 15 s after the first look.
+            while usb.counts().0 == 0 {
+                open_usb_beside(ask, usb.clone(), name).unwrap_err();
+                pass(LOOK_OFTEN);
+            }
+            assert_eq!(usb.counts(), counts, "{name}");
+            let Some(is) = stick(&format!("usb:{name}")) else {
+                assert_eq!(counts.1, 0, "{name}");
+                continue;
+            };
+            assert!(is.text().contains(texts::HELD_FOR_ANDROID), "{}", is.text());
+            // The time without a mount counts from the first look after it was given back.
+            look(&unmounted, now());
+            look(&unmounted, later());
+            let reader = stick(&format!("usb:{name}")).expect("shown").reader;
+            assert_eq!(reader, Reader::Android, "no notification");
+            usb.unplug(name);
+        }
+    }
+
     #[cfg(any(target_os = "android", target_os = "linux"))]
     #[test]
     fn a_stick_that_android_opens_later_is_not_called_unreadable_any_more() {
@@ -2067,7 +2178,13 @@ mod tests {
         if std::env::var_os(CHILD).is_some() {
             abfs_android_glue::run(|| panic!("the engine stops")).expect_err("a panic");
             let ours = Fake::new(&[(4096 + 24, &BCHFS_MAGIC)]);
-            for (name, usb, back) in [("other", Fake::exfat(), 1), ("ours", ours, 0)] {
+            let part = Fake::with_partitions(&[(0x83, 64, 256)]);
+            let cases = [
+                ("other", Fake::exfat(), 1),
+                ("ours", ours, 0),
+                ("part", part, 0),
+            ];
+            for (name, usb, back) in cases {
                 open_usb_beside(&free, usb.clone(), name).unwrap_err();
                 assert_eq!(usb.counts(), (1, back), "{name}");
             }

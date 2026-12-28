@@ -5,6 +5,7 @@
 use abfs_app::api;
 use abfs_app::error::{AppError, Kind};
 use abfs_app::losses::{Count, Counts, Entry, Listed, Missing, Part, What};
+use abfs_app::partitions::Remark;
 use abfs_app::rescue::{Offer, Rescue};
 use abfs_app::screen::Screen;
 use abfs_app::state::{Access, Disk, DiskState, Failure, Snapshot};
@@ -85,6 +86,8 @@ fn disk(access: Access, state: DiskState) -> Disk {
         access,
         state,
         not_removed_safely: false,
+        partition: None,
+        remarks: Vec::new(),
         listed: None,
     }
 }
@@ -174,6 +177,32 @@ fn an_open_disk_is_asked_for_by_its_root_unless_the_engine_stopped() {
     assert!(frame.has_text("start the app again"), "{}", frame.text());
     assert!(frame.control(texts::OPEN_FILES).is_none());
     assert!(frame.has_text(texts::STOPPED) && !frame.has_text(texts::OPEN));
+}
+
+#[test]
+fn a_disk_in_a_partition_has_its_place_and_what_is_said_of_its_table() {
+    let remark = |text: &str, is_warning| Remark {
+        text: text.into(),
+        is_warning,
+    };
+    let mut open = disk(Access::Open, DiskState::NoDamageRecorded);
+    open.partition = Some(2);
+    open.remarks = vec![
+        remark(texts::TABLE_MAYBE_OLD, true),
+        remark(texts::PARTITION_EXTENDED, false),
+    ];
+    let mut test = Test::new(Snapshot {
+        disks: vec![open],
+        ..Snapshot::default()
+    });
+    let frame = test.settle();
+    for text in [
+        "id on usb:1, partition 2",
+        texts::TABLE_MAYBE_OLD,
+        texts::PARTITION_EXTENDED,
+    ] {
+        assert!(frame.has_text(text), "{text}: {}", frame.text());
+    }
 }
 
 #[test]

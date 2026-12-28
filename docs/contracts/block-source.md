@@ -2,14 +2,15 @@
 
 > **Status:** draft · **Last updated:** 2026-12-28
 
-A block source is where the engine's bytes come from. There are two:
+A block source is where the engine's bytes come from. There are three:
 
 | Source | Used by | Opens |
 |---|---|---|
 | Image file | host smoke test (roadmap goal 2), Android smoke test (goal 3) | a regular file, read-only |
 | USB mass storage | the USB OTG MVP (goal 5) | a USB device through the Android USB host API: SCSI commands over USB bulk transfers, in Rust |
+| Window | bcachefs in a partition ([gaps](../gaps.md) G27) | a part of one of the other two |
 
-Both sit behind one Rust trait. Nothing above the trait knows which one it has.
+All sit behind one Rust trait. Nothing above the trait knows which one it has.
 
 The engine reads from a block source instead of opening a path itself through our patches 0006 to
 0008 (`os/block_source/`, `blkdev::open_source`, `DevSpec` and `OpenFs::open_devs`; design in
@@ -43,6 +44,19 @@ Rules:
   source that cannot overlap them (one USB pipe) serializes them inside itself.
 - **Sizes from the device are input.** A capacity or block size reported by a device is checked
   (non-zero, power-of-two block size, no overflow of `blocks * block size`) before it is used.
+
+## A partition
+
+- **The engine gets a window over the partition, never the disk.** The window checks each range against its own
+  length first; nothing outside it is read. Its start and length are whole blocks of the disk, and on it.
+- **What tells of bcachefs is its mark,** not the partition's type.
+- **Which table is trusted:** an MBR; a GPT whose header and entries have the right checksums, by its first copy or by
+  the one at the end of the disk. If the first copy cannot tell that the last is of the same table, the user is told that
+  it may be old. From another GPT no partition is opened.
+- **Which partition:** one that is all on the disk, in whole blocks, overlaps no other and is not extended.
+- **Never a guess:** a usable partition with bcachefs comes before a bcachefs on the whole disk, except from a table that
+  may be old: then neither is opened. If the only partitions with bcachefs cannot be used, the whole disk is not opened instead.
+- **Before the engine starts** a limited number of reads finds this out: at most 16 partitions, only their starts.
 
 ## Read-only
 
@@ -106,11 +120,14 @@ A source's constructor and its *read at* return a `Result`. The error says which
   every row of the recovery table (`usb_` tests); every image kind through
   `Aligned<UsbDisk<UsbSim>>` at 512 and 4096 bytes, only allow-listed commands, gone mid-walk a
   clean error, a walk with recoveries (`scripts/host-smoke.sh`).
+- A partition: the smoke image inside an MBR and a GPT, the same tree as from the whole disk, and no read outside the
+  partition while it is read (`tools/app/rust/tests/partitions.rs`, in `scripts/host-smoke.sh`); each rule: unit tests.
 
 ## Revision history
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-28 | the owner's approval of plan-partitions (section 4) | The window as third source; *A partition*: which tables and partitions are used |
 | 2026-12-28 | the Java and the contracts for the rule about sticks (owner, 2026-12-28) | Read-only layer 5: who has the interface is asked before it is claimed |
 | 2026-12-28 | none: the brief (names) | Read-only layer 5: a disk that is not ours is given back to the kernel's driver (factual) |
 | 2026-12-24 | none: the brief (d3-fix) | Read-only layer 4: the open option `errors` ([gaps](../gaps.md) G39; factual) |

@@ -15,14 +15,16 @@ tools/android-glue                     the one engine thread, poison after a pan
 tools/fs-read                          opens the engine read-only; stat, directory, bytes, symlink, damage met
    |  the engine (bcachefs-tools at UPSTREAM + patches/)
 os/block_source (patches 0006-0009)    contract: block-source; refuses every write
-tools/block-source                     FileSource (an image file) or UsbDisk (SCSI over USB bulk); the partition table (table.rs)
+tools/block-source                     FileSource (an image file) or UsbDisk (SCSI over USB bulk); the partition table (table.rs),
+                                       Window (window.rs), a part of one of them
    |  usbfs ioctls on the UsbDeviceConnection's descriptor
 the USB stick
 ```
 
 `UsbVolumes.java` asks for the USB permission and hands the descriptor to Rust. What the app knows is one snapshot:
 each disk with its state (`tools/app/rust/src/state.rs`) and how many files were refused or not completely read (`losses.rs`, kept until the process ends). A disk without bcachefs is
-named by a few marks at its start (`foreign.rs`). `report.rs` puts the disks, the newest lines of the log and the versions into the
+named by a few marks at its start (`foreign.rs`). Before the engine gets a disk, `partitions.rs` looks for a partition table: the first
+partition with bcachefs is opened through a `Window`, else the whole disk. `report.rs` puts the disks, the newest lines of the log and the versions into the
 text of a report, which a page of the app shows and Android's share sheet takes.
 
 **The screens** (ROADMAP goal 6; written, never run on a device): `MainActivity.java` shows `UiView.java`, whose render thread calls

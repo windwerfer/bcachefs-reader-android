@@ -472,7 +472,7 @@ fn gpt_entries(table: &[u8], sector: usize) -> Vec<Entry> {
 }
 
 /// The checksum of a GPT, CRC-32 as in zlib: not the engine's CRC-32C.
-fn crc32(bytes: &[u8]) -> u32 {
+pub fn crc32(bytes: &[u8]) -> u32 {
     /// The polynomial 04C11DB7, its bits in reverse.
     const POLYNOMIAL: u32 = 0xedb8_8320;
     let step = |crc: u32, _| crc >> 1 ^ if crc & 1 != 0 { POLYNOMIAL } else { 0 };

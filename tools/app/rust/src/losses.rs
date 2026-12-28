@@ -526,6 +526,8 @@ mod tests {
             access: Access::Closed,
             state,
             not_removed_safely: false,
+            partition: None,
+            remarks: Vec::new(),
             listed: None,
         }
     }

@@ -5,6 +5,25 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-28: taken by session partitions-p2 (bcachefs in a partition opens, G27)
+
+- **The table is looked at before the engine starts, first by the first sector alone.** A disk without a table, as every stick with bcachefs on
+  all of it, costs one read of 512 bytes more. Only with a table follow its start, the entries and the starts of up to 16 partitions.
+- **No way back to the whole disk.** If a partition has bcachefs's mark but cannot be used, or fails to open, the whole disk is not tried, nor the
+  next partition: that would be a guess. A chosen partition that fails to open keeps the stick, as a whole disk with bcachefs does.
+- **A table that may be old and a bcachefs on the whole disk: neither is opened,** as nothing tells which is newer. Beside a damaged table that
+  shows no bcachefs, the whole disk is opened as before, and the damage is said.
+- **Another filesystem's mark counts before bcachefs's in the same partition,** if it is in the first 3584 bytes: making a bcachefs empties
+  these, so such a mark is newer. btrfs's mark is further back and does not count against it.
+- **A partition whose start cannot be read, and no other with bcachefs, is a failed read,** not "no bcachefs". If the disk's first sector
+  cannot be read, the whole disk is tried as before, with a warning: a bcachefs there does not need that sector.
+- **If Android's list cannot be read, a partition that Android may open holds the stick back:** FAT, exFAT, NTFS or an unread one, of a type that
+  Android takes. It is given back and said. If the list says that Android has no use for the stick, it is opened.
+- **The place is shown as "DEVICE, partition 2",** and the number is kept apart from the device's name, by which Java and Rust know the stick.
+- **The report has a section with the last partition tables,** at most 4 KiB; the part for the disks went from 20 to 16 KiB. Types are shown,
+  names and GUIDs of partitions are not.
+- **EFI's partition is looked at for bcachefs, but its FAT is not named:** the user did not put it there.
+
 ## 2026-12-28: taken by session partitions-p1 (the partition table, after a review, G27)
 
 - **The copy of a GPT at the end of the disk stands in for the first only if it is of the same table,** as far as the first can tell: if the first

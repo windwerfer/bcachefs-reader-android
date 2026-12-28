@@ -1,6 +1,6 @@
 # Plan: bcachefs in a partition of a USB disk
 
-> **Status:** plan, nothing built · **Written:** 2026-12-28 at 2dbdff2 · **Gaps:** G27, G28, G30, G32 ([gaps](../gaps.md)) · **Decision:** "a stick with bcachefs and something else on it: the app asks" ([decisions](decisions.md), 2026-12-28) · **Contracts:** [block-source](../contracts/block-source.md), [jni-boundary](../contracts/jni-boundary.md), [test-images](../contracts/test-images.md)
+> **Status:** P1 and P2 built, not seen on a device; the rest a plan · **Written:** 2026-12-28 at 2dbdff2 · **Gaps:** G27, G28, G30, G32 ([gaps](../gaps.md)) · **Decision:** "a stick with bcachefs and something else on it: the app asks" ([decisions](decisions.md), 2026-12-28) · **Contracts:** [block-source](../contracts/block-source.md), [jni-boundary](../contracts/jni-boundary.md), [test-images](../contracts/test-images.md)
 
 Marks: **read** (in the code or file named), **supposed** (nobody checked it), **choice** (this plan's, may be changed). Nothing was run for this plan. Our Rust files are below `tools/app/rust/src/` unless said. Android's files are those of its published source (SMS = `StorageManagerService.java`, SM = `StorageManager.java`); a maker may have changed them.
 

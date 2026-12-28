@@ -8,6 +8,7 @@ use abfs_ui::texts;
 
 use crate::error::{AppError, Kind};
 use crate::losses::Listed;
+use crate::partitions::{Place, Remark};
 use crate::rescue::Offer;
 use crate::settings::Settings;
 use crate::stick::Stick;
@@ -90,12 +91,16 @@ pub struct Disk {
     pub root_id: String,
     pub title: String,
     pub device: String,
-    /// The bytes of the whole device.
+    /// The number of the partition that it is in; None: it is on the whole device.
+    pub partition: Option<u32>,
+    /// The bytes of the device or the partition.
     pub size: u64,
     pub access: Access,
     pub state: DiskState,
     /// A note, beside any state: it was not shut down when it was last written.
     pub not_removed_safely: bool,
+    /// What is said of the device's other partitions and of its partition table.
+    pub remarks: Vec<Remark>,
     /// What its list says; None of a disk that was never open.
     pub listed: Option<Listed>,
 }
@@ -145,13 +150,26 @@ impl Disk {
         }
     }
 
-    /// The note on how it was removed, of a disk that is there.
-    pub(crate) fn note(&self) -> Option<&'static str> {
-        let past = matches!(
+    fn is_past(&self) -> bool {
+        matches!(
             self.access,
             Access::Gone(_) | Access::Closed | Access::Superseded
-        );
-        (self.not_removed_safely && !past).then_some(texts::NOT_REMOVED_SAFELY)
+        )
+    }
+
+    /// The note on how it was removed, of a disk that is there.
+    pub(crate) fn note(&self) -> Option<&'static str> {
+        (self.not_removed_safely && !self.is_past()).then_some(texts::NOT_REMOVED_SAFELY)
+    }
+
+    /// [`Self::remarks`], of a disk that is there.
+    pub(crate) fn shown_remarks(&self) -> &[Remark] {
+        if self.is_past() { &[] } else { &self.remarks }
+    }
+
+    /// The device, and the partition if it is in one.
+    pub(crate) fn place(&self) -> String {
+        Place::text_of(&self.device, self.partition)
     }
 
     /// Its lines in a text.
@@ -160,12 +178,13 @@ impl Disk {
             "{} ({}) on {}: {}",
             self.title,
             self.root_id,
-            self.device,
+            self.place(),
             self.access_text(stopped)
         )];
         lines.extend(self.state_text());
         lines.extend(self.listed.and_then(|l| l.counts.line()));
         lines.extend(self.note().map(String::from));
+        lines.extend(self.shown_remarks().iter().map(|r| r.text.clone()));
         lines
     }
 }
@@ -259,10 +278,18 @@ pub struct Snapshot {
     pub rescues: Vec<Offer>,
     /// In the report only: of the last sticks, the newest first.
     pub timetables: Vec<Timetable>,
+    /// The same with their partition tables, of those that have one.
+    pub tables: Vec<Timetable>,
 }
 
-/// The most of [`Snapshot::timetables`].
+/// The most of [`Snapshot::timetables`] and of [`Snapshot::tables`].
 const TIMETABLES_MAX: usize = 4;
+
+fn keep(all: &mut Vec<Timetable>, new: Timetable) {
+    all.retain(|old| old.device != new.device);
+    all.insert(0, new);
+    all.truncate(TIMETABLES_MAX);
+}
 
 impl Snapshot {
     /// The text for the app's screen. A refused file is in it too: where no screen can be drawn there is no
@@ -316,9 +343,13 @@ impl Snapshot {
 
     /// @table kept, in place of the one that its device had.
     pub(crate) fn keep(&mut self, table: Timetable) {
-        self.timetables.retain(|old| old.device != table.device);
-        self.timetables.insert(0, table);
-        self.timetables.truncate(TIMETABLES_MAX);
+        keep(&mut self.timetables, table);
+    }
+
+    /// The same of its partition table; without lines it has none.
+    pub(crate) fn keep_table(&mut self, table: Timetable) {
+        keep(&mut self.tables, table);
+        self.tables.retain(|table| !table.lines.is_empty());
     }
 
     pub(crate) fn lines(&self) -> Vec<String> {
@@ -418,10 +449,12 @@ mod tests {
             root_id: "id".into(),
             title: "t".into(),
             device: "d".into(),
+            partition: None,
             size: 0,
             access,
             state,
             not_removed_safely,
+            remarks: Vec::new(),
             listed: None,
         }
     }
@@ -545,6 +578,30 @@ mod tests {
                 said(DiskState::DamageFound)
             )
         );
+    }
+
+    #[test]
+    fn a_disk_in_a_partition_has_its_place_and_what_is_said_of_the_others_while_it_is_there() {
+        let mut is = disk(Access::Open, DiskState::NoDamageRecorded, false);
+        is.partition = Some(2);
+        is.remarks = vec![
+            Remark {
+                text: texts::TABLE_MAYBE_OLD.into(),
+                is_warning: true,
+            },
+            Remark {
+                text: "Partition 3 has bcachefs too.".into(),
+                is_warning: false,
+            },
+        ];
+        let lines = is.lines(false);
+        assert_eq!(lines[0], "t (id) on d, partition 2: open, read-only");
+        assert_eq!(
+            lines[2..],
+            [texts::TABLE_MAYBE_OLD, "Partition 3 has bcachefs too."]
+        );
+        is.access = Access::Closed;
+        assert_eq!(is.lines(false).len(), 1);
     }
 
     #[test]
