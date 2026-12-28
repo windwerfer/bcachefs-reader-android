@@ -15,8 +15,6 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   **The screens on the tablet** (2026-12-28, `scripts/ui-smoke.sh`, the app of 78fc657): all 11 parts passed; the screen off and on (d) failed once that morning, cause not known. D5 and D8 in the Files app have not been looked at on a device. What the app cannot notice is
   in G38, the screens' limits in G40.
 - **D9, the notifications,** seen on the tablet with the owner's stick (2026-12-28): the one of the disk is right, its button opens the Files app, and it goes and comes with the stick. Not seen: the one of a refused file. Java: 842 lines before it, 1059 with it.
-- **Check A** (a key that names a snapshot which does not exist makes a folder damaged and a file unverified) is on `main`, reviewed twice; its limits are in
-  G38.
 - **The damage test runs in 86 named parts**, a process each, four at a time (`scripts/host-smoke.sh`, `--damage-jobs N`); `--damage-short` runs 50 of them.
   In the cloud host-smoke took 318 s instead of 1032 s; here, at the lowest priority, 1079 s. Measured before the split: a short set noticed the same 28 of 52
   deliberate faults as the whole test; not measured again since. The full set stays the gate; whether a short one is used anywhere is the manager's decision.
@@ -42,6 +40,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    `may_be_androids` in `partitions.rs`, `foreign::content`, `register` in `api.rs`); (c) `main`; (d) the tablet with the owner's second stick, layout 1 (`second-stick/`, not in the
    repository). Then **the app is quiet at a plug-in** (G41 and the two newest decisions; tell the owner the Java lines before it goes in), P3, P5 with the screen the owner decided.
    P4, first half, seen on the tablet (devlog tablet-eject): an ejected stick stays in Android's list and reachable. The owner ejects with the button in Android's notification.
+   **Week from the owner's next quota on:** the decision "we do not repair bcachefs" (2026-12-28): all 21 patches stay for now; one run of the damage tests in the cloud without 0011
+   to 0021, then the owner decides which stay (look closely at 0017, 0020, 0021: first a way in our own code); the rest goes with the next move of the pin. No new engine patch.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
    `Internal` error is logged with its message, a release build leaves out a panic's text; the gate row of `ui-smoke.sh` for AGENTS.md.
