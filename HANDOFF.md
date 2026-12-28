@@ -19,8 +19,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   In the cloud host-smoke took 318 s instead of 1032 s; here, at the lowest priority, 1079 s. Measured before the split: a short set noticed the same 28 of 52
   deliberate faults as the whole test; not measured again since. The full set stays the gate; whether a short one is used anywhere is the manager's decision.
 - **The disk's state** says damaged now also when a part of the journal to be replayed failed its checks (`Sign::Journal`).
-- **Two cloud computers** (cloud-jobs.md) compile and test. The queue of heavy jobs here is mostly taken by other projects.
-- **On the tablet:** no app of ours.
+- **Two cloud computers** (cloud-jobs.md) compile and test. The queue of heavy jobs here is mostly taken by other projects. On the tablet: no app of ours.
 
 ## Exact next step
 1. On `main` since 2026-12-28, reviewed twice, all gates passed in the cloud (a60cd37): (a) a stick is opened only when Android has looked and found nothing
