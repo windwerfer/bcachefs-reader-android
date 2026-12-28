@@ -181,8 +181,8 @@ Withdrawn: it concerned tooling outside this repository.
   in the middle of the image are not.
 - `scripts/engine-tests.sh` runs the tests that patches 0012 to 0021 bring and the block source's own (patches 0006
   and 0007), in `scripts/ci.sh` and in hosted CI. They make their own images.
-- Every test image is written by the userspace tools (`bcachefs format --source`), none by the
-  kernel driver. A kernel-written image would be made once on a Linux PC by the owner; later, not
+- Every test image is written by the userspace tools (`bcachefs format --source`; `snapshots` also by our
+  `abfs-make-snapshots`), none by the kernel driver. A kernel-written image would be made once on a Linux PC by the owner; later, not
   now (owner, 2026-12-16).
 
 ## G15: uniffi is not used; the JNI is written by hand
@@ -225,15 +225,14 @@ Withdrawn: it concerned tooling outside this repository.
   fix: [pitfalls](pitfalls.md#a-thread-registered-with-rcu-must-not-exit-registered-sigsegv-in-wait_for_readers);
   the rule: [jni-boundary](contracts/jni-boundary.md) (owner decision 2026-12-16).
 
-## G19: no test image with a subvolume or snapshot, or from older tools
-- **Status:** open.
-- The kinds of `scripts/make-test-image.sh` (smoke, compressed, encrypted, many) cover one
-  subvolume only. `bcachefs subvolume create` and `snapshot` work through an ioctl on a mounted
-  filesystem (upstream `src/commands/subvolume.rs` at 66f0d49), and `format --source` fills subvolume
-  1 only, so without a mount (test-images rule 3) there is no way to make one today. The walk also
-  reads only the root subvolume (`tools/smoke-walk`): a snapshot's dirent would need handling.
-  Needs: an offline maker built on the engine's subvolume code, or an image the owner makes with a
-  mount (as the kernel-written one in G14), and the walk following subvolume dirents.
+## G19: what the test image with subvolumes and snapshots lacks; none from older tools
+- **Status:** open, in part.
+- Since 2026-12-28 `scripts/make-test-image.sh --kind snapshots` makes one, without a mount: `tools/host-smoke`'s
+  `abfs-make-snapshots` fills the formatted image file by the engine's own code. It has a subvolume, 1100 snapshots of
+  it from before and after a file was changed, removed and made, and 1100 empty subvolumes. `scripts/host-smoke.sh` reads all of it
+  from the file and as a USB stick, and `tools/app/rust/tests/image.rs` through the app's calls.
+- Not in it: snapshots of snapshots, a snapshot deleted or being deleted, subvolumes in subvolumes, a read-only
+  snapshot, one made by the Linux kernel. The damage test does not use it yet.
 - An image from an older tools tag: `format --version` cannot be combined with `--source`, and
   building an older tag is a second full engine build at another pin. Not cheap; not made.
 
@@ -315,7 +314,7 @@ Withdrawn: it concerned tooling outside this repository.
 - `tools/smoke-walk` read a whole tree in order. A DocumentsProvider needs random access: stat,
   a directory's entries and a file's bytes at an offset, by `(subvol, inum)`, and the label and
   UUID. Not yet: a directory's entries are collected whole, not streamed (choices 2026-12-20);
-  only the root subvolume's tree is tested (G19).
+  subvolumes and snapshots are tested since 2026-12-28 (G19).
 
 ## G26: no app and no DocumentsProvider
 - **Status:** closed (session g5-fix-java-docs, 2026-12-21, goal 5 checked): the app
@@ -520,7 +519,7 @@ Withdrawn: it concerned tooling outside this repository.
   answer right.
 - **Not tested:** the kinds of damage G14 lists, a filesystem over several devices (G32), and of a folder listed in part: a node of its
   entries between root and leaves (the largest image has none), a subvolume whose own node cannot be read, and entries of other snapshots
-  at the end of an unreadable node (no image has several nodes of subvolumes, or snapshots).
+  at the end of an unreadable node (the damage test does not use the image that has several nodes of subvolumes and of snapshots, G19).
 
 ## G39: the `errors` option of a disk
 - **Status:** closed 2026-12-24 (session d3-fix): the open sets `errors=fix_safe` in `open_devs` (`tools/fs-read`), so every disk is

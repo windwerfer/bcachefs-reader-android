@@ -5,6 +5,14 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-28: taken by session snapshots (folders with many snapshots or subvolumes)
+
+- **A folder is listed in pieces of 128 entries** (`READDIR_PIECE`, `tools/fs-read`): one call of the engine's readdir holds something
+  for each subvolume it finds, and has room for a limited number; 128 is far below it. Listing 10,000 files takes as long as before (47 ms).
+- **`abfs-make-snapshots` is left out of SonarCloud's coverage** (decision of 2026-12-24): it only makes a test image, and `scripts/host-smoke.sh` checks what it made.
+- **The test image with snapshots is made by a program of ours** (`abfs-make-snapshots` in `tools/host-smoke`), as `bcachefs format` makes none and the other way needs a
+  mount. It opens regular files only, and is not part of the app. Its files share data that is in the image already, so that it writes no file data.
+
 ## 2026-12-25: taken by session check-a (keys of a snapshot that there is not, G38)
 
 - **A key of a snapshot that there is not makes its folder *damaged* and its file only *unverified*:** of a file the answers were right in 152 of 2166
