@@ -958,6 +958,12 @@ mod tests {
         }
         let wrong = of(&Sign::WrongData, false);
         assert_eq!(wrong, (State::Damaged, State::NothingMet));
+        let mut data = Damage::default();
+        data.add(Sign::WrongData, Origin::Found);
+        data.add(Sign::ReadFailed, Origin::Unread);
+        for origin in [Origin::Found, Origin::Unread] {
+            assert!(data.has(origin) && !data.has_in_index(origin), "{origin}");
+        }
         let recorded = Damage::recorded(&set(&[lost]));
         assert_eq!(recorded.index(), State::Damaged);
         assert!(recorded.has_in_index(Origin::Recorded) && !recorded.has_in_index(Origin::Found));

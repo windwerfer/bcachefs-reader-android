@@ -807,7 +807,7 @@ mod tests {
     }
 
     #[test]
-    fn there_is_something_has_rescuable_once_a_file_is_damaged_or_was_not_read() {
+    fn there_is_something_to_rescue_once_a_file_is_damaged_or_was_not_read() {
         for (found, is) in [
             (entry(1, Kind::Damaged), true),
             (entry(1, Kind::Unread), true),
