@@ -6,6 +6,19 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-29: the messages assume a healthy disk
+
+Owner decision (Thomas, 2026-12-29); it replaces the second sentence of message 6 in the entry below. No message may suggest that the filesystem is not to be trusted. We stay as close to bcachefs on Linux as
+possible: no warnings of our own about what might be wrong; what bcachefs itself warns about has to be there, and what can go wrong on Android only. New words:
+
+- "Damage was recorded on this disk earlier. It is reading normally."
+- "Something could not be read. Check the cable, then plug the disk in again."
+- "At least one file is damaged." instead of "Damage found while reading."
+- "3 files damaged." without "So far:"
+- "This list is empty." instead of "Nothing so far."
+- "1 folder not completely read" instead of "1 folder may miss entries"
+- "Part of this folder could not be read, and files may be missing." instead of "Entries of this folder may be missing: a part of it could not be read."
+
 ## 2026-12-29: nine messages say what happened, and only when it matters
 
 Owner decision (Thomas, 2026-12-29), after a look at all messages of the app. "Index" is the disk's index of files.
