@@ -837,13 +837,16 @@ mod tests {
         }
     }
 
+    const NO_DISK: &str = "No bcachefs disk is open. Plug in the stick, then open this app. When Android asks, allow \
+        access.";
+
     #[test]
     fn a_closed_disk_is_shown_only_if_something_was_met() {
         let closed = |state, listed| Disk {
             listed,
             ..disk(Access::Closed, state, true)
         };
-        let none = "No bcachefs disk is open. Plug in a USB disk and allow access.";
+        let none = NO_DISK;
         let text = |disk| {
             let snapshot = Snapshot {
                 closed: vec![disk],
@@ -935,7 +938,7 @@ mod tests {
     #[test]
     fn the_text_has_every_part() {
         let mut snapshot = Snapshot::default();
-        let none = "No bcachefs disk is open. Plug in a USB disk and allow access.";
+        let none = NO_DISK;
         assert_eq!(snapshot.text(), none);
         snapshot.failure = Some(Failure::other("usb:1: e", "usb:1"));
         assert_eq!(snapshot.text(), format!("{none}\nLast failure: e (usb:1)"));

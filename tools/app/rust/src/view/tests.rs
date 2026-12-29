@@ -1009,7 +1009,8 @@ fn the_smoke_script_is_told_where_to_tap() {
         let names = controls.map(|c| c.split(" @").next().expect("a name").to_string());
         names.collect()
     };
-    assert_eq!(names(&first), [texts::SETTINGS, texts::OPEN_FILES]);
+    let all = [texts::SETTINGS, texts::OPEN_FILES, texts::EVERY_STICK];
+    assert_eq!(names(&first), all);
     test.tap(middle(&first, texts::OPEN_FILES));
     assert_eq!(test.view.waiting.take().expect("for Java")[0], "files");
     test.tap(middle(&first, texts::SETTINGS));

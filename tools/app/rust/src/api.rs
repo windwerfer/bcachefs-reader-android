@@ -2133,6 +2133,7 @@ mod tests {
         plugged_in("refused");
         assert!(next_that(asks, &unmountable).is_some());
         not_opened("refused", false);
+        assert!(plugged().take("refused").is_none(), "nothing more is said");
         assert_eq!(on_the_screen("usb:refused"), None);
         assert_eq!(next_that(asks, &unmountable), None);
         shown().failure = None;
