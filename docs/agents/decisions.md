@@ -6,6 +6,17 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-29: a log in the app, after the partitions
+
+Owner decision (Thomas, 2026-12-29). On Linux the user finds bcachefs's own messages in the system's log; on Android nobody gets there without adb. So the app shows its log, which it keeps in memory already
+for the full report. No priority: the partitions come first.
+
+- A "Log" button; a drop-down for the mount (last, the one before, all) and one for the kind of message; sharing.
+- A search box. The app has no text input yet, so this needs Java: tell the owner the number of lines first.
+- Later, in the settings: save log files, off by default, for a number of days.
+
+Proposed to the owner, not confirmed one by one: a search for all words typed instead of a fuzzy one; 1, 7 or 30 days to choose from; a limit on the size; a button to delete the files.
+
 ## 2026-12-29: the messages assume a healthy disk
 
 Owner decision (Thomas, 2026-12-29); it replaces the second sentence of message 6 in the entry below. No message may suggest that the filesystem is not to be trusted. We stay as close to bcachefs on Linux as
