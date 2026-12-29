@@ -47,8 +47,9 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 ## Questions to the owner
 1. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right? To be looked at with the owner in the tablet run.
 2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
-3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream; the list of our messages (given to the owner in the chat that day; from `tools/ui/src/texts.rs`).
-   **First, before the partitions go on (owner, 2026-12-29):** wording and behaviour together, by decisions.md: files that cannot be verified open and are listed once. The trial of the engine in a process of its own: after the partitions.
+3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream.
+   **First, before the partitions go on: branch `verify` (`test/verify`, 92406b2)**: files that cannot be verified open, and the nine messages the owner approved on 2026-12-29 (decisions.md there). Built; `ci.sh` passed in the cloud for 712b439 only.
+   To do there: (a) "and files may be missing" is said twice when the sentence of a folder stands before that of the disk: drop the ending of the second; (b) "Part of this disk could not be read." stands before "The last changes were cut off and are lost." though no read failed; (c) a unit test for when `Sign::CutOff` is met; (d) check whether the notification of a disk that comes once more is silent; then one separate review, `ci.sh` in the cloud, `main` (83 damage parts instead of 86 above; ROADMAP line 81 on the note "not removed safely"). The trial of the engine in a process of its own: after the partitions.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 
