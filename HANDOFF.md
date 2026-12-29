@@ -35,8 +35,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    new repository `androidbcachefs`. The package name is `io.github.windwerfer.bcachefsreader` since 2026-12-28; on the tablet 10 of 11 parts of `ui-smoke.sh` passed under it (d: not unlocked in time).
    **Partitions (G27)** ([plan-partitions](docs/agents/plan-partitions.md), about 6 lines of Java approved): P1 and P2 (a bcachefs partition opens when Android leaves the stick alone) are on `main`
    since 2026-12-29, reviewed, all gates passed in the cloud (493865a, the same code). Never on a real stick. **Next: the tablet with the owner's second stick, layout 1** (`second-stick/`, not in the
-   repository; the owner runs the script), then layout 2 with the app; say before what shows. Then **the app is quiet at a plug-in** (G41, two decisions of 2026-12-28; tell the owner the Java lines
-   before it goes in), P3, P5 with the screen the owner decided.
+   repository; the owner runs the script), then layout 2 with the app; say before what shows. Then P3, P5 with the screen the owner decided.
    P4, first half, seen on the tablet (devlog tablet-eject): an ejected stick stays in Android's list and reachable. The owner ejects with the button in Android's notification.
    **Week from the owner's next quota on:** the decision "we do not repair bcachefs" (2026-12-28): all 21 patches stay for now; one run of the damage tests in the cloud without 0011
    to 0021, then the owner decides which stay; 0021 stays (2026-12-29). The run looks above all for content that is wrong or missing with no warning (0014, 0016, 0017); 0020 goes with the next move of the pin (2026-12-29); the rest goes with the next move of the pin. No new engine patch.
@@ -49,12 +48,12 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
 3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream.
    The messages (decisions of 2026-12-29) are on `main`: reviewed once, all gates passed in the cloud (a5076d5, 83 of 83 damage parts). Not seen on the tablet.
-   **Now: branch `quiet`** (`/var/tmp/abfs/wt-quiet`): the app is quiet at a plug-in (G41), a worker builds it; up to 100 more lines of Java for all of the partition work. After the partitions: a log in the app, then the trial of the engine in a process of its own.
+   The quiet app at a plug-in (G41) is on `main` too: reviewed, all gates passed in the cloud (8fa65ed); steps for the tablet in G41 and the devlog. 45 of the 100 lines of Java for the partitions are left. **Next: P3.** After the partitions: a log in the app, then the trial of the engine in a process of its own. **Asked:** `tiny_http` 0.12.2 in patch 0010 (RUSTSEC-2026-0729 and -0730; only upstream's command-line tool uses it; until then `cargo audit`, and with it Build and SonarCloud, fail on GitHub); no question about a stick that cannot be told from one that Android has.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 
 ## For the owner: told, no answer needed
-- The Java of the app: 459 lines before S5, 769 with it (`UiView.java` is new), 825 with S6, 842 with D5, 1059 with D9, 1072 with the rule about sticks; no Java library.
+- The Java of the app: 459 lines before S5, 769 with it (`UiView.java` is new), 825 with S6, 842 with D5, 1059 with D9, 1072 with the rule about sticks, 1127 with the quiet app; no Java library.
 - Inside a folder another app was given, a link to a folder outside it does not open
   (`SecurityException`), as follows from the decision on links (Q2 = a).
 - A move of the upstream pin must redo or drop patch 0010 (G34, android-build.md).
