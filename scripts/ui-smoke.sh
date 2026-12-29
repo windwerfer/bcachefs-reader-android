@@ -10,8 +10,8 @@
 #   e  a slow tap and one that moves a little press; a drag scrolls and presses nothing
 #   f  "Open in the file browser" brings the Files app, Back comes back
 #   g  "Share the report" brings Android's share sheet, which is closed: nothing is shared
-#   h  the option "Open unverified files too" outlives the app, on and off
-#   i  a file that cannot be verified: refused, the warning, "Open such files anyway"
+#   h  a setting, the dark look, outlives the app
+#   i  files that cannot be verified: they open, with no warning, and the disk has its list
 #   j  30 s at rest, k the times of the frames: numbers, not judged
 #   d  the screen off and on again: last, as the owner may have to unlock the tablet
 # Each ends with a line "ok" or "FAILED"; then a summary. Exit 0: all passed; 1: not.
@@ -72,7 +72,7 @@ done
 
 # The names of the controls, from the app's own texts.
 declare -A T
-for name in SETTINGS BACK SHARE OPEN_FILES UNVERIFIED_TOO OPEN_ANYWAY CANCEL ABOUT_REFUSED; do
+for name in SETTINGS BACK SHARE OPEN_FILES DARK AS_THE_SYSTEM SHOW_LIST ABOUT_REFUSED; do
   T[$name]=$(sed -n "s/^pub const $name: &str = \"\(.*\)\";\$/\1/p" "$ROOT/tools/ui/src/texts.rs")
   [[ -n "${T[$name]}" ]] || { echo "ui-smoke: no text $name in tools/ui/src/texts.rs" >&2; exit 1; }
 done
@@ -503,11 +503,8 @@ self_check() {
   wait_log "$since" "$OPEN_S" "selfcheck $UUID: (done|failed): "
   line=${line#*: }
 }
-# The option "Open unverified files too" made @1, from the settings.
-set_option() {
-  if is unverified "$1"; then return 0; fi
-  press "${T[UNVERIFIED_TOO]}" && wait_screen "the option is $1" is unverified "$1"
-}
+# Whether the choice @1 of the settings is the one taken.
+is_chosen() { [[ "$(control "$1")" = *" on" ]]; }
 
 # --- The checks. Each says what is wrong itself, by problem, and then returns at once.
 
@@ -560,7 +557,7 @@ check_c() {
 }
 
 check_e() {
-  local density few option before after y
+  local density few before after y
   to_first || return 1
   density=$(field density)
   # 4 points: a finger may move by 8 (tools/ui/src/look.rs).
@@ -574,15 +571,14 @@ check_e() {
   if is_tall; then
     change system user_rotation 1 && wait_screen "a wide screen" is_wide || return 1
   fi
-  # From the middle of the checkbox up.
-  find_control "${T[UNVERIFIED_TOO]}" || return 1
-  option=$(field unverified)
-  before=$(control "${T[UNVERIFIED_TOO]}")
+  # From the middle of a choice up.
+  find_control "${T[DARK]}" || return 1
+  before=$(control "${T[DARK]}")
   IFS=, read -r _ y _ <<<"$(field area)"
   y=$((y + 2))
   in_front && device input swipe "$X" "$Y" "$X" "$y" 800 && sleep 1 && settle || return 1
-  after=$(control "${T[UNVERIFIED_TOO]}")
-  if ! { on_settings && is unverified "$option" && [[ "${after#* }" = "${before#* }" ]]; }; then
+  after=$(control "${T[DARK]}")
+  if ! { on_settings && [[ "${after#* }" = "${before#* }" ]]; }; then
     problem "a drag pressed something: $SCREEN"
     return 1
   fi
@@ -639,14 +635,16 @@ check_g() {
 }
 
 check_h() {
-  to_settings && set_option off && set_option on && picture h-on || return 1
-  # Time to be written; "off" gets none.
+  to_settings && press "${T[DARK]}" && wait_screen "the dark look" is_chosen "${T[DARK]}" || return 1
+  # Time to be written.
   sleep 2
   stop_app && to_settings || return 1
-  is unverified on || { problem "the option was on, and is off after a new start"; return 1; }
-  picture h-on-again && set_option off && stop_app && to_settings || return 1
-  is unverified off || { problem "the option was switched off, and is on after a new start"; return 1; }
-  picture h-off
+  is_chosen "${T[DARK]}" && is dark 1 || { problem "the dark look was chosen, and is not after a new start"; return 1; }
+  picture h-dark-again && press "${T[AS_THE_SYSTEM]}" &&
+    wait_screen "the look of the system" is_chosen "${T[AS_THE_SYSTEM]}" || return 1
+  sleep 2
+  stop_app && to_settings || return 1
+  is_chosen "${T[AS_THE_SYSTEM]}" || { problem "the look of the system was chosen, and is not after a new start"; return 1; }
 }
 
 # The smoke image with one bit changed in the checksum of each node of its extents, as @1: what leads to the
@@ -672,50 +670,21 @@ PY
 }
 
 check_i() {
-  local since x y lines
+  local since lines
   damaged_image "$OUT/damaged.img" || { problem "no damaged image"; return 1; }
   stop_app && push_image "$OUT/damaged.img" damaged.img || return 1
   rm -f "${OUT:?}/damaged.img"
   open_image damaged.img || return 1
   since=$(device_now) && self_check || return 1
-  lines=$(app_log "$since") || lines=
-  if [[ "$line" != "selfcheck $UUID: failed: "* ]] || ! grep -q '^E/.*: Unverified: ' <<<"$lines"; then
-    problem "the provider did not refuse a file as unverified: ${line:-nothing logged}"
-    return 1
-  fi
-  echo "ui-smoke: refused: $line"
-  start_app && wait_screen "the warning" can_press "${T[OPEN_ANYWAY]}" && picture i-warning || return 1
-  # Closed, then opened again by its button, with a tap at once where "Open such files anyway" will be.
-  find_control "${T[OPEN_ANYWAY]}" || return 1
-  x=$X
-  y=$Y
-  press "${T[CANCEL]}" && wait_screen "the button to the closed warning" has "${T[ABOUT_REFUSED]}" &&
-    picture i-closed && find_control "${T[ABOUT_REFUSED]}" || return 1
-  # Lines of the second in which device_now is asked count too.
-  sleep 1.1
-  since=$(device_now) && in_front || return 1
-  device "input tap $X $Y; sleep 0.2; log -t $TAG 'ui-smoke: early'; input tap $x $y; log -t $TAG 'ui-smoke: tapped'" ||
-    return 1
-  sleep 2
-  wait_screen "the warning stays after a tap in its first second" can_press "${T[OPEN_ANYWAY]}" || return 1
-  is unverified off || { problem "a tap in the warning's first second allowed such files"; return 1; }
-  lines=$(app_log "$since") || lines=
-  # The tap proves something only if the button was there and disabled, before it and after it.
-  awk -v name="${T[OPEN_ANYWAY]} @" '
-    /ui-smoke: early$/ { early = shown }
-    /ui-smoke: tapped$/ { tapped = early && !open }
-    /ui-smoke: screen / && index($0, name) {
-      rest = substr($0, index($0, name)); sub(/ [|] .*/, "", rest)
-      if (rest ~ / disabled$/) shown = 1; else open = 1
-    }
-    END { exit !tapped }' <<<"$lines" ||
-    { problem "the tap did not fall into the warning's first second: nothing is proved about it"; return 1; }
-  press "${T[OPEN_ANYWAY]}" && wait_screen "such files are allowed" is unverified on || return 1
-  self_check || return 1
   [[ "$line" = "selfcheck $UUID: done: ok"* ]] ||
-    { problem "with the option on not every file was read: ${line:-nothing logged}"; return 1; }
-  echo "ui-smoke: with the option: $line"
-  to_first && picture i-after && to_settings && set_option off
+    { problem "not every file was read: ${line:-nothing logged}"; return 1; }
+  echo "ui-smoke: read: $line"
+  lines=$(app_log "$since") || lines=
+  if grep -q '^E/.*: Unverified: ' <<<"$lines"; then problem "the provider refused a file as unverified"; return 1; fi
+  # The sentence beside the disk is in the picture only: the app logs no text.
+  start_app && wait_screen "the disk has a list" has "${T[SHOW_LIST]}" || return 1
+  if ! on_first || has "${T[ABOUT_REFUSED]}"; then problem "a warning about files that opened: $SCREEN"; return 1; fi
+  picture i-opened && press "${T[SHOW_LIST]}" && wait_screen "the list" has "${T[BACK]}" && picture i-list
 }
 
 # The processor time of the app so far, in ticks: user and system, from /proc/PID/stat.
@@ -848,8 +817,8 @@ if [[ "$fail" -eq 0 ]]; then
   run_check e "slow and moving taps press, a drag scrolls"
   run_check f "\"${T[OPEN_FILES]}\" and back"
   run_check g "\"${T[SHARE]}\": the share sheet"
-  run_check h "the option for unverified files is kept, and off when switched off"
-  run_check i "a file that cannot be verified, and the warning"
+  run_check h "a setting is kept"
+  run_check i "files that cannot be verified open"
   run_check j "at rest"
   run_check k "the times of the frames"
   run_check d "the screen off and on"
