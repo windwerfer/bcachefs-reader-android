@@ -9,13 +9,13 @@ other apps, read-only. The project runs with a manager and workers ([manager.md]
 `main` has D9, check A and tests for the faults that nothing noticed, since 2026-12-26, and since 2026-12-28 folders with many snapshots.
 Look at GitHub's own checks and SonarCloud for the newest push.
 
-- **On `main`, reviewed and tested:** D1 to D6, D8 and D9 (the notifications; D5: damage told in other apps' lists; D6 and D8: the rescue, a place of its own in the Files app), D12 ("Open unverified files too"), S1 to S6: the app's own
+- **On `main`, reviewed and tested:** D1 to D6, D8 and D9 (the notifications; D5: damage told in other apps' lists; D6 and D8: the rescue, a place of its own in the Files app), D12 (files that cannot be verified open, and it is said once; the messages in the owner's words, 2026-12-29), S1 to S6: the app's own
   screens, "Open in the file browser", "Share", the settings file, the warning after a refusal; the page of the
   full report and the new advice; and `scripts/ui-smoke.sh` (S7).
   **The screens on the tablet** (2026-12-28, `scripts/ui-smoke.sh`, the app of 78fc657): all 11 parts passed; the screen off and on (d) failed once that morning, cause not known. D5 and D8 in the Files app have not been looked at on a device. What the app cannot notice is
   in G38, the screens' limits in G40.
 - **D9, the notifications,** seen on the tablet with the owner's stick (2026-12-28): the one of the disk is right, its button opens the Files app, and it goes and comes with the stick. Not seen: the one of a refused file. Java: 842 lines before it, 1059 with it.
-- **The damage test runs in 86 named parts**, a process each, four at a time (`scripts/host-smoke.sh`, `--damage-jobs N`); `--damage-short` runs 50 of them.
+- **The damage test runs in 83 named parts**, a process each, four at a time (`scripts/host-smoke.sh`, `--damage-jobs N`); `--damage-short` runs 53 of them.
   In the cloud host-smoke took 318 s instead of 1032 s; here, at the lowest priority, 1079 s. Measured before the split: a short set noticed the same 28 of 52
   deliberate faults as the whole test; not measured again since. The full set stays the gate; whether a short one is used anywhere is the manager's decision.
 - **The disk's state** says damaged now also when a part of the journal to be replayed failed its checks (`Sign::Journal`).
@@ -47,8 +47,9 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 ## Questions to the owner
 1. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right? To be looked at with the owner in the tablet run.
 2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
-3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream; the list of our messages (given to the owner in the chat that day; from `tools/ui/src/texts.rs`).
-   **First, before the partitions go on (owner, 2026-12-29):** wording and behaviour together, by decisions.md: files that cannot be verified open and are listed once. The trial of the engine in a process of its own: after the partitions.
+3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream.
+   The messages (decisions of 2026-12-29) are on `main`: reviewed once, all gates passed in the cloud (a5076d5, 83 of 83 damage parts). Not seen on the tablet.
+   **Now: branch `quiet`** (`/var/tmp/abfs/wt-quiet`): the app is quiet at a plug-in (G41), a worker builds it; up to 100 more lines of Java for all of the partition work. After the partitions: a log in the app, then the trial of the engine in a process of its own.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 

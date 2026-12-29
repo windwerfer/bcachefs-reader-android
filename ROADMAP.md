@@ -78,7 +78,7 @@ commands are set by the goal 6 plan, not yet written.
 - [ ] The log and the errors can be exported.
 - [ ] A settings gear at the top right.
 - [ ] A button opens the volume in the system file picker.
-- [ ] A note when a stick was not removed safely, with the time up to which everything was saved.
+- [x] The last changes of a stick that was not removed safely: said only if some are known to be lost (owner decision 2026-12-29).
 
 ### Beside goal 6
 - [ ] Partition tables ([gaps](docs/gaps.md) G27): the MVP reads whole-disk sticks only (E6);
