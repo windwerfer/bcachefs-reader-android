@@ -794,6 +794,7 @@ fn java_gets_what_it_needs_for_each_action() {
         Action::RescueAll { open: 1, all: true },
         Action::EndRescue(1),
         Action::SetAppearance(abfs_ui::egui::ThemePreference::Dark),
+        Action::CheckEveryStick(true),
     ] {
         assert_eq!(for_java(own, &snapshot), None);
     }
@@ -839,6 +840,7 @@ fn the_user_is_asked_for_notifications_when_a_disk_is_there_until_there_is_an_an
         (Reader::NotKnown, false),
         (Reader::Unfinished, false),
         (Reader::App, false),
+        (Reader::Offered, false),
         (Reader::Nobody, true),
     ] {
         let mut test = Test::new();
@@ -1008,7 +1010,8 @@ fn the_smoke_script_is_told_where_to_tap() {
         let names = controls.map(|c| c.split(" @").next().expect("a name").to_string());
         names.collect()
     };
-    assert_eq!(names(&first), [texts::SETTINGS, texts::OPEN_FILES]);
+    let all = [texts::SETTINGS, texts::OPEN_FILES, texts::EVERY_STICK];
+    assert_eq!(names(&first), all);
     test.tap(middle(&first, texts::OPEN_FILES));
     assert_eq!(test.view.waiting.take().expect("for Java")[0], "files");
     test.tap(middle(&first, texts::SETTINGS));

@@ -7,8 +7,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.IBinder;
 import android.util.Log;
@@ -23,7 +25,8 @@ public final class DiskService extends Service {
     /**
      * Waits until a notification is to be shown, changed or removed: {id, the name of its channel,
      * title, text, then for each button its name and the root it opens}, or {id} if it goes. Null:
-     * never again. {"open", name}: a device that was left to Android is to be opened now.
+     * never again. {"open", name}: a device that was left to Android is to be opened now. {"ask",
+     * name}: the user is to be asked for it. {"offer", "on" or "off"}: see {@link #offer}.
      */
     private static native String[] notice();
 
@@ -66,10 +69,12 @@ public final class DiskService extends Service {
             manager.cancelAll();
             try {
                 for (String[] now = notice(); now != null; now = notice()) {
-                    if ("open".equals(now[0])) {
-                        UsbVolumes.openLeft(app, now[1]);
-                    } else {
-                        show(app, manager, now);
+                    String about = now.length > 1 ? now[1] : null;
+                    switch (now[0]) {
+                        case "open" -> UsbVolumes.openLeft(app, about);
+                        case "ask" -> app.getMainExecutor().execute(() -> UsbVolumes.ask(app, about));
+                        case "offer" -> offer(app, "on".equals(about));
+                        default -> show(app, manager, now);
                     }
                 }
             } finally {
@@ -77,6 +82,19 @@ public final class DiskService extends Service {
                 manager.cancelAll();
             }
         }, "abfs-notices").start();
+    }
+
+    /** Whether Android offers the app at each plug-in: the manifest's alias for that, else as it is there. */
+    private static void offer(Context app, boolean on) {
+        try {
+            app.getPackageManager().setComponentEnabledSetting(
+                    new ComponentName(app, app.getPackageName() + ".AtPlugIn"),
+                    on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                    PackageManager.DONT_KILL_APP);
+        } catch (RuntimeException e) {
+            Log.w("abfs", "Android does not change whether it offers the app", e);
+        }
     }
 
     private static void show(Context app, NotificationManager manager, String[] notice) {

@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 <!-- The app's entry points, each protected (plan-goal5 4.1, gaps.md G21). The launcher activity is
      exported by necessity: it shows the state of the disks and asks for USB permission, nothing else;
-     its attach filter lists mass-storage devices only. The provider is reachable only by holders of
+     the attach filter, at an alias that is off until the user wants it, lists mass-storage devices only. The provider is reachable only by holders of
      MANAGE_DOCUMENTS (the system's file picker), which grants other apps single URIs. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature
@@ -44,13 +44,21 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+        <!-- With it Android offers the app for every USB stick that is plugged in: only if the user has
+             switched it on (DiskService.offer). -->
+        <activity-alias
+            android:name=".AtPlugIn"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_device_filter" />
-        </activity>
+        </activity-alias>
 
         <service
             android:name=".DiskService"

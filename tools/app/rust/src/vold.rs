@@ -202,6 +202,12 @@ impl History {
         self.is_closed = false;
     }
 
+    /// The user has allowed it. What was seen while he was asked still counts.
+    pub fn allowed(&mut self) {
+        self.from = self.now();
+        self.note("allowed by the user");
+    }
+
     /// Java is told to open it at the time @now.
     pub fn hand_over(&mut self, now: Instant) {
         self.handed = Some(now);
@@ -299,7 +305,7 @@ impl History {
         // If that is so, this one may be among those that are not in the list yet.
         let missing = match attached {
             _ if sure => None,
-            Some(attached) if list.len() >= attached.len() => None,
+            Some(attached) if places(list) >= attached.len() => None,
             Some(_) => Some("not all that are plugged in are in it"),
             None => Some("how many are plugged in is not known"),
         };
@@ -360,6 +366,15 @@ impl History {
             Verdict::Busy
         }
     }
+}
+
+/// How many devices the disks of @list are at least: the slots of a card reader have the same port. One whose port is
+/// not known counts for itself.
+fn places(list: &[Disk]) -> usize {
+    let is_first = |(at, disk): &(usize, &Disk)| {
+        disk.port.is_none() || list[..*at].iter().all(|before| before.port != disk.port)
+    };
+    list.iter().enumerate().filter(is_first).count()
 }
 
 /// What Android's list says of the disks @mine, with volumes in the states @volumes: not @sure, if this one may be
@@ -611,6 +626,9 @@ mod tests {
         assert_eq!(judge(None, vec![known()], some(2)), Verdict::Busy);
         assert_eq!(judge(None, vec![known()], some(1)), free);
         assert_eq!(judge(None, vec![known(), unknown()], some(2)), free);
+        assert_eq!(judge(None, vec![unknown(), unknown()], some(2)), free);
+        // Two slots of one card reader.
+        assert_eq!(judge(None, vec![known(), known()], some(2)), Verdict::Busy);
         // How many there are cannot be told.
         assert_eq!(judge(None, vec![known(), unknown()], None), Verdict::Busy);
         assert_eq!(judge(Some("1-1"), vec![known()], None), free);

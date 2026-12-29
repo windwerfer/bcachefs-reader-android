@@ -1,6 +1,6 @@
 # JNI-boundary contract
 
-> **Status:** draft · **Last updated:** 2026-12-28
+> **Status:** draft · **Last updated:** 2026-12-29
 
 Rust holds the engine, the block sources and mass storage, and the app's logic and screens (egui); minimal Java glue holds only what
 Android requires (the Activity, the view and its touches, USB permission, the DocumentsProvider's entry points, the notifications and their service). There is no Kotlin
@@ -19,7 +19,7 @@ From Java to Rust:
 | A USB device to open (goal 5) | the file descriptor of a `UsbDeviceConnection` and the device's name, nothing else: Rust reads the descriptors and finds the interface and endpoints |
 | A key for an encrypted filesystem | the key bytes; the engine never asks the keyring ([decisions](../agents/decisions.md), 2026-12-15) |
 | A request on an open filesystem | a root id or a document id (two for `isChild`), the projection (column names); for reads a document handle, an offset, a length and the buffer; for `release` a handle |
-| A USB device not opened | its name, and whether the user had allowed it |
+| USB devices not opened | the name of one and whether the user had allowed it; the names of all with a disk that are plugged in and that he neither allowed nor refused, and whether he has just come to the app |
 | The screen (goal 6) | whether the app's activity is on it; that there is a new OpenGL context; the surface's size, density, font scale, night mode and insets; touches; Back. Numbers and booleans, all checked in Rust |
 
 From Rust to Java:
@@ -34,7 +34,7 @@ From Rust to Java:
 | Whether a document is below another; that a disk is known to be worse than was told, or its rescue place changed | a boolean |
 | When the screen is drawn next | a `long`: 0 at once, above 0 ask again in so many milliseconds, below 0 never: show the text instead |
 | What the user pressed that needs Android | texts: the kind, what to tell the user if no app takes it, and what it is about (`files`: a root id, for the file browser; `share`: the report); also the one question for a permission (`permission`: its name) |
-| A notification | texts: which of the two (`disks`, `refused`), its channel's name, title, text, and for each button its name and a root id; the first alone: it goes. Never the name of a file. In its place also `open` and a USB device's name: that device was left to Android and is to be opened now |
+| A notification | texts: which of the two (`disks`, `refused`), its channel's name, title, text, and for each button its name and a root id; the first alone: it goes. Never the name of a file. In its place also `open` and a USB device's name: that device was left to Android and is to be opened now; `ask` and such a name: the user is to be asked for that device; `offer` and `on` or `off`: whether Android offers the app for every USB stick that is plugged in (the manifest's alias) |
 | What Android says of USB disks | Rust asks Android, only within `UsbVolumes.open` and `DiskService.notice` and on their Java threads: `StorageManager` for its USB disks (id, port, states of their volumes), `UsbManager` for the names of the attached devices with a disk. The first is not in Android's public SDK; if it fails, Rust reads the app's table of mounts |
 | An error | see *Errors* |
 
@@ -48,8 +48,9 @@ Nothing else crosses: no raw pointers, no callbacks into Java from engine thread
 | `UsbVolumes.open(fd, device)` | open the USB disk, register its filesystem; its root id. A disk that Android or another app uses, or may be using, is left alone, and the screen says why | `IOException` |
 | `UsbVolumes.close(rootId)` | close it, remove its root | `IOException` |
 | `UsbVolumes.notOpened(device, allowed)` | why a plugged-in device is not open | nothing |
+| `UsbVolumes.waiting(devices, opened)` | the devices that the user has not allowed, at each start of the app, plug-in, unplug and refusal, and when the app is the front window again; Java asks him only for one that `DiskService.notice` names | nothing: logged |
 | `UsbVolumes.worse()` | waits until a disk is known to be worse than was told, or its rescue place comes, goes or shows other files; then Java notifies the roots and the open folders. False: it cannot wait | nothing: logged |
-| `DiskService.notice()` | waits until a notification is to be shown, changed or removed, or a stick left to Android can be opened; Java does that before it asks again, and opens only that device, only if it is allowed already. Null: it cannot wait | nothing: logged |
+| `DiskService.notice()` | waits until a notification is to be shown, changed or removed, or a stick left to Android can be opened, or the user asked for one, which is only while the app is on the screen, or the app is to be offered at each plug-in or no more; Java does that before it asks again, but the question for a stick, which it only posts to the main thread; it opens only that device, only if it is allowed already. Null: it cannot wait | nothing: logged |
 | `DiskService.front(inFront)` | whether the activity is on the screen: then a refused file has no notification, and that of the disks is given again | nothing: logged |
 | `DiskService.answered()` | the user answered the question for notifications: it does not come again | nothing: logged |
 | `MainActivity.status()` | the plain text: shown if the screens cannot be drawn, and the view's description | nothing |
@@ -73,8 +74,7 @@ the boundary.
 
 ## Ownership
 
-- **File descriptors:** Java owns what it opened. Rust `dup()`s an fd it keeps after the call returns and closes only its duplicate. A
-  function that takes ownership says so in its name.
+- **File descriptors:** Java owns what it opened. Rust `dup()`s an fd it keeps after the call returns and closes only its duplicate. A function that takes ownership says so in its name.
 - **Roots:** closing a root releases the source; any later call on it or its documents fails with an error, never with undefined behaviour.
 - **Document handles:** `Provider.open` makes a handle bound to the current open of the document's volume; Java owns it and frees it once
   with `Provider.release` (from `ProxyRead.onRelease`, or when no descriptor could be made). Once that volume closes (unplug), every read of
@@ -87,8 +87,7 @@ the boundary.
 - Every call into Rust is blocking and may take as long as the disk does. Java never makes one on the main thread ([code-quality](code-quality.md) rule 9).
 - **The calls of `UiView`** run on its render thread and wait for no engine call: a frame shows a copy of what the app last knew.
 - Rust may run threads of its own (the engine does); they never call into Java. `UsbVolumes.worse` and `DiskService.notice` each wait on a Java thread of their own instead.
-- **All engine work runs on one native thread that never exits.** The engine's set-up registers its thread with RCU for the life of the
-  process, and a registered thread that exits crashes the process later ([gaps](../gaps.md) G18). A call from Java hands its work to that
+- **All engine work runs on one native thread that never exits.** The engine's set-up registers its thread with RCU for the life of the process, and a registered thread that exits crashes the process later ([gaps](../gaps.md) G18). A call from Java hands its work to that
   thread and waits for the answer; no engine call runs on a Java thread.
 - A root may be used from several Java threads; Rust serializes what needs it.
 
@@ -128,6 +127,7 @@ check the screen's calls below JNI, without OpenGL. The JNI layer itself runs on
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-29 | the app is quiet at a plug-in (owner, 2026-12-28), with up to 100 more lines of Java (owner, 2026-12-29) | *What crosses*, *The calls*: `UsbVolumes.waiting`; `DiskService.notice` also gives `ask`, which Java only posts to the main thread, and `offer` |
 | 2026-12-29 | files that cannot be verified open (owner, 2026-12-29) | *Errors*: `Unverified` is no kind of a refused file any more |
 | 2026-12-28 | the app's package name (owner, 2026-12-28) | factual: *The calls*: the Java classes are in `io.github.windwerfer.bcachefsreader`; no call changed |
 | 2026-12-28 | the Java and the contracts for the rule about sticks (owner, 2026-12-28) | *What crosses*: `open`, and what Rust asks Android of USB disks; *The calls*: `UsbVolumes.open`, `DiskService.notice` |

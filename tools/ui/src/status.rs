@@ -57,8 +57,16 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: Option<Warning>) -> Option
             text(ui, failure.why.as_str());
             small(ui, &failure.device);
         });
+        ui.add_space(GAP);
     }
-    pressed
+    pressed.or(card(ui, |ui| every_stick(ui, shown.every_stick)))
+}
+
+/// Whether the app is offered at each plug-in, which is so if @on.
+fn every_stick(ui: &mut Ui, on: bool) -> Option<Pressed> {
+    let pressed = check_box(ui, texts::EVERY_STICK, on, texts::EVERY_STICK);
+    small(ui, texts::ABOUT_EVERY_STICK);
+    pressed.then_some(Pressed::Do(Action::CheckEveryStick(!on)))
 }
 
 /// That a file was refused, with a button to the warning about it; whether it was pressed.

@@ -22,6 +22,7 @@ use crate::losses::{Lists, Losses, Part, locked};
 use crate::news::News;
 use crate::notices::{Next, Notice, Notices};
 use crate::partitions::{Chosen, Looked};
+use crate::plugged::Plugged;
 pub use crate::registry::Opened;
 use crate::registry::{Holds, Refused, Registry};
 use crate::report::{self, Form};
@@ -230,6 +231,12 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
         let before = followed.iter_mut().find(|f| f.device == name);
         before.and_then(|before| before.history.take())
     };
+    // Or while the user was not asked, or had not answered.
+    let waited = plugged().take(device).map(|mut history| {
+        history.allowed();
+        history
+    });
+    let before = before.or(waited);
     let mut history = match before {
         Some(mut before) => {
             before.again();
@@ -326,7 +333,7 @@ fn decided(device: &str, history: &mut History, what: &str) {
 }
 
 /// That a stick is not touched, as @reader has it.
-fn not_touched(reader: Reader) -> &'static str {
+pub(crate) fn not_touched(reader: Reader) -> &'static str {
     match reader {
         Reader::Android => "not touched: Android has it open",
         Reader::Perhaps => "not touched: Android has a USB disk open that may be this one",
@@ -335,6 +342,7 @@ fn not_touched(reader: Reader) -> &'static str {
             "not touched, and not asked about any more: Android is still not done with it"
         }
         Reader::App => "not touched: another app has claimed it",
+        Reader::Offered => "not touched: Android asks the user about it itself",
         Reader::Nobody => "Android does not open it either",
     }
 }
@@ -467,11 +475,11 @@ fn open_taken(
 /// How often Android is asked while an open waits for the answer.
 const LOOK_SOON: Duration = Duration::from_millis(100);
 /// The same for a stick of which it is not known who reads it.
-const LOOK_OFTEN: Duration = Duration::from_secs(2);
+pub(crate) const LOOK_OFTEN: Duration = Duration::from_secs(2);
 /// And for one that was looked at and that Android reads, or nobody.
-const LOOK_SLOWLY: Duration = Duration::from_secs(5);
+pub(crate) const LOOK_SLOWLY: Duration = Duration::from_secs(5);
 /// How long it is asked about a stick that is not touched (owner decision of 2026-12-28).
-const LOOK_AT_MOST: Duration = Duration::from_secs(120);
+pub(crate) const LOOK_AT_MOST: Duration = Duration::from_secs(120);
 /// How long Java may take to open a stick when it was told to: Android may give no connection to it, and Java opens
 /// one after the other.
 const HANDED_AT_MOST: Duration = Duration::from_secs(30);
@@ -639,6 +647,43 @@ fn look_at_sticks(ask: Ask<'_>, now: Instant) -> (Option<Duration>, Option<Strin
     (again, to_open)
 }
 
+/// What time it is for the sticks that the user has not allowed.
+#[cfg(not(test))]
+const CLOCK: Clock = Instant::now;
+/// The time of each test.
+#[cfg(test)]
+const CLOCK: Clock = tests::now;
+
+/// The sticks that the user has not allowed. Locked before the [`SNAPSHOT`] where both are.
+fn plugged() -> MutexGuard<'static, Plugged> {
+    static PLUGGED: Mutex<Plugged> = Mutex::new(Plugged::NONE);
+    PLUGGED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The USB devices with a disk that are there and that the user has not allowed are @devices, by Android's names;
+/// not those that he refused. @opened: he has come to the app; else one was plugged in or out. [`wait_for_next`] says
+/// when he is to be asked about one. Waits for no engine call.
+pub fn waiting(devices: &[String], opened: bool) {
+    let offered = settings::now().0.every_stick;
+    plugged().tell(devices, opened, offered, CLOCK);
+    NOTICES_NEWS.tell();
+}
+
+/// As [`look_at_sticks`], for those that the user has not allowed: by Android's name, one that he is to be asked about.
+fn look_at_plugged(ask: Ask<'_>, now: Instant) -> (Option<Duration>, Option<String>) {
+    if !plugged().is_asked_for() {
+        return (None, None);
+    }
+    let word = asked(ask);
+    let mut plugged = plugged();
+    let answer = plugged.look(&word, now);
+    let mut shown = shown();
+    plugged
+        .timetables()
+        .for_each(|timetable| shown.keep(timetable));
+    answer
+}
+
 /// Who reads @stick, by Android's @verdict on it.
 fn who_reads(stick: &Stick, verdict: Verdict) -> Reader {
     match verdict {
@@ -670,6 +715,11 @@ fn forget(device: &str) {
 /// if it was @allowed, Android gave no connection to it. Logged, and shown as the last failure. Waits for no
 /// engine call.
 pub fn not_opened(device: &str, allowed: bool) {
+    // One that he refused is gone from the list that Java gave at once. This call can come late, when he is to be asked
+    // again.
+    if allowed {
+        plugged().take(device);
+    }
     let name = format!("usb:{device}");
     let e = AppError::new(Kind::Refused, not_opened_text(&name, allowed));
     e.log();
@@ -783,7 +833,7 @@ pub fn wait_for_notice(limit: Option<Duration>) -> Option<Notice> {
     loop {
         match wait_for_next(limit, &vold::mounted)? {
             Next::Notice(notice) => return Some(notice),
-            Next::Open(_) => {}
+            Next::Open(_) | Next::Ask(_) | Next::Offer(_) => {}
         }
     }
 }
@@ -791,7 +841,9 @@ pub fn wait_for_notice(limit: Option<Duration>) -> Option<Notice> {
 /// The next notification that is to be shown, changed or removed: waits until there is one, at most for @limit
 /// without news if there is a limit; None: none within it. For one thread, which has each shown before it asks again; two of
 /// them come at least [`PACE`](crate::notices::PACE) apart. Meanwhile it asks Android, by @ask, what it does with the
-/// sticks that are not ours; once one that was left to it is free, the answer is that. Waits for no engine call.
+/// sticks that are not ours; once one that was left to it is free, the answer is that, or that the user is to be asked
+/// about it. The first answer is whether Android is to offer the app at each plug-in, as is each change of that. Waits
+/// for no engine call.
 pub fn wait_for_next(limit: Option<Duration>, ask: Ask<'_>) -> Option<Next> {
     let news = |limit| NOTICES_NEWS.wait(limit);
     next_by(Instant::now, std::thread::sleep, news, limit, ask)
@@ -809,9 +861,17 @@ fn next_by(
     sleep(rest);
     let mut quiet = clock();
     loop {
+        let offer = plugged().offer(settings::now().0.every_stick);
+        if let Some(offer) = offer {
+            return Some(Next::Offer(offer));
+        }
         let (again, to_open) = look_at_sticks(ask, clock());
         if let Some(device) = to_open {
             return Some(Next::Open(device));
+        }
+        let (again_plugged, to_ask) = look_at_plugged(ask, clock());
+        if let Some(device) = to_ask {
+            return Some(Next::Ask(device));
         }
         let shown = snapshot();
         let (notice, held) = {
@@ -822,7 +882,7 @@ fn next_by(
             return notice.map(Next::Notice);
         }
         // One that is held back, or a stick, is due without any news.
-        let due = held.into_iter().chain(again).min();
+        let due = held.into_iter().chain(again).chain(again_plugged).min();
         let left = limit.map(|limit| limit.saturating_sub(clock() - quiet));
         let is_last = left.is_some_and(|left| due.is_none_or(|due| left < due));
         if news(if is_last { left } else { due }) {
@@ -834,11 +894,13 @@ fn next_by(
 }
 
 /// Whether the app's own screen is @in_front: a refused file has its warning there, and no notification. Once
-/// it is, the notification of the disks is given again, as Android may have refused it before. Waits
+/// it is, the notification of the disks is given again, as Android may have refused it before. Only then the user is
+/// asked about a stick. Waits
 /// for no engine call.
 pub fn front(in_front: bool) {
     let refused = shown().refused;
     notices().front(in_front, refused);
+    plugged().front(in_front, CLOCK);
     NOTICES_NEWS.tell();
 }
 
@@ -904,6 +966,13 @@ pub fn start(dir: &Path) {
 /// The appearance of the screens, kept with the settings.
 pub fn set_appearance(appearance: ThemePreference) {
     settings::change(|settings| settings.appearance = appearance);
+}
+
+/// Whether Android is to offer the app for every USB stick that is plugged in, kept with the settings;
+/// [`wait_for_next`] gives it to Java.
+pub fn set_every_stick(on: bool) {
+    settings::change(|settings| settings.every_stick = on);
+    NOTICES_NEWS.tell();
 }
 
 /// The rescue place of the disk open as @open, an [`Offer`](crate::rescue::Offer) of the [`snapshot`]: as
@@ -978,6 +1047,7 @@ pub fn snapshot() -> Snapshot {
         offer.on = on.get(&offer.open).copied();
     }
     drop(on);
+    now.sticks.extend(plugged().sticks());
     Snapshot {
         stopped,
         settings,
@@ -1204,7 +1274,7 @@ mod tests {
         static TIME: std::cell::Cell<Instant> = std::cell::Cell::new(Instant::now());
     }
 
-    fn now() -> Instant {
+    pub(super) fn now() -> Instant {
         TIME.get()
     }
 
@@ -2001,6 +2071,102 @@ mod tests {
         let open = all.find(|next| matches!(next, Next::Open(_)));
         assert_eq!(open.expect("told").to_java(), ["open", "told"]);
         usb.unplug("told");
+    }
+
+    /// The next word to Java that @is, with sticks looked at by the clock of the test, within a minute of it.
+    fn next_that(is: impl Fn(&Next) -> bool, ask: Ask<'_>) -> Option<Next> {
+        let limit = Some(Duration::from_secs(60));
+        // The news itself is for another test (`assert_wakes_the_notices`).
+        let news = |limit: Option<Duration>| {
+            pass(limit.expect("a time to look again"));
+            false
+        };
+        std::iter::from_fn(|| next_by(now, pass, news, limit, ask)).find(is)
+    }
+
+    /// The user is in the app, with the stick @name plugged in and not allowed.
+    fn plugged_in(name: &str) {
+        waiting(&[name.to_string()], true);
+        front(false);
+        front(true);
+    }
+
+    fn on_the_screen(device: &str) -> Option<Reader> {
+        let sticks = snapshot().sticks;
+        let stick = sticks.iter().find(|s| s.device == device);
+        stick.map(|stick| stick.reader)
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_stick_that_the_user_allows_does_not_wait_again() {
+        let _one = one_at_a_time();
+        plugged_in("allowed");
+        assert_eq!(on_the_screen("usb:allowed"), Some(Reader::NotKnown));
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        let ask = next_that(asks, &unmountable).expect("asked");
+        assert_eq!(ask.to_java(), ["ask", "allowed"]);
+        assert_eq!(on_the_screen("usb:allowed"), None);
+        let begun = now();
+        let usb = Fake::apfs();
+        open_usb_beside(&unmountable, usb.clone(), "allowed").unwrap_err();
+        assert_eq!(usb.counts(), (1, 1));
+        assert!(now() - begun < Duration::from_secs(1));
+        assert!(!plugged().is_asked_for(), "it is an allowed one now");
+        assert!(plugged().take("allowed").is_none());
+        usb.unplug("allowed");
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn an_allowed_stick_that_android_begins_to_use_is_not_taken() {
+        let _one = one_at_a_time();
+        plugged_in("late");
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        assert!(next_that(asks, &unmountable).is_some());
+        let usb = Fake::exfat();
+        open_usb_beside(&|| listed(&[2]), usb.clone(), "late").unwrap_err();
+        assert_eq!(usb.counts(), (0, 0));
+        assert_eq!(on_the_screen("usb:late"), Some(Reader::Android));
+        usb.unplug("late");
+    }
+
+    #[test]
+    fn nobody_is_asked_while_the_app_is_not_on_the_screen() {
+        let _one = one_at_a_time();
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        front(false);
+        waiting(&["behind".into()], true);
+        assert_eq!(next_that(asks, &unmountable), None);
+        front(true);
+        assert!(next_that(asks, &unmountable).is_some());
+        // Allowed, and Android gives no connection to it.
+        not_opened("behind", true);
+        assert!(plugged().take("behind").is_none());
+        shown().failure = None;
+    }
+
+    #[test]
+    fn the_user_is_not_asked_about_androids_stick_nor_again_about_a_refused_one() {
+        let _one = one_at_a_time();
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        plugged_in("androids");
+        assert_eq!(next_that(asks, &|| listed(&[2])), None);
+        let reader = on_the_screen("usb:androids");
+        assert!(matches!(reader, Some(Reader::Android | Reader::Perhaps)));
+        plugged_in("refused");
+        assert!(next_that(asks, &unmountable).is_some());
+        waiting(&[], false);
+        front(false);
+        front(true);
+        assert_eq!(on_the_screen("usb:refused"), None);
+        assert_eq!(next_that(asks, &unmountable), None);
+        // The word of the refusal waited behind another stick, and the user has opened the app again since.
+        plugged_in("refused");
+        not_opened("refused", false);
+        assert!(next_that(asks, &unmountable).is_some());
+        waiting(&[], false);
+        shown().failure = None;
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]

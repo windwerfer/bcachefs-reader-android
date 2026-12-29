@@ -150,6 +150,7 @@ fn texts_of(shown: &Shown) -> Vec<String> {
     texts.extend(failure.flat_map(|f| [f.why.clone(), f.device.clone()]));
     texts.extend(shown.opening.iter().map(|d| texts::opening(d)));
     texts.extend(shown.idle.then(|| texts::NO_DISK.to_string()));
+    texts.push(texts::ABOUT_EVERY_STICK.into());
     texts.extend(shown.unsaved.then(|| texts::NOT_SAVED.to_string()));
     for disk in &shown.disks {
         texts.extend([disk.name.clone(), disk.place.clone(), disk.access.clone()]);
@@ -201,7 +202,8 @@ fn every_state_is_drawn_whole_on_every_device() {
             for of_one in [texts::ALL_FILES, texts::SHOW_RESCUED, texts::END_RESCUE] {
                 assert_eq!(count(of_one), on, "{at}: {of_one}");
             }
-            let all = files + lists + off + 3 * on + 1;
+            assert_eq!(count(texts::EVERY_STICK), 1, "{at}");
+            let all = files + lists + off + 3 * on + 2;
             assert_eq!(frame.controls.len(), all, "{at}");
         });
     }
@@ -323,6 +325,26 @@ fn the_settings_are_drawn_whole_on_every_device() {
                 assert!(frame.has_text(text), "{at}: not {text:?}");
             }
         }
+    });
+}
+
+#[test]
+fn the_switch_for_every_stick_is_on_the_first_screen_only() {
+    on_every_device(&state("no-disk"), false, |mut test, at| {
+        for on in [false, true, false] {
+            test.shown.every_stick = on;
+            test.scroll_to(texts::EVERY_STICK);
+            let frame = test.settle();
+            let switch = frame.control(texts::EVERY_STICK).expect(at);
+            assert_eq!((switch.role, switch.on), (Role::CheckBox, Some(on)), "{at}");
+            let asked = test.press(texts::EVERY_STICK);
+            assert_eq!(asked, [Action::CheckEveryStick(!on)], "{at}");
+            let frame = test.settle();
+            let switch = frame.control(texts::EVERY_STICK).expect(at);
+            assert_eq!(switch.on, Some(on), "{at}: until the app has changed it");
+        }
+        test.press(texts::SETTINGS);
+        assert!(test.settle().control(texts::EVERY_STICK).is_none(), "{at}");
     });
 }
 

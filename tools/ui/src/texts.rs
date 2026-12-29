@@ -7,7 +7,11 @@
 /// strings.xml.
 pub const APP: &str = "bcachefs reader";
 
-pub const NO_DISK: &str = "No bcachefs disk is open. Plug in a USB disk and allow access.";
+pub const NO_DISK: &str = "No bcachefs disk is open. Plug in the stick, then open this app. When Android asks, allow \
+    access.";
+/// The switch on the first screen (decision of 2026-12-28), and what it means.
+pub const EVERY_STICK: &str = "Check every USB stick for bcachefs when it's plugged in";
+pub const ABOUT_EVERY_STICK: &str = "Android then asks at every stick whether to open this app.";
 pub const LAST_FAILURE: &str = "Last failure";
 
 pub fn opening(device: &str) -> String {
@@ -284,6 +288,9 @@ pub const STICK_PUT_IN: &str = "Unplug the card reader, put the card in, then pl
 pub const STICK_IN_USE: &str = "Another app is using this stick";
 pub const STICK_APPS: &str = "This app does not touch it. To open it here, close the other app, then open this app \
     again by its icon.";
+/// Of one that Android asked the user about, as he set it, and that he did not open then.
+pub const STICK_NOT_OPEN: &str = "This stick is not open";
+pub const STICK_OPEN_IT: &str = "To open it, open this app again by its icon.";
 pub const IN_THE_FILES_APP: &str = "Look for its files in the Files app.";
 /// Of a stick that has nothing of Android's as far as we saw: it was formatted since, or the disk is another one.
 pub const MAYBE_IN_THE_FILES_APP: &str = "Android has opened a USB disk since this app looked: if it is this one, look \

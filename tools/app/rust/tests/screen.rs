@@ -475,13 +475,21 @@ fn a_list_that_is_not_the_newest_asks_for_another_frame() {
 }
 
 #[test]
-fn the_appearance_stays_as_the_user_set_it() {
+fn the_appearance_and_the_switch_stay_as_the_user_set_them() {
     let mut test = Test::new(api::snapshot());
     test.press(texts::SETTINGS);
     test.press(texts::DARK);
     test.snapshot = api::snapshot();
     let dark = test.settle().control(texts::DARK).and_then(|c| c.on);
     assert_eq!(dark, Some(true));
+    test.press(texts::BACK);
+    for on in [true, false] {
+        test.press(texts::EVERY_STICK);
+        test.snapshot = api::snapshot();
+        assert_eq!(test.snapshot.settings.every_stick, on);
+        let switch = test.settle().control(texts::EVERY_STICK).and_then(|c| c.on);
+        assert_eq!(switch, Some(on));
+    }
 }
 
 /// The refusal of a file for a doubt of this kind, as the app makes it.
@@ -495,7 +503,7 @@ fn a_refused_open_brings_its_warning_and_what_is_said_of_a_file_that_opened_none
     for (kind, buttons) in [
         (Damaged, &[texts::CLOSE][..]),
         (Unread, &[texts::CLOSE]),
-        (Unverified, &[texts::SETTINGS]),
+        (Unverified, &[texts::SETTINGS, texts::EVERY_STICK]),
     ] {
         let mut test = Test::new(Snapshot::default());
         test.settle();

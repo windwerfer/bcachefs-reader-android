@@ -5,6 +5,27 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-29: the app is quiet at a plug-in, after a review (session quiet, G41)
+
+- **A stick that Android's own pop-up was about, and that was not opened, has a card** ("This stick is not open"). The pop-up is a window of Android over the app, so the app is resumed when it
+  closes: the list that Java gives then shows the card, not the one at the plug-in. If no pop-up comes at all, the card waits for the next time the app is resumed.
+- **A refusal takes the stick out by the list,** given at once, not by `notOpened`, which can come late.
+- **The slots of a card reader count as one device** when it is asked whether all that is plugged in is in Android's list. A slot whose port is not known counts for itself, as before.
+
+## 2026-12-29: the app is quiet at a plug-in (session quiet, G41)
+
+- **Rust decides when the user is asked, Java asks.** Java names the sticks without a permission; the answer comes over `DiskService.notice`, as "open" does. The same way carries the switch, so
+  Android is told the kept setting at each start of the process, also where no screen can be drawn. Setting the same again does nothing in Android.
+- **Off is Android's "default" state** of the alias, which is off in the manifest, not "disabled": nothing of ours is left behind.
+- **Only while the app is on the screen.** In the background nothing is asked, neither the user nor Android's list; when the app comes back, each stick is looked at anew, with its two minutes.
+- **A stick plugged in while the app is open** is found by Android's broadcast and handled as at the start. With the switch on it is left to Android's own pop-up, or there would be two
+  questions; if that is dismissed, coming back to the app brings ours.
+- **In doubt which of several sticks is Android's, none is asked about** ("no permission question for a stick that Android has"). The bus in the device's name narrows it down; a stick alone on
+  its bus is taken for the disk there, so that it is said for certain that Android has it.
+- **What was seen before the question counts after it:** Android's list is still looked at while the question is open, so an allowed stick is opened without waiting 2 s once more.
+- **While the question is open the stick has no card;** before that it has the one of a stick that waits for Android. Refused, it is told as before, and asked about again when the app is opened by its icon.
+- **The line of the setting stands in the middle of the file:** at the end, a file cut off before it would pass for an older one.
+
 ## 2026-12-29: the messages assume a healthy disk (session verify, after the owner's decision of the day)
 
 It replaces what the section below says of the same messages.

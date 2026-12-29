@@ -4193,7 +4193,11 @@ fn check_unwritten(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
     let shown = marks.open(image, Vec::new(), Vec::new());
     let mut got = Vec::new();
     let read = || got = assert_unchecked(&shown, &file, "an extent not written");
-    assert_eq!(warned(read), [texts::SETTINGS], "no warning");
+    assert_eq!(
+        warned(read),
+        [texts::SETTINGS, texts::EVERY_STICK],
+        "no warning"
+    );
     let wrong = (0..want.len()).filter(|at| got[*at] != want[*at]).count();
     assert!(got.len() == want.len() && wrong > 0, "{wrong}");
     assert_eq!(told_of_opened(), Some(format!("{ONE_OPENED}.")));
@@ -4357,7 +4361,11 @@ fn check_given(
         }
         api::open(folder.to_string(), "r").expect_err("a folder is no file");
     };
-    assert_eq!(warned(read), [texts::SETTINGS], "no warning");
+    assert_eq!(
+        warned(read),
+        [texts::SETTINGS, texts::EVERY_STICK],
+        "no warning"
+    );
     let counts = listed().counts;
     assert_eq!(counts.unverified.met, files.len() as u64, "each once");
     assert_eq!((counts.damaged.met, counts.unread.met), (0, 0));

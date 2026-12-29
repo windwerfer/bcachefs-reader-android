@@ -70,14 +70,20 @@ pub enum Next {
     Notice(Notice),
     /// The USB device that Android calls so opened: it was left to Android, which has no use for it.
     Open(String),
+    /// The user asked whether the app may have the USB device that Android calls so.
+    Ask(String),
+    /// Whether Android offers the app for every USB stick that is plugged in.
+    Offer(bool),
 }
 
 impl Next {
-    /// As Java gets it: [`Notice::to_java`], or "open" and the device.
+    /// As Java gets it: [`Notice::to_java`]; "open" or "ask" and the device; or "offer" and "on" or "off".
     pub fn to_java(&self) -> Vec<String> {
         match self {
             Next::Notice(notice) => notice.to_java(),
             Next::Open(device) => vec!["open".into(), device.clone()],
+            Next::Ask(device) => vec!["ask".into(), device.clone()],
+            Next::Offer(on) => vec!["offer".into(), if *on { "on" } else { "off" }.into()],
         }
     }
 }

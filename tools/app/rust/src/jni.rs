@@ -173,8 +173,8 @@ impl Env {
         unsafe { from_java(self.0, s, what) }.map_err(|e| AppError::new(kind, e))
     }
 
-    /// The projection @arr: None if null.
-    fn strings(&self, arr: jobjectArray) -> Jni<Result<Option<Vec<String>>>> {
+    /// The texts @arr, each @what in errors: None if null.
+    fn strings(&self, arr: jobjectArray, what: &str) -> Jni<Result<Option<Vec<String>>>> {
         if arr.is_null() {
             return Ok(Ok(None));
         }
@@ -185,10 +185,10 @@ impl Env {
             // SAFETY: @i is below the array's length.
             let s = unsafe { (self.f().GetObjectArrayElement)(self.0, arr, i) };
             self.check()?;
-            let column = self.rust_string(s, "projection column", Kind::Unsupported);
+            let text = self.rust_string(s, what, Kind::Unsupported);
             self.drop_local(s);
-            match column {
-                Ok(c) => out.push(c),
+            match text {
+                Ok(text) => out.push(text),
                 Err(e) => return Ok(Err(e)),
             }
         }
@@ -479,6 +479,34 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolume
     }
 }
 
+/// `UsbVolumes.waiting(String[] devices, boolean opened)`: the USB devices with a disk that are there, and that the user
+/// neither allowed nor refused; whether he has just come to the app ([`api::waiting`]). Throws nothing.
+///
+/// # Safety
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s; @devices is null or a `String[]`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolumes_waiting(
+    env: *mut JNIEnv,
+    _class: jclass,
+    devices: jobjectArray,
+    opened: jboolean,
+) {
+    abfs_android_glue::start(TAG);
+    let env = Env(env);
+    let Ok(devices) = env.strings(devices, "USB device name") else {
+        return env.clear("waiting");
+    };
+    let told = devices.and_then(|devices| {
+        caught(|| {
+            api::waiting(&devices.unwrap_or_default(), opened);
+            Ok(())
+        })
+    });
+    if let Err(e) = told {
+        e.log_of("waiting");
+    }
+}
+
 /// `UsbVolumes.worse(): boolean`: waits until a disk is known to be damaged or unread where that was not told
 /// before, or more so ([`api::wait_for_worse`]); then the roots and the open folders are to be read
 /// again. False: it cannot wait, now or later. Throws nothing.
@@ -498,7 +526,7 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolume
 }
 
 /// `DiskService.notice(): String[]`: waits until a notification is to be shown, changed or removed
-/// or a stick opened ([`api::wait_for_next`]), and gives it as [`Next::to_java`](crate::notices::Next::to_java) does.
+/// or a stick opened or asked about, or the app offered at each plug-in or not ([`api::wait_for_next`]), and gives it as [`Next::to_java`](crate::notices::Next::to_java) does.
 /// Null: it cannot wait, now or later. Throws nothing.
 ///
 /// # Safety
@@ -709,7 +737,7 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_
 ) -> jobject {
     abfs_android_glue::start(TAG);
     let env = Env(env);
-    let Ok(projection) = env.strings(projection) else {
+    let Ok(projection) = env.strings(projection, "projection column") else {
         return ptr::null_mut();
     };
     let table = projection.and_then(|p| caught(|| api::roots(p)));
@@ -724,7 +752,7 @@ fn query(
     projection: jobjectArray,
     call: fn(String, Option<Vec<String>>) -> Result<Table>,
 ) -> jobject {
-    let Ok(projection) = env.strings(projection) else {
+    let Ok(projection) = env.strings(projection, "projection column") else {
         return ptr::null_mut();
     };
     let table = env

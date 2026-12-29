@@ -17,8 +17,8 @@ pub const FILE: &str = "settings.txt";
 /// The most bytes read of it, more than any text of [`Settings::text`] has.
 const READ_MAX: u64 = 1024;
 
-/// What a file can have where the option for unverified files was, which is gone since 2026-12-29: nothing, or its
-/// line.
+/// What a file from before there was [`Settings::every_stick`] can have where the option for unverified files was, which
+/// is gone since 2026-12-29: nothing, or its line.
 const OLD_LINES: [&str; 3] = [
     "",
     "open unverified files too: off\n",
@@ -50,6 +50,8 @@ pub struct Settings {
     pub appearance: ThemePreference,
     /// Whether the app may show notifications ([`crate::api::notices_asked`]).
     pub notices_asked: Asked,
+    /// Whether Android offers the app for every USB stick that is plugged in.
+    pub every_stick: bool,
 }
 
 impl Settings {
@@ -57,14 +59,16 @@ impl Settings {
     pub const DEFAULT: Settings = Settings {
         appearance: ThemePreference::System,
         notices_asked: Asked::No,
+        every_stick: false,
     };
 
     fn text(self) -> String {
-        self.text_with("")
+        let every_stick = if self.every_stick { "on" } else { "off" };
+        self.text_with(&format!("check every USB stick: {every_stick}\n"))
     }
 
-    /// The text with the lines @old, of settings that there are no more, where they were.
-    fn text_with(self, old: &str) -> String {
+    /// The text with the lines @between, one of [`OLD_LINES`] in an older file.
+    fn text_with(self, between: &str) -> String {
         let appearance = match self.appearance {
             ThemePreference::System => "system",
             ThemePreference::Light => "light",
@@ -78,12 +82,12 @@ impl Settings {
         format!(
             "bcachefs reader settings, version 1\n\
              asked for notifications: {notices_asked}\n\
-             {old}\
+             {between}\
              appearance: {appearance}\n"
         )
     }
 
-    /// The settings whose [`Self::text`] is @text, now or when there was an option for unverified files.
+    /// The settings whose [`Self::text`] is @text, now or before there was [`Self::every_stick`].
     fn parse(text: &[u8]) -> Option<Settings> {
         let appearances = [
             ThemePreference::System,
@@ -91,17 +95,24 @@ impl Settings {
             ThemePreference::Dark,
         ];
         let asked = [Asked::No, Asked::Once, Asked::Done];
-        let mut all = asked.into_iter().flat_map(|notices_asked| {
+        let all = asked.into_iter().flat_map(|notices_asked| {
             appearances.map(|appearance| Settings {
                 appearance,
                 notices_asked,
+                every_stick: false,
             })
         });
-        let is = |settings: &Settings| {
+        let mut all = all.flat_map(|settings| {
+            [false, true].map(|every_stick| Settings {
+                every_stick,
+                ..settings
+            })
+        });
+        let is_old = |settings: &Settings| {
             let texts = OLD_LINES.map(|old| settings.text_with(old));
-            texts.iter().any(|one| one.as_bytes() == text)
+            !settings.every_stick && texts.iter().any(|one| one.as_bytes() == text)
         };
-        all.find(is)
+        all.find(|settings| settings.text().as_bytes() == text || is_old(settings))
     }
 }
 
@@ -301,6 +312,7 @@ mod tests {
     const SET: Settings = Settings {
         appearance: ThemePreference::Dark,
         notices_asked: Asked::Done,
+        every_stick: true,
     };
 
     /// A directory of its own, removed on drop.
@@ -352,6 +364,7 @@ mod tests {
                 let settings = Settings {
                     appearance,
                     notices_asked,
+                    every_stick: appearance == ThemePreference::Light,
                 };
                 let app = dir.started();
                 assert_eq!(app.set(|s| *s = settings), (true, true), "{settings:?}");
@@ -382,30 +395,32 @@ mod tests {
     fn the_file_can_be_read_by_a_person() {
         assert_eq!(
             SET.text(),
-            "bcachefs reader settings, version 1\nasked for notifications: yes\nappearance: dark\n"
+            "bcachefs reader settings, version 1\nasked for notifications: yes\ncheck every USB stick: on\n\
+             appearance: dark\n"
         );
         assert_eq!(Settings::DEFAULT, Settings::default());
         assert!((SET.text().len() as u64) < READ_MAX / 2);
     }
 
     #[test]
-    fn a_file_with_the_option_that_is_gone_keeps_the_rest() {
+    fn an_older_file_is_read_and_the_app_is_not_offered() {
         let dir = Dir::new("old");
-        for is_on in ["on", "off"] {
+        for line in OLD_LINES {
             let old = format!(
                 "bcachefs reader settings, version 1\nasked for notifications: yes\n\
-                 open unverified files too: {is_on}\nappearance: dark\n"
+                 {line}appearance: dark\n"
             );
             fs::write(dir.file(), &old).expect("written");
             let app = dir.started();
-            assert_eq!(is(&app), (SET, false));
+            let every_stick = false;
+            assert_eq!(is(&app), (Settings { every_stick, ..SET }, false));
             assert_eq!(
                 app.set(|s| s.appearance = ThemePreference::Light),
                 (true, true)
             );
             app.save();
             let now = fs::read_to_string(dir.file()).expect("the file");
-            let light = "asked for notifications: yes\nappearance: light\n";
+            let light = "notifications: yes\ncheck every USB stick: off\nappearance: light\n";
             assert!(now.ends_with(light), "without the option: {now}");
         }
     }
@@ -442,6 +457,8 @@ mod tests {
         for good in OLD_LINES.map(|old| SET.text_with(old)) {
             assert_only_whole(&good);
         }
+        assert_only_whole(&SET.text());
+        assert_only_whole(&Settings::DEFAULT.text().replace(": no", ": yes"));
         for text in ["", "open unverified files too: on\n", &"x".repeat(1 << 20)] {
             fs::write(dir.file(), text).expect("written");
             let app = dir.started();

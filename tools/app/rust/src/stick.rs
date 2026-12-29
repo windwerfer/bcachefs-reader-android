@@ -23,6 +23,8 @@ pub enum Reader {
     Unfinished,
     /// Another app has claimed it.
     App,
+    /// Nobody: Android itself asked the user whether this app is to open it.
+    Offered,
     Nobody,
 }
 
@@ -125,6 +127,7 @@ impl Stick {
             Reader::NotKnown if self.known == Known::NotTouched => texts::STICK_WAITS,
             Reader::NotKnown => texts::STICK_GIVEN_BACK,
             Reader::App => texts::STICK_IN_USE,
+            Reader::Offered => texts::STICK_NOT_OPEN,
             Reader::Nobody => texts::STICK_UNREAD,
         }
     }
@@ -139,6 +142,7 @@ impl Stick {
                     Reader::NotKnown | Reader::Nobody => texts::STICK_CHECKED,
                     Reader::Unfinished => texts::STICK_TRY_AGAIN,
                     Reader::App => texts::STICK_APPS,
+                    Reader::Offered => texts::STICK_OPEN_IT,
                 };
                 return text.into();
             }
@@ -149,7 +153,11 @@ impl Stick {
             Known::Found(found) => (found.text(), found.has_bcachefs()),
         };
         let files = match self.reader {
-            Reader::NotKnown | Reader::Unfinished | Reader::App | Reader::Nobody => return what,
+            Reader::NotKnown
+            | Reader::Unfinished
+            | Reader::App
+            | Reader::Offered
+            | Reader::Nobody => return what,
             Reader::Perhaps if is_held => texts::IF_ANDROID_OPENS_IT,
             Reader::Perhaps => texts::MAYBE_IN_THE_FILES_APP,
             Reader::Android if has_bcachefs => texts::OTHERS_IN_THE_FILES_APP,
@@ -196,6 +204,7 @@ mod tests {
                 texts::STICK_TRY_AGAIN,
             ),
             (Reader::App, texts::STICK_IN_USE, texts::STICK_APPS),
+            (Reader::Offered, texts::STICK_NOT_OPEN, texts::STICK_OPEN_IT),
         ] {
             let left = Stick::left("usb:1", reader);
             assert_eq!((left.title(), left.text().as_str()), (title, text));
