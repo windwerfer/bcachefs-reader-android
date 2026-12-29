@@ -43,7 +43,7 @@ impl Choice {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Rescue {
     pub choice: Choice,
-    /// It shows all files, not only those of which something is known to be wrong or not verified.
+    /// It shows all files, not only those known to be damaged or not completely read.
     pub all: bool,
 }
 
@@ -68,13 +68,11 @@ pub(crate) fn locked(switches: &Switches) -> MutexGuard<'_, HashMap<u64, Rescue>
 
 /// The most bytes of a file's name on Linux and Android.
 const NAME_MAX: usize = 255;
-/// A longer end of a name behind its last dot is none that says what the file is.
-const ENDING_MAX: usize = 32;
 
-/// Whether what @doubt is of cannot be verified, and that is all: the whole way to it was checked, so that nothing
-/// is missing without a sign. The kind alone does not say it.
-pub(crate) fn only_unverified(doubt: &Doubt) -> bool {
-    doubt.kind == DoubtKind::Unverified && !doubt.unchecked
+/// Whether a file opens under its own name though @doubt speaks against it: it cannot be verified, and nothing of
+/// it is known to be damaged or was not read (decision of 2026-12-29).
+pub(crate) fn opens(doubt: &Doubt) -> bool {
+    doubt.kind == DoubtKind::Unverified
 }
 
 /// As what the place names a document. Its id says it too, so that a file is given out as it was named, whatever
@@ -82,37 +80,28 @@ pub(crate) fn only_unverified(doubt: &Doubt) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Named {
     Folder,
-    /// Nothing is known to be wrong: its own name, and a read that fails is an error.
+    /// It [`opens`] in the normal place too: its own name, and a read that fails is an error.
     Whole,
-    /// `photo.unverified.jpg`: read as [`Named::Whole`]. Only a file of which nothing can be missing without a
-    /// sign ([`only_unverified`]).
-    Unverified,
     /// `photo.jpg.incomplete`: what cannot be had is given as [`Choice`] says.
     Incomplete,
 }
 
 impl Named {
-    const ALL: [Named; 4] = [
-        Named::Folder,
-        Named::Whole,
-        Named::Unverified,
-        Named::Incomplete,
-    ];
+    const ALL: [Named; 3] = [Named::Folder, Named::Whole, Named::Incomplete];
 
     /// The name of a file of which @worst is known.
     pub(crate) fn of(worst: Option<&Doubt>) -> Named {
         match worst {
-            None => Named::Whole,
-            Some(doubt) if only_unverified(doubt) => Named::Unverified,
-            Some(_) => Named::Incomplete,
+            Some(doubt) if !opens(doubt) => Named::Incomplete,
+            None | Some(_) => Named::Whole,
         }
     }
 
     /// Whether a file so named is given out though @doubt speaks against it.
     pub(crate) fn admits(self, doubt: &Doubt) -> bool {
         match self {
-            Named::Folder | Named::Whole => false,
-            Named::Unverified => only_unverified(doubt),
+            Named::Folder => false,
+            Named::Whole => opens(doubt),
             Named::Incomplete => true,
         }
     }
@@ -122,7 +111,6 @@ impl Named {
         match self {
             Named::Folder => "folder",
             Named::Whole => "whole",
-            Named::Unverified => "unverified",
             Named::Incomplete => "incomplete",
         }
     }
@@ -136,17 +124,7 @@ impl Named {
         let number = number.map_or_else(String::new, |number| format!(".{number}"));
         match self {
             Named::Folder | Named::Whole => name.to_string(),
-            Named::Incomplete => with_word(name, &format!("{number}.incomplete"), ""),
-            Named::Unverified => {
-                let is_ending = |end: &str| (1..=ENDING_MAX).contains(&end.len());
-                let (stem, ending) = match name.rsplit_once('.') {
-                    Some((stem, end)) if !stem.is_empty() && is_ending(end) => {
-                        (stem, &name[stem.len()..])
-                    }
-                    _ => (name, ""),
-                };
-                with_word(stem, &format!("{number}.unverified"), ending)
-            }
+            Named::Incomplete => with_word(name, &format!("{number}.incomplete")),
         }
     }
 }
@@ -166,19 +144,18 @@ pub(crate) fn alike<'a>(
     for doc in docs.clone() {
         *nr.entry(name(doc)).or_default() += 1;
     }
-    let has_word = |named| matches!(named, Named::Unverified | Named::Incomplete);
-    docs.filter(|doc| has_word(doc.1) && nr[&name(*doc)] > 1)
+    docs.filter(|doc| doc.1 == Named::Incomplete && nr[&name(*doc)] > 1)
         .map(|doc| doc.0)
         .collect()
 }
 
-/// @stem, @word and @ending as one name, @stem cut where it would be too long.
-fn with_word(stem: &str, word: &str, ending: &str) -> String {
-    let mut end = stem.len().min(NAME_MAX - word.len() - ending.len());
+/// @stem and @word as one name, @stem cut where it would be too long.
+fn with_word(stem: &str, word: &str) -> String {
+    let mut end = stem.len().min(NAME_MAX - word.len());
     while !stem.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}{word}{ending}", &stem[..end])
+    format!("{}{word}", &stem[..end])
 }
 
 /// What the reads through one handle got of a file called [`Named::Incomplete`].
@@ -270,9 +247,14 @@ impl Rescued {
         if lost.bytes() > 0 || self.gone.is_some_and(|gone| gone > 0) {
             return Some(AppError::new(Kind::Damaged, "a part of it is missing"));
         }
-        let unread = || AppError::new(Kind::Unread, "a part of it could not be found");
-        let doubted = self.doubted.clone();
-        doubted.or_else(|| (unknown.bytes() > 0).then(unread))
+        let is_worse = |e: &AppError| e.kind != Kind::Unverified;
+        if unknown.bytes() > 0 && !self.doubted.as_ref().is_some_and(is_worse) {
+            return Some(AppError::new(
+                Kind::Unread,
+                "a part of it could not be found",
+            ));
+        }
+        self.doubted.clone()
     }
 
     /// What the list is to say of the file, if that is another thing than it was told before.
@@ -294,19 +276,7 @@ mod tests {
     fn a_name_says_what_is_known_of_the_file() {
         for (worst, name, is) in [
             (None, "photo.jpg", "photo.jpg"),
-            (
-                Some(DoubtKind::Unverified),
-                "photo.jpg",
-                "photo.unverified.jpg",
-            ),
-            (
-                Some(DoubtKind::Unverified),
-                "a.tar.gz",
-                "a.tar.unverified.gz",
-            ),
-            (Some(DoubtKind::Unverified), "noext", "noext.unverified"),
-            (Some(DoubtKind::Unverified), ".hidden", ".hidden.unverified"),
-            (Some(DoubtKind::Unverified), "dot.", "dot..unverified"),
+            (Some(DoubtKind::Unverified), "photo.jpg", "photo.jpg"),
             (
                 Some(DoubtKind::Damaged),
                 "photo.jpg",
@@ -318,7 +288,8 @@ mod tests {
             assert_eq!(Named::of(doubt.as_ref()).name(name, None), is, "{worst:?}");
         }
         assert_eq!(Named::Folder.name("a.b", None), "a.b");
-        assert_eq!(Named::of(Some(&unchecked())), Named::Incomplete);
+        assert_eq!(Named::of(Some(&unchecked())), Named::Whole);
+        assert_eq!(Named::of_word("unverified"), None, "an id of before");
     }
 
     /// It cannot be verified, and not all could be checked.
@@ -331,14 +302,14 @@ mod tests {
 
     #[test]
     fn files_that_would_be_called_the_same_have_their_number_in_their_name() {
-        use Named::{Folder, Incomplete, Unverified, Whole};
+        use Named::{Folder, Incomplete, Whole};
         let long = ["a", "b"].map(|end| format!("{}{end}", "x".repeat(250)));
         let docs = [
             (1, Incomplete, "photo.jpg"),
             (2, Whole, "photo.jpg.incomplete"),
             (3, Incomplete, "other.jpg"),
-            (4, Unverified, "a.jpg"),
-            (5, Folder, "a.unverified.jpg"),
+            (4, Incomplete, "a.jpg"),
+            (5, Folder, "a.jpg.incomplete"),
             (6, Incomplete, long[0].as_str()),
             (7, Incomplete, long[1].as_str()),
         ];
@@ -353,13 +324,13 @@ mod tests {
             named.name(name, numbered.contains(&inum).then_some(inum.inum))
         });
         assert_eq!(names[0], "photo.jpg.1.incomplete");
-        assert_eq!(names[3], "a.4.unverified.jpg");
+        assert_eq!(names[3], "a.jpg.4.incomplete");
         assert!(names[5].len() == NAME_MAX && names[5].ends_with("x.6.incomplete"));
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
     }
 
     #[test]
-    fn a_long_name_keeps_the_word_and_its_ending() {
+    fn a_long_name_keeps_the_word() {
         for long in [
             "x".repeat(255),
             "\u{e4}".repeat(127),
@@ -370,10 +341,6 @@ mod tests {
             let stem = name.strip_suffix(".incomplete").expect("the word");
             assert!(long.starts_with(stem));
         }
-        let name = Named::Unverified.name(&format!("{}.jpg", "\u{e4}".repeat(125)), None);
-        assert!(name.len() <= NAME_MAX && name.ends_with("\u{e4}.unverified.jpg"));
-        let no_ending = Named::Unverified.name(&format!("a.{}", "x".repeat(250)), None);
-        assert!(no_ending.len() == NAME_MAX && no_ending.ends_with("x.unverified"));
     }
 
     #[test]
@@ -381,8 +348,7 @@ mod tests {
         use DoubtKind as D;
         for (named, admitted) in [
             (Named::Folder, &[][..]),
-            (Named::Whole, &[]),
-            (Named::Unverified, &[D::Unverified]),
+            (Named::Whole, &[D::Unverified]),
             (Named::Incomplete, &[D::Unread, D::Unverified, D::Damaged]),
         ] {
             for kind in [D::Unread, D::Unverified, D::Damaged] {
@@ -392,7 +358,7 @@ mod tests {
                     "{named:?}, {kind:?}"
                 );
             }
-            let any = named == Named::Incomplete;
+            let any = named != Named::Folder;
             assert_eq!(named.admits(&unchecked()), any, "{named:?}, unchecked");
         }
     }
@@ -442,6 +408,9 @@ mod tests {
         // Not all can be told, so never the whole number.
         let is = [Some((Kind::Unread, 100, true))];
         assert_eq!(told(None, None, &[(0..100, 0, 100)]), is);
+        // It is not one that opened and could only not be checked.
+        let doubted = Some(Kind::Unverified);
+        assert_eq!(told(doubted, None, &[(0..100, 0, 100)]), is);
     }
 
     #[test]

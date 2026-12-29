@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The settings, the report, and what the app is.
 
-use egui::{Checkbox, RadioButton, ThemePreference, Ui};
+use egui::{RadioButton, ThemePreference, Ui};
 
 use crate::look::GAP;
 use crate::parts::{button, card, full_report_warning, small, text, title, unsaved};
 use crate::{Action, Form, Shown, texts};
 
 pub(crate) fn draw(ui: &mut Ui, shown: &Shown, form: &mut Form) -> Option<Action> {
-    let files = card(ui, |ui| files(ui, shown.unverified_too));
-    ui.add_space(GAP);
     let look = card(ui, |ui| appearance(ui, shown.appearance));
     ui.add_space(GAP);
     // Below what is set: nothing moves away from the finger that has just set it.
@@ -17,18 +15,7 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, form: &mut Form) -> Option<Action
     let share = card(ui, |ui| report(ui, form));
     ui.add_space(GAP);
     card(ui, |ui| about(ui, &shown.versions));
-    files.or(look).or(share)
-}
-
-fn files(ui: &mut Ui, on: bool) -> Option<Action> {
-    title(ui, texts::FILES);
-    // The app sets it: until it did, the box shows what is.
-    let mut asked = on;
-    let changed = ui
-        .add(Checkbox::new(&mut asked, texts::UNVERIFIED_TOO))
-        .changed();
-    small(ui, texts::ABOUT_UNVERIFIED_TOO);
-    changed.then_some(Action::SetUnverifiedToo(asked))
+    look.or(share)
 }
 
 fn appearance(ui: &mut Ui, now: ThemePreference) -> Option<Action> {

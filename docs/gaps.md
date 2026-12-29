@@ -455,9 +455,10 @@ Withdrawn: it concerned tooling outside this repository.
     as damaged. Wrong file data that was right when read again is no sign, at most a line in the log. After a failed read only the kinds that
     bytes which did arrive can cause count as damage (a list, decided for each kind of this pin).
 - **One file or folder** (`tools/fs-read/src/trust.rs`: `Volume::doubt`, `Volume::doubt_of_entry`; `api::doubt`, for a file or
-  folder without opening it): *damaged*, *unverified*, *unread*, or none. `api::open` refuses the three as `Damaged`,
-  `Unverified`, `Unread`, before a handle exists. Which nodes count: [choices](agents/choices.md), 2026-12-23.
-  - **Held back though right:** one marked node holds back every file it leads to, on a small disk all of them. A node of entries or extents that
+  folder without opening it): *damaged*, *unverified*, *unread*, or none; of a file with several, the first of *damaged*,
+  *unread*, *unverified*. `api::open` refuses `Damaged` and `Unread` before a handle exists; an unverified file opens, and is counted
+  and listed (decision of 2026-12-29). Which nodes count: [choices](agents/choices.md), 2026-12-23.
+  - **Counted though right:** one marked node makes every file it leads to unverified, on a small disk all of them. A node of entries or extents that
     cannot be read also holds back the folder or file whose keys end right before it, and an empty one whose
     keys would be there, as nobody can tell that they have none in it; one of inodes holds back only its own.
   - **A symlink listed as a folder is a way to it:** its entry, inode, text and what it passes are judged for every file below
@@ -534,14 +535,18 @@ Withdrawn: it concerned tooling outside this repository.
   in a large folder of a real disk is not measured, nor one of a file with very many hard links. That a leaf of the extents which left the memory comes
   back with a part missing while a file is copied has a unit test only, as no test can make the engine forget a node. A file whose own name
   already has such a number and word in it can still have the name of another one. The number is given by a listing: asked for by its id before the
-  first one, such a file has the name without it, and another one afterwards. A file's name says what was known at the listing: one called whole or unverified whose read fails is `incomplete`
+  first one, such a file has the name without it, and another one afterwards. A file's name says what was known at the listing: one called whole whose read fails is `incomplete`
   from the next listing on.
-- **The option "Open unverified files too"** (plan-damage D12, `api::set_unverified_too`) can give
-  out a wrong file, as it says itself. Two kinds have no sign of their own: a part that was overwritten in the same size, if the newer extent
-  is lost with a damaged node, reads as the old data; and a file whose range was being inserted or collapsed when its writer
-  stopped, if the damaged node is the one that noted it and the note is lost. It does not open a file with something unread on its own way,
-  nor one with a damaged node on the way to its data if its sector sum would not tell that extents are lost, which would read as zeroes: the
-  inode says that the sum is not kept up, or a part of the file is reserved or not written yet.
+- **A file that cannot be verified opens** (decision of 2026-12-29) and may be wrong; the reading app is not told, only the sentence beside
+  the disk and the list in our app. These have no sign of their own:
+  - a part that was overwritten in the same size, if the newer extent is lost with a damaged node, reads as the old data;
+  - a file whose range was being inserted or collapsed when its writer stopped, if the damaged node is the one that noted it and the
+    note is lost;
+  - a file whose sector sum would not tell that extents are lost, as the inode says that the sum is not kept up, or a part of the file is
+    reserved or not written yet: what is lost reads as zeroes. The list does not tell such a file from the others.
+- **The sentence beside the disk** says "files may be missing" only if a node of the entries or of the inodes failed its checks, or a
+  folder was listed in part because of damage; not for the journal, the snapshots or the subvolumes, nor for a part that could not be
+  read. A file that was opened unverified and whose read then failed is counted as not completely read, or as damaged, no longer there.
 - **Encrypted disks:** that a *damaged* file stays refused is not shown for them. The damage test cannot make a key go in an encrypted image,
   as it does not decrypt, so it has 0 such cases there; it marks nodes only.
 - **What does not open:** a disk whose tree of snapshots is lost; and a disk not shut down whose superblock lists no
@@ -588,12 +593,11 @@ Withdrawn: it concerned tooling outside this repository.
 - **Actions, built and never seen on a device:** whether the tablet's Files app opens at the disk; the share sheet, and whether each app
   takes a report of 96 KiB. How long a frame of the longest report takes on a device is not measured.
 - **The warning about a refused file waits in our app:** the message of the failed open names the app, and a notification leads there (plan-damage
-  D9). Without the permission for notifications only the message does, and the other app may not show it. A file that is open from before the option has to be opened again; the other app gets only an error number for a
-  failed read, so the sentence that says so is in the log alone. A refusal is forgotten when Android ends the process (G29). The warning does not name the file. The plain text
+  D9). Without the permission for notifications only the message does, and the other app may not show it. The other app gets only an error number for a failed read. A refusal is forgotten when Android ends the process (G29). The warning does not name the file. The plain text
   that replaces the screens if they cannot be drawn has one line of the warning, and no settings.
 - **The rescue of damaged files on our screens** (plan-damage D8), never seen on a device: whether the Files app opens at the place, and
   whether it has it in its side menu at once after the press. The warnings about a refused file do not say which file it is, and offer the rescue of its
-  disk alone; of two files of one kind refused one after the other only the newer one's waits behind the line on the first screen. A damaged
+  disk alone; of two files refused one after the other only the newer one's waits behind the line on the first screen. A damaged
   file whose inode is lost brings no warning, as the rescue place does not have it: it is in the disk's list and count. "Show all files" is kept for one open of the disk, until Android ends the process or our
   screen is made anew.
 - **The two notifications** (plan-damage D9, `notices.rs`, `DiskService.java`), never seen on a device:
@@ -601,8 +605,8 @@ Withdrawn: it concerned tooling outside this repository.
     no app takes it nothing happens, where our screen's button would say what to do;
   - that of a stick that nobody can read (decision of 2026-12-28) is in the place of the refused file's: one of the two at a time, and of several sticks
     the last one. Nothing keeps the app running for it (G30);
-  - the one of a refused file makes no sound and does not pop up. It does not say which file or disk, nor that several were refused. One about an unverified file goes only with
-    the last disk, as the refusal does not carry its own. Swiped away, it is back for another refusal, ten seconds after it was shown at the earliest;
+  - the one of a refused file makes no sound and does not pop up. It does not say which file or disk, nor that several were refused. One without a place goes only with
+    the last disk. Swiped away, it is back for another refusal, ten seconds after it was shown at the earliest;
   - if the user left our app with the warning before a rescue open, the tap leads to that one; the one about the refused file waits behind its line on the first screen;
   - turned off by the user during a copy, or swiped away (Android 14 allows that for the one of the disk): whether the service goes on is not tried. With the battery use
     "Restricted" Android gives us no service; the app sees that and asks for it again when it comes to the front;
@@ -610,8 +614,8 @@ Withdrawn: it concerned tooling outside this repository.
   - if the drawing of the screens failed, the question for the permission does not come, and the tap leads to the plain text: a line says that a file was refused, not how to
     open it. The line stays until the process ends. The question comes a second time if it was closed without an answer, not a third.
 - **Settings:** a version of the app that has others does not read the file of the one before and begins with the defaults. If the process
-  ends in the moment between a press and the end of the write, the earlier settings or the defaults are back; the option for unverified
-  files stays on only if it ends before the old file is removed, the first thing done after the press.
+  ends in the moment between a press and the end of the write, the earlier settings or the defaults are back. The line of the option for unverified files,
+  gone since 2026-12-29, is read over in an older file.
 - **Letters:** one font file is used. A name in a script it lacks shows boxes. It is the first of Roboto and a few others that the
   device has; with none of them the app shows the plain text.
 - **Languages and screen readers:** English only, all texts in `tools/ui/src/texts.rs`, except the reasons of errors, which come with

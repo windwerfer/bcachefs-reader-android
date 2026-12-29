@@ -39,12 +39,12 @@ use crate::{Cause, Error, Result, SECTOR_BYTES, SubvolInum, Volume};
 /// What is wrong with an answer. The later one wins if several are true.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DoubtKind {
-    /// Something on the way could not be read: a cable, an unplugged device or a bad sector.
-    /// Neither sound nor damaged as far as is known.
-    Unread,
     /// It looks whole, but a btree node on the way to it, or the journal, failed its checksum and
     /// has no good copy; or a key of it is of a snapshot that there is not.
     Unverified,
+    /// Something on the way could not be read: a cable, an unplugged device or a bad sector.
+    /// Neither sound nor damaged as far as is known.
+    Unread,
     /// Something of it is missing or wrong.
     Damaged,
 }
@@ -59,6 +59,9 @@ pub struct Doubt {
     /// failed its checks may have lost a part of the data, which then reads as zeroes, and the inode's sum of
     /// sectors would not tell it.
     pub unchecked: bool,
+    /// Of what is damaged a part is a folder's list or the list of files ([`has_names`]), whatever @kind is:
+    /// files may be missing.
+    pub names: bool,
 }
 
 impl Doubt {
@@ -67,10 +70,19 @@ impl Doubt {
             kind,
             why: why.into(),
             unchecked: kind == DoubtKind::Unread,
+            names: false,
         }
     }
 
-    /// The worse of two, unchecked if either is.
+    /// The same of something in @btree.
+    fn of_btree(btree: Btree, kind: DoubtKind, why: impl Into<String>) -> Doubt {
+        Doubt {
+            names: has_names(btree) && kind != DoubtKind::Unread,
+            ..Doubt::new(kind, why)
+        }
+    }
+
+    /// The worse of two, with @unchecked and @names if either has it.
     pub fn worst(a: Option<Doubt>, b: Option<Doubt>) -> Option<Doubt> {
         let (Some(a), Some(b)) = (&a, &b) else {
             return a.or(b);
@@ -82,29 +94,43 @@ impl Doubt {
         };
         Some(Doubt {
             unchecked: a.unchecked || b.unchecked,
+            names: a.names || b.names,
             ..worse.clone()
         })
     }
 }
 
-/// @doubt added to what was @found. Of one kind the first stays; that something is unchecked always does.
+/// Whether @btree has the entries of folders or the files themselves.
+fn has_names(btree: Btree) -> bool {
+    [Btree::dirents, Btree::inodes].contains(&btree)
+}
+
+/// @doubt added to what was @found. Of one kind the first stays; @unchecked and @names always do.
 fn add_to(found: &mut Option<Doubt>, doubt: Doubt) {
     match found {
-        Some(found) if found.kind >= doubt.kind => found.unchecked |= doubt.unchecked,
+        Some(found) if found.kind >= doubt.kind => {
+            found.unchecked |= doubt.unchecked;
+            found.names |= doubt.names;
+        }
         found => {
-            let unchecked = doubt.unchecked || found.as_ref().is_some_and(|d| d.unchecked);
-            *found = Some(Doubt { unchecked, ..doubt });
+            let before = found.as_ref();
+            *found = Some(Doubt {
+                unchecked: doubt.unchecked || before.is_some_and(|d| d.unchecked),
+                names: doubt.names || before.is_some_and(|d| d.names),
+                ..doubt
+            });
         }
     }
 }
 
-/// What @doubt of the logged operations is to a file: it cannot be verified, never more, as they are no
-/// part of it. What was not read of them stays unchecked.
+/// What @doubt of the logged operations is to a file: not damage, as they are no part of it. What was not read
+/// of them stays unread.
 fn of_operations(doubt: Doubt) -> Doubt {
-    Doubt {
-        kind: doubt.kind.min(DoubtKind::Unverified),
-        ..doubt
-    }
+    let kind = match doubt.kind {
+        DoubtKind::Unread => DoubtKind::Unread,
+        DoubtKind::Unverified | DoubtKind::Damaged => DoubtKind::Unverified,
+    };
+    Doubt { kind, ..doubt }
 }
 
 /// Why a judgement ended early.
@@ -307,20 +333,25 @@ impl Judge<'_> {
         self.vol.watch.borrow().read_failed(self.fs)
     }
 
-    /// @why is damage, or if a read failed perhaps only that.
-    fn add_failure(&mut self, why: impl Into<String>) {
-        let kind = if self.read_failed() {
+    /// What a failure is: damage, or if a read failed perhaps only that.
+    fn failure(&self) -> DoubtKind {
+        if self.read_failed() {
             DoubtKind::Unread
         } else {
             DoubtKind::Damaged
-        };
-        self.add(kind, why);
+        }
+    }
+
+    /// @why is a [`Self::failure`].
+    fn add_failure(&mut self, why: impl Into<String>) {
+        self.add(self.failure(), why);
     }
 
     /// The btree @btree has the root it had.
     fn root(&mut self, btree: Btree) -> Judged<()> {
         if self.vol.lost_root(btree) {
-            self.add_failure(format!("btree {} lost its root", btree_name(btree.0)));
+            let why = format!("btree {} lost its root", btree_name(btree.0));
+            self.add_doubt(Doubt::of_btree(btree, self.failure(), why));
             return Err(Stop::Noted);
         }
         Ok(())
@@ -331,22 +362,26 @@ impl Judge<'_> {
     /// what was read or evicted before.
     fn nodes(&mut self, btree: Btree, start: Bpos, end: Bpos) -> Judged<()> {
         self.root(btree)?;
+        let vol = self.vol;
         let trans = btree_trans!(self.fs);
         for level in (0..BTREE_MAX_DEPTH).rev() {
             let mut iter =
                 BtreeNodeIter::new(&trans, btree, start, 0, level, BtreeIterFlags::READ_ERRORS);
             let mut unreadable = false;
             iter.for_each(&trans, |node| {
-                let what = |says: &str| format!("a node of btree {} {says}", btree_name(btree.0));
+                let mut add = |kind, says: &str| {
+                    let why = format!("a node of btree {} {says}", btree_name(btree.0));
+                    self.add_doubt(Doubt::of_btree(btree, kind, why));
+                };
                 if node.flags.read_error(Relaxed) {
                     unreadable = true;
-                    if self.vol.node_unread(node.key()).is_some() {
-                        self.add(DoubtKind::Unread, what("could not be read"));
+                    if vol.node_unread(node.key()).is_some() {
+                        add(DoubtKind::Unread, "could not be read");
                     } else {
-                        self.add(DoubtKind::Damaged, what("is not one"));
+                        add(DoubtKind::Damaged, "is not one");
                     }
                 } else if node.flags.need_rewrite_error(Relaxed) {
-                    self.add(DoubtKind::Unverified, what("failed its checks"));
+                    add(DoubtKind::Unverified, "failed its checks");
                 }
                 Ok(if node.key().k.p >= end {
                     ControlFlow::Break(())
@@ -386,9 +421,9 @@ impl Judge<'_> {
     /// A key of it in @btree is a stray ([`is_stray`]): perhaps a newer one than what is seen, or one that only
     /// another subvolume saw.
     fn add_stray(&mut self, btree: Btree) {
-        let btree = btree_name(btree.0);
-        let why = format!("a key of it in btree {btree} is of a snapshot that there is not");
-        self.add(DoubtKind::Unverified, why);
+        let name = btree_name(btree.0);
+        let why = format!("a key of it in btree {name} is of a snapshot that there is not");
+        self.add_doubt(Doubt::of_btree(btree, DoubtKind::Unverified, why));
     }
 
     /// The data of @bi, the inode @inum, seen in @snapshot.
@@ -905,7 +940,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn damaged_wins_over_unverified_and_that_over_unread() {
+    fn damaged_wins_over_unread_and_that_over_unverified() {
         use DoubtKind as K;
         let cases: [(&[K], Option<K>, bool); 8] = [
             (&[], None, false),
@@ -913,7 +948,7 @@ mod tests {
             (&[K::Unverified], Some(K::Unverified), false),
             (&[K::Damaged], Some(K::Damaged), false),
             (&[K::Unverified, K::Damaged], Some(K::Damaged), false),
-            (&[K::Unread, K::Unverified], Some(K::Unverified), true),
+            (&[K::Unread, K::Unverified], Some(K::Unread), true),
             (&[K::Unread, K::Damaged], Some(K::Damaged), true),
             (
                 &[K::Unread, K::Unverified, K::Damaged],
@@ -943,16 +978,8 @@ mod tests {
             ..Doubt::new(kind, "z")
         };
         for (first, then, is) in [
-            (
-                (K::Unread, true),
-                (K::Unverified, false),
-                (K::Unverified, true),
-            ),
-            (
-                (K::Unverified, false),
-                (K::Unread, true),
-                (K::Unverified, true),
-            ),
+            ((K::Unread, true), (K::Unverified, false), (K::Unread, true)),
+            ((K::Unverified, false), (K::Unread, true), (K::Unread, true)),
             (
                 (K::Unverified, true),
                 (K::Unverified, false),
@@ -983,6 +1010,40 @@ mod tests {
             for unchecked in [false, true] {
                 let of = of_operations(doubt(kind, unchecked));
                 assert_eq!(of, doubt(is, unchecked), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_damaged_list_of_names_or_files_lets_files_be_missing_and_that_stays_known() {
+        use DoubtKind as K;
+        for (btree, names) in [
+            (Btree::dirents, true),
+            (Btree::inodes, true),
+            (Btree::extents, false),
+            (Btree::reflink, false),
+            (Btree::subvolumes, false),
+            (Btree::snapshots, false),
+        ] {
+            for (kind, is) in [
+                (K::Unverified, names),
+                (K::Damaged, names),
+                (K::Unread, false),
+            ] {
+                let doubt = Doubt::of_btree(btree, kind, "z");
+                let btree = btree_name(btree.0);
+                assert_eq!(doubt.names, is, "{btree}, {kind:?}");
+                for other in [K::Unverified, K::Unread, K::Damaged] {
+                    let other = Doubt::new(other, "z");
+                    for (a, b) in [(&doubt, &other), (&other, &doubt)] {
+                        let mut found = Some(a.clone());
+                        add_to(&mut found, b.clone());
+                        let worst = Doubt::worst(Some(a.clone()), Some(b.clone()));
+                        for both in [found, worst] {
+                            assert_eq!(both.map(|d| d.names), Some(is), "{btree}, {a:?}, {b:?}");
+                        }
+                    }
+                }
             }
         }
     }

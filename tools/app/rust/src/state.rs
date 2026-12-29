@@ -6,7 +6,7 @@
 use abfs_fs_read::{Damage, Origin, State as Known};
 use abfs_ui::texts;
 
-use crate::error::{AppError, Kind};
+use crate::error::AppError;
 use crate::losses::Listed;
 use crate::partitions::{Place, Remark};
 use crate::rescue::Offer;
@@ -182,6 +182,7 @@ impl Disk {
             self.access_text(stopped)
         )];
         lines.extend(self.state_text());
+        lines.extend(self.listed.and_then(|l| l.counts.opened()));
         lines.extend(self.listed.and_then(|l| l.counts.line()));
         lines.extend(self.note().map(String::from));
         lines.extend(self.shown_remarks().iter().map(|r| r.text.clone()));
@@ -210,46 +211,30 @@ impl Failure {
     }
 }
 
-/// How many opens and reads were refused since the process began for what is wrong with a file, as far as there
-/// is a warning about it.
+/// How many opens and reads were refused since the process began for what is wrong with a file: there is a
+/// warning about it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Refusals {
-    /// Of files that the option "Open unverified files too" opens ([`AppError::liftable`]).
-    pub unverified: u64,
-    /// Of files that it does not open either ([`AppError::unchecked`]).
-    pub unchecked: u64,
     /// Of files that are damaged or could not be read ([`AppError::rescuable`]).
     pub damaged: u64,
-    /// The [`AppError::place`] of the last one of @unchecked.
-    pub unchecked_on: Option<u64>,
-    /// That of the last one of @damaged.
+    /// The [`AppError::place`] of the last one of them.
     pub damaged_on: Option<u64>,
 }
 
 impl Refusals {
     pub const NONE: Refusals = Refusals {
-        unverified: 0,
-        unchecked: 0,
         damaged: 0,
-        unchecked_on: None,
         damaged_on: None,
     };
 
     /// @e counted, if it is such a refusal; whether it is.
     pub fn count(&mut self, e: &AppError) -> bool {
-        match e.kind {
-            Kind::Unverified if e.unchecked => {
-                self.unchecked += 1;
-                self.unchecked_on = e.place;
-            }
-            Kind::Unverified if e.liftable => self.unverified += 1,
-            _ if e.rescuable() => {
-                self.damaged += 1;
-                self.damaged_on = e.place;
-            }
-            _ => return false,
+        let counts = e.rescuable();
+        if counts {
+            self.damaged += 1;
+            self.damaged_on = e.place;
         }
-        true
+        counts
     }
 }
 
@@ -296,9 +281,6 @@ impl Snapshot {
     /// warning, and the notification leads here.
     pub fn text(&self) -> String {
         let mut lines = self.lines();
-        if self.refused.unverified + self.refused.unchecked > 0 {
-            lines.push(texts::REFUSED.into());
-        }
         if self.refused.damaged > 0 {
             lines.push(texts::REFUSED_NOT_WHOLE.into());
         }
@@ -375,27 +357,9 @@ mod tests {
     use crate::losses::{Count, Counts};
 
     #[test]
-    fn the_option_is_not_in_the_text() {
-        let on = Snapshot {
-            settings: Settings {
-                unverified_too: true,
-                ..Settings::default()
-            },
-            ..Snapshot::default()
-        };
-        assert_eq!(
-            on.text(),
-            Snapshot::default().text(),
-            "no place on a screen"
-        );
-    }
-
-    #[test]
     fn refused_files_are_in_the_text_as_a_screen_may_be_missing() {
-        let text = |unverified, unchecked, damaged| {
+        let text = |damaged| {
             let mut snapshot = Snapshot::default();
-            snapshot.refused.unverified = unverified;
-            snapshot.refused.unchecked = unchecked;
             snapshot.refused.damaged = damaged;
             assert_eq!(snapshot.lines(), [texts::NO_DISK], "not in the report");
             snapshot.text()
@@ -405,14 +369,8 @@ mod tests {
             all.extend(lines);
             all.join("\n")
         };
-        assert_eq!(text(0, 0, 0), with(&[]));
-        assert_eq!(text(2, 0, 0), with(&[texts::REFUSED]));
-        assert_eq!(text(0, 1, 0), with(&[texts::REFUSED]));
-        assert_eq!(text(0, 0, 3), with(&[texts::REFUSED_NOT_WHOLE]));
-        assert_eq!(
-            text(1, 1, 1),
-            with(&[texts::REFUSED, texts::REFUSED_NOT_WHOLE])
-        );
+        assert_eq!(text(0), with(&[]));
+        assert_eq!(text(3), with(&[texts::REFUSED_NOT_WHOLE]));
     }
 
     #[test]
@@ -524,13 +482,14 @@ mod tests {
     }
 
     #[test]
-    fn a_disk_with_a_list_has_both_counts_on_one_line() {
+    fn a_disk_with_a_list_says_what_opened_and_what_was_lost_each_on_a_line() {
         let mut is = disk(Access::Open, DiskState::DamageFound, false);
         is.listed = listed(2, 30_000, None);
-        let counts = "So far: 2 files damaged, 30000 files cannot be verified.";
+        let opened = "Part of the disk's index is damaged. 30000 files were opened that could not be checked.";
+        let lost = "So far: 2 files damaged.";
         assert_eq!(
             is.lines(false)[1..],
-            [said(DiskState::DamageFound), counts.to_string()]
+            [said(DiskState::DamageFound), opened.into(), lost.into()]
         );
         is.listed = listed(0, 0, None);
         assert_eq!(is.lines(false).len(), 2, "an empty list says nothing");
@@ -569,7 +528,10 @@ mod tests {
         }
         assert_eq!(
             text(closed(DiskState::Unread, listed(0, 3, None))),
-            format!("{none}\nt (id) on d: closed\nSo far: 3 files cannot be verified.")
+            format!(
+                "{none}\nt (id) on d: closed\nPart of the disk's index is damaged. 3 files were opened that could not \
+                 be checked."
+            )
         );
         assert_eq!(
             text(closed(DiskState::DamageFound, listed(0, 0, None))),

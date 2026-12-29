@@ -1,5 +1,8 @@
 # Plan: telling the user about damage, and rescue
 
+> **Changed by the owner, 2026-12-29** ([decision](decisions.md)): a file that cannot be verified opens under its own name and is said
+> once beside the disk. So the option of D12, its warnings and `STEM.unverified.EXT` (D8) are gone; what is said of them below is history.
+
 > **Status:** plan, D1 built; revised the same day for the strict rule, section 0 wins over the rest · **Written:** 2026-12-23 ·
 > **Pin:** `66f0d49` with patches 0001 to 0019 · **Gaps:** G14, G20, G29, G35, G38 ([gaps](../gaps.md)) ·
 > **Contracts:** [documents-provider](../contracts/documents-provider.md),

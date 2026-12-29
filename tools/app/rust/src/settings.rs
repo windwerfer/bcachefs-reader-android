@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The app's settings (plan-goal6 S6): in memory for whoever asks, and in one small text file in the
 //! app's own files directory, so that they outlive the process. That file is trusted only if it is
-//! to the letter one that this version writes; anything else gives the defaults, with which no
-//! unverified file opens.
+//! to the letter one that this version writes, or one before it; anything else gives the defaults.
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
@@ -17,6 +16,14 @@ use abfs_ui::egui::ThemePreference;
 pub const FILE: &str = "settings.txt";
 /// The most bytes read of it, more than any text of [`Settings::text`] has.
 const READ_MAX: u64 = 1024;
+
+/// What a file can have where the option for unverified files was, which is gone since 2026-12-29: nothing, or its
+/// line.
+const OLD_LINES: [&str; 3] = [
+    "",
+    "open unverified files too: off\n",
+    "open unverified files too: on\n",
+];
 
 /// How often the user was asked for something that is asked twice at most.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -40,8 +47,6 @@ impl Asked {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Settings {
-    /// The option "Open unverified files too" ([`crate::api::set_unverified_too`]).
-    pub unverified_too: bool,
     pub appearance: ThemePreference,
     /// Whether the app may show notifications ([`crate::api::notices_asked`]).
     pub notices_asked: Asked,
@@ -50,13 +55,16 @@ pub struct Settings {
 impl Settings {
     /// What holds unless the file says otherwise.
     pub const DEFAULT: Settings = Settings {
-        unverified_too: false,
         appearance: ThemePreference::System,
         notices_asked: Asked::No,
     };
 
     fn text(self) -> String {
-        let unverified_too = if self.unverified_too { "on" } else { "off" };
+        self.text_with("")
+    }
+
+    /// The text with the lines @old, of settings that there are no more, where they were.
+    fn text_with(self, old: &str) -> String {
         let appearance = match self.appearance {
             ThemePreference::System => "system",
             ThemePreference::Light => "light",
@@ -70,12 +78,12 @@ impl Settings {
         format!(
             "bcachefs reader settings, version 1\n\
              asked for notifications: {notices_asked}\n\
-             open unverified files too: {unverified_too}\n\
+             {old}\
              appearance: {appearance}\n"
         )
     }
 
-    /// The settings whose [`Self::text`] is @text.
+    /// The settings whose [`Self::text`] is @text, now or when there was an option for unverified files.
     fn parse(text: &[u8]) -> Option<Settings> {
         let appearances = [
             ThemePreference::System,
@@ -83,17 +91,17 @@ impl Settings {
             ThemePreference::Dark,
         ];
         let asked = [Asked::No, Asked::Once, Asked::Done];
-        let switches = asked
-            .into_iter()
-            .flat_map(|asked| [(asked, false), (asked, true)]);
-        let mut all = switches.flat_map(|(notices_asked, unverified_too)| {
+        let mut all = asked.into_iter().flat_map(|notices_asked| {
             appearances.map(|appearance| Settings {
-                unverified_too,
                 appearance,
                 notices_asked,
             })
         });
-        all.find(|settings| settings.text().as_bytes() == text)
+        let is = |settings: &Settings| {
+            let texts = OLD_LINES.map(|old| settings.text_with(old));
+            texts.iter().any(|one| one.as_bytes() == text)
+        };
+        all.find(is)
     }
 }
 
@@ -164,7 +172,7 @@ impl Keeper {
     }
 
     /// The settings are those kept in @dir from now on; only the first call does anything. A file that is
-    /// not used is removed: a later start must not find the option on in it after all.
+    /// not used is removed.
     fn start(&self, dir: &Path) {
         let read = read(dir);
         {
@@ -176,9 +184,6 @@ impl Keeper {
             state.now = *read.as_ref().unwrap_or(&Settings::DEFAULT);
         }
         match read {
-            Ok(settings) if settings.unverified_too => {
-                log(Priority::Info, "unverified files open too, as set earlier");
-            }
             Ok(_) => {}
             Err(e) => {
                 let line = format!("{FILE} is not used, the settings are the defaults: {e}");
@@ -223,15 +228,6 @@ impl Keeper {
         sync(dir)
     }
 
-    /// Removes the file unless the option is off in it: whether it did.
-    fn take_back(&self, dir: &Path) -> io::Result<bool> {
-        let _placing = locked(&self.placing);
-        if read(dir).is_ok_and(|kept| !kept.unverified_too) {
-            return Ok(false);
-        }
-        fs::remove_file(dir.join(FILE)).map(|()| true)
-    }
-
     /// Puts the new file, which has @settings, in its place, unless they are others by now: whoever changed
     /// them writes them too.
     fn place(&self, dir: &Path, settings: Settings) -> io::Result<bool> {
@@ -245,21 +241,11 @@ impl Keeper {
         sync(dir).map(|()| true)
     }
 
-    /// Writes them as they are now. If the option is off, a file that has it on goes first, without waiting
-    /// for another writer: the process may end at any moment. If the write fails, the earlier file goes too.
+    /// Writes them as they are now. If the write fails, the earlier file goes too.
     fn save(&self) {
-        let (Some(dir), now) = self.dir_and_now() else {
+        let (Some(dir), _) = self.dir_and_now() else {
             return self.failed("the app's files directory is not known");
         };
-        if !now.unverified_too
-            && let Err(e) = self
-                .take_back(&dir)
-                .and_then(|gone| if gone { sync(&dir) } else { Ok(()) })
-        {
-            // The write below may still replace it, and says so if not.
-            let line = format!("{FILE}, with the option on, could not be removed: {e}");
-            log(Priority::Warn, &line);
-        }
         let _writing = locked(&self.writing);
         // Maybe newer: the last to write has the newest.
         let (_, now) = self.dir_and_now();
@@ -279,16 +265,6 @@ impl Keeper {
                 self.failed(&format!("{FILE}: {e}{}", left.unwrap_or_default()));
             }
         }
-    }
-
-    /// In place of [`Self::save`] on a thread that must not wait for the storage: nothing is written, but no
-    /// file stays that has the option on once it is off.
-    fn do_not_save(&self, why: &str) {
-        let (dir, now) = self.dir_and_now();
-        let left = dir.filter(|_| !now.unverified_too);
-        let left = left.and_then(|dir| self.take_back(&dir).err());
-        let left = left.map(|left| format!("; {FILE} could not be removed: {left}"));
-        self.failed(&format!("{why}{}", left.unwrap_or_default()));
     }
 }
 
@@ -310,9 +286,9 @@ pub fn change(change: impl FnOnce(&mut Settings)) -> bool {
     if to_save {
         let thread = thread::Builder::new().name("abfs-settings".into());
         if locked(&KEEPER.state).dir.is_none() {
-            KEEPER.do_not_save("the app's files directory is not known");
+            KEEPER.failed("the app's files directory is not known");
         } else if let Err(e) = thread.spawn(|| KEEPER.save()) {
-            KEEPER.do_not_save(&format!("no thread to write them: {e}"));
+            KEEPER.failed(&format!("no thread to write them: {e}"));
         }
     }
     changed
@@ -322,8 +298,7 @@ pub fn change(change: impl FnOnce(&mut Settings)) -> bool {
 mod tests {
     use super::*;
 
-    const ON: Settings = Settings {
-        unverified_too: true,
+    const SET: Settings = Settings {
         appearance: ThemePreference::Dark,
         notices_asked: Asked::Done,
     };
@@ -368,18 +343,13 @@ mod tests {
     fn what_was_set_is_there_after_a_restart() {
         let dir = Dir::new("restart");
         assert_eq!(is(&dir.started()), (Settings::default(), false), "no file");
-        for (unverified_too, notices_asked) in [
-            (true, Asked::No),
-            (false, Asked::Once),
-            (false, Asked::Done),
-        ] {
+        for notices_asked in [Asked::Once, Asked::No, Asked::Done] {
             for appearance in [
                 ThemePreference::Dark,
                 ThemePreference::Light,
                 ThemePreference::System,
             ] {
                 let settings = Settings {
-                    unverified_too,
                     appearance,
                     notices_asked,
                 };
@@ -395,9 +365,9 @@ mod tests {
         }
         // A second directory changes nothing.
         let app = dir.started();
-        app.set(|s| *s = ON);
+        app.set(|s| *s = SET);
         app.start(&dir.0);
-        assert_eq!(is(&app).0, ON);
+        assert_eq!(is(&app).0, SET);
     }
 
     #[test]
@@ -411,24 +381,44 @@ mod tests {
     #[test]
     fn the_file_can_be_read_by_a_person() {
         assert_eq!(
-            ON.text(),
-            "bcachefs reader settings, version 1\nasked for notifications: yes\nopen unverified files too: on\n\
-             appearance: dark\n"
+            SET.text(),
+            "bcachefs reader settings, version 1\nasked for notifications: yes\nappearance: dark\n"
         );
         assert_eq!(Settings::DEFAULT, Settings::default());
-        assert!((ON.text().len() as u64) < READ_MAX / 2);
+        assert!((SET.text().len() as u64) < READ_MAX / 2);
     }
 
     #[test]
-    fn a_file_with_any_doubt_gives_the_defaults() {
-        let dir = Dir::new("doubt");
-        let good = ON.text();
+    fn a_file_with_the_option_that_is_gone_keeps_the_rest() {
+        let dir = Dir::new("old");
+        for is_on in ["on", "off"] {
+            let old = format!(
+                "bcachefs reader settings, version 1\nasked for notifications: yes\n\
+                 open unverified files too: {is_on}\nappearance: dark\n"
+            );
+            fs::write(dir.file(), &old).expect("written");
+            let app = dir.started();
+            assert_eq!(is(&app), (SET, false));
+            assert_eq!(
+                app.set(|s| s.appearance = ThemePreference::Light),
+                (true, true)
+            );
+            app.save();
+            let now = fs::read_to_string(dir.file()).expect("the file");
+            let light = "asked for notifications: yes\nappearance: light\n";
+            assert!(now.ends_with(light), "without the option: {now}");
+        }
+    }
+
+    /// No part of @good, and nothing that is another by a bit or more, is taken for a file of settings.
+    fn assert_only_whole(good: &str) {
+        assert!(Settings::parse(good.as_bytes()).is_some());
         let mut bad: Vec<Vec<u8>> = (0..good.len())
             .map(|end| good.as_bytes()[..end].to_vec())
             .collect();
         // Each bit of it the other way round.
         for bit in 0..good.len() * 8 {
-            let mut one = good.clone().into_bytes();
+            let mut one = good.as_bytes().to_vec();
             one[bit / 8] ^= 1 << (bit % 8);
             bad.push(one);
         }
@@ -436,105 +426,77 @@ mod tests {
             format!("{good}\n").into_bytes(),
             format!("{good}more: on\n").into_bytes(),
             good.replace("version 1", "version 2").into_bytes(),
-            good.replace(": on", ": ON").into_bytes(),
+            good.replace(": yes", ": YES").into_bytes(),
             good.replace('\n', "\r\n").into_bytes(),
             [good.as_bytes(), &[0; 4096]].concat(),
             vec![0xff; 1 << 20],
         ]);
         for text in bad {
-            // One that is another good file cannot have the option on by a doubt.
             assert_eq!(Settings::parse(&text), None, "{} bytes", text.len());
+        }
+    }
+
+    #[test]
+    fn a_file_with_any_doubt_gives_the_defaults() {
+        let dir = Dir::new("doubt");
+        for good in OLD_LINES.map(|old| SET.text_with(old)) {
+            assert_only_whole(&good);
         }
         for text in ["", "open unverified files too: on\n", &"x".repeat(1 << 20)] {
             fs::write(dir.file(), text).expect("written");
             let app = dir.started();
             assert_eq!(is(&app), (Settings::default(), false));
-            assert!(!dir.file().exists(), "a later start must not find it");
-            // Off is what it is already: nothing is left that could say otherwise.
-            assert_eq!(app.set(|s| s.unverified_too = false), (false, false));
+            assert!(!dir.file().exists(), "told once");
         }
         fs::create_dir(dir.file()).expect("a directory in its place");
         let app = dir.started();
         assert_eq!(is(&app), (Settings::default(), true), "not removed: told");
         fs::remove_dir(dir.file()).expect("out of the way");
-        assert_eq!(app.set(|s| s.unverified_too = false), (false, true));
+        assert_eq!(app.set(|_| ()), (false, true));
         app.save();
         assert_eq!(is(&app), (Settings::default(), false));
         assert_eq!(read(&dir.0).expect("written"), Settings::default());
     }
 
     #[test]
-    fn switched_off_the_option_is_gone_before_anything_is_written() {
-        let dir = Dir::new("off");
-        let app = dir.started();
-        assert!(!app.take_back(&dir.0).expect("no file is no failure"));
-        app.set(|s| *s = ON);
-        app.save();
-        app.set(|s| s.unverified_too = false);
-        assert!(app.take_back(&dir.0).expect("removed"));
-        assert!(!dir.file().exists());
-        // One that has it off stays until the next takes its place.
-        app.save();
-        assert!(!app.take_back(&dir.0).expect("nothing to do"));
-        assert!(dir.file().exists());
-    }
-
-    #[test]
-    fn who_wrote_on_does_not_put_it_in_place_once_it_is_off() {
+    fn who_wrote_the_earlier_settings_does_not_put_them_in_place_of_newer_ones() {
         let dir = Dir::new("in-flight");
         let app = dir.started();
-        app.set(|s| *s = ON);
-        write_new(&dir.0, ON).expect("written");
-        app.set(|s| s.unverified_too = false);
-        assert!(!app.place(&dir.0, ON).expect("no failure"));
+        app.set(|s| *s = SET);
+        write_new(&dir.0, SET).expect("written");
+        app.set(|s| *s = Settings::DEFAULT);
+        assert!(!app.place(&dir.0, SET).expect("no failure"));
         assert!(!dir.file().exists());
         // The process ends here: what is left beside the file counts for nothing.
         assert!(new_file(&dir.0).exists());
         assert_eq!(is(&dir.started()), (Settings::default(), false));
         app.save();
-        assert!(!is(&dir.started()).0.unverified_too);
+        assert_eq!(is(&dir.started()), (Settings::default(), false));
         assert!(!new_file(&dir.0).exists());
     }
 
     #[test]
-    fn without_a_thread_nothing_is_written_and_no_option_stays_on() {
-        let dir = Dir::new("no-thread");
-        let app = dir.started();
-        app.set(|s| *s = ON);
-        app.do_not_save("no thread");
-        assert_eq!(is(&app), (ON, true));
-        assert!(!dir.file().exists());
-        app.save();
-        app.set(|s| s.unverified_too = false);
-        app.do_not_save("no thread");
-        assert!(is(&app).1);
-        assert!(!dir.file().exists());
-        // The same again is saved this time.
-        assert_eq!(app.set(|s| s.unverified_too = false), (false, true));
-    }
-
-    #[test]
-    fn a_failed_write_is_told_and_leaves_no_earlier_option() {
+    fn a_failed_write_is_told_and_leaves_no_earlier_file() {
         let dir = Dir::new("failed");
         let app = dir.started();
-        app.set(|s| *s = ON);
+        app.set(|s| *s = SET);
         app.save();
         // In the way of the new file.
         let new = dir.0.join(format!("{FILE}.new"));
         fs::create_dir(&new).expect("in the way");
-        app.set(|s| s.unverified_too = false);
+        app.set(|s| s.appearance = ThemePreference::Light);
         app.save();
         assert!(is(&app).1, "told");
-        assert_eq!(is(&dir.started()).0, Settings::default(), "off, not on");
+        assert_eq!(is(&dir.started()).0, Settings::default(), "not the earlier");
         // It holds until the app ends, and is saved once that can be done.
-        app.set(|s| *s = ON);
+        app.set(|s| *s = SET);
         app.save();
-        assert_eq!(is(&app), (ON, true));
+        assert_eq!(is(&app), (SET, true));
         assert_eq!(is(&dir.started()).0, Settings::default());
         fs::remove_dir(&new).expect("out of the way");
         app.save();
-        assert_eq!(is(&app), (ON, false));
-        assert_eq!(is(&dir.started()).0, ON);
+        assert_eq!(is(&app), (SET, false));
+        assert_eq!(is(&dir.started()).0, SET);
     }
 
     #[test]
@@ -545,13 +507,13 @@ mod tests {
         let dir = Dir::new("gone");
         let app = dir.started();
         fs::remove_dir(&dir.0).expect("removed");
-        app.set(|s| *s = ON);
+        app.set(|s| *s = SET);
         app.save();
-        assert_eq!(is(&app), (ON, true));
+        assert_eq!(is(&app), (SET, true));
         fs::create_dir(&dir.0).expect("for the drop");
         // Neither the new file nor the removal of the earlier one.
         fs::create_dir(dir.file()).expect("in its place");
         app.save();
-        assert_eq!(is(&app), (ON, true));
+        assert_eq!(is(&app), (SET, true));
     }
 }

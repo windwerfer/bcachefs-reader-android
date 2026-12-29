@@ -47,14 +47,18 @@ fn refused(name: &str, access: &str, lines: &[(Weight, &str)]) -> Disk {
 /// A disk with damage, and a list.
 pub fn damaged(name: &str) -> Disk {
     let found = texts::copy_first(texts::DAMAGE_FOUND);
+    let opened = texts::opened_unchecked(30_000, true, true);
+    let lines = [
+        (Weight::Damage, found.as_str()),
+        (Weight::Attention, opened.as_str()),
+    ];
     Disk {
         counts: vec![
             texts::count(3, false, texts::DAMAGED),
-            texts::count(30_000, true, texts::UNVERIFIED),
             texts::count(1, false, texts::FOLDERS),
         ],
         list: Some(7),
-        ..with(name, &[(Weight::Damage, found.as_str())])
+        ..with(name, &lines)
     }
 }
 
@@ -145,6 +149,22 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             one(with("Backup", &[(Damage, recorded.as_str())])),
         ),
         ("damage-found", one(damaged("Backup"))),
+        (
+            "opened-unchecked",
+            one(Disk {
+                list: Some(7),
+                ..with(
+                    "Backup",
+                    &[
+                        (Damage, texts::copy_first(texts::DAMAGE_FOUND).as_str()),
+                        (
+                            Attention,
+                            texts::opened_unchecked(312, false, false).as_str(),
+                        ),
+                    ],
+                )
+            }),
+        ),
         ("rescue-offered", one(rescuable("Backup", 1, None))),
         ("rescue-on", one(rescuable("Backup", 1, Some(false)))),
         ("rescue-of-all", one(rescuable("Backup", 1, Some(true)))),
@@ -250,7 +270,6 @@ pub fn with_list(shown: Shown, first: usize, total: usize) -> Shown {
                 Weight::Damage,
                 &texts::missing(texts::IS_DAMAGED, 4096, false),
             ),
-            1 if i.is_multiple_of(2) => line(Weight::Attention, texts::IS_UNCHECKED),
             1 => line(Weight::Attention, texts::IS_UNVERIFIED),
             _ => line(Weight::Attention, texts::IS_NOT_READ),
         },
@@ -261,7 +280,11 @@ pub fn with_list(shown: Shown, first: usize, total: usize) -> Shown {
             place: texts::place(UUID, DEVICE),
             access: texts::OPEN.into(),
             more: true,
-            counts: damaged("").counts,
+            counts: {
+                let mut counts = damaged("").counts;
+                counts.push(texts::count(30_000, true, texts::UNVERIFIED));
+                counts
+            },
             total,
             first,
             entries: (first..total).take(PAGE).map(entry).collect(),

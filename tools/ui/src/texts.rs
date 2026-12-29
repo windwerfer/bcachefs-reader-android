@@ -57,7 +57,8 @@ pub fn place(id: &str, device: &str) -> String {
 /// What is counted, for one and for many.
 pub type Counted = (&'static str, &'static str);
 pub const DAMAGED: Counted = ("file damaged", "files damaged");
-pub const UNVERIFIED: Counted = ("file cannot be verified", "files cannot be verified");
+/// Of files that were opened, in the list; beside the disk [`opened_unchecked`] says it.
+pub const UNVERIFIED: Counted = ("file could not be checked", "files could not be checked");
 pub const NOT_READ: Counted = ("file not completely read", "files not completely read");
 pub const FOLDERS: Counted = ("folder may miss entries", "folders may miss entries");
 
@@ -66,6 +67,25 @@ pub fn count(number: u64, more: bool, of: Counted) -> String {
     let least = if more { "at least " } else { "" };
     let of = if number == 1 { of.0 } else { of.1 };
     format!("{least}{number} {of}")
+}
+
+/// Of a disk of which @number files were opened that could not be checked, @more: at least so many; @names: what is
+/// damaged is a folder's list or the list of files. The owner's words (decision of 2026-12-29).
+pub fn opened_unchecked(number: u64, more: bool, names: bool) -> String {
+    let least = if more { "At least " } else { "" };
+    let files = if number == 1 {
+        "1 file was".to_string()
+    } else {
+        format!("{number} files were")
+    };
+    let missing = if names {
+        ", and files may be missing"
+    } else {
+        ""
+    };
+    format!(
+        "Part of the disk's index is damaged. {least}{files} opened that could not be checked{missing}."
+    )
 }
 
 pub const SO_FAR: &str = "So far";
@@ -111,7 +131,8 @@ pub fn rescue_of(name: &str) -> String {
 /// Before the device in the line under that name.
 pub const ROOT_RESCUE: &str = "Damaged files, gaps filled with zeroes";
 /// Above the entries of its folders, the first one unless it shows all files.
-pub const RESCUE_ONLY: &str = "Only files known to be damaged or not verified are shown here.";
+pub const RESCUE_ONLY: &str =
+    "Only files known to be damaged or not completely read are shown here.";
 pub const RESCUE_CHECK: &str = "Parts of a file named incomplete may be missing, replaced by zeroes or old: \
     check each file.";
 /// After them, if the device or the time did not allow it: such a file is called incomplete.
@@ -138,7 +159,7 @@ pub fn rescue_is_on(name: &str, all: bool) -> String {
     if all {
         on
     } else {
-        format!("{on} It has the files known to be damaged or not verified.")
+        format!("{on} It has the files known to be damaged or not completely read.")
     }
 }
 
@@ -156,7 +177,7 @@ pub const OPEN_FILES: &str = "Open in the file browser";
 pub const SHOW_LIST: &str = "Show these files and folders";
 
 pub const LIST: &str = "Files and folders";
-pub const LIST_IS: &str = "What was found damaged, not verified or not completely read. What no app asked for is not in it.";
+pub const LIST_IS: &str = "What was found damaged, could not be checked or was not completely read. What no app asked for is not in it.";
 pub const LIST_FULL: &str = "Some are missing here: there were more than this list can hold.";
 pub const LIST_GONE: &str = "This list is no longer kept.";
 pub const LIST_EMPTY: &str = "Nothing so far.";
@@ -186,9 +207,7 @@ pub const FOLDER: &str = "folder";
 
 /// What is wrong with one file or folder.
 pub const IS_DAMAGED: &str = "damaged";
-pub const IS_UNVERIFIED: &str = "cannot be verified";
-/// Of a file that the setting [`UNVERIFIED_TOO`] does not open.
-pub const IS_UNCHECKED: &str = "cannot be verified, parts may be missing: it does not open";
+pub const IS_UNVERIFIED: &str = "could not be checked";
 pub const IS_NOT_READ: &str = "not completely read";
 pub const MAY_MISS_ENTRIES: &str = "may miss entries";
 
@@ -214,10 +233,8 @@ pub const NOT_SHARED: &str = "No app took the report.";
 pub const NOT_SAVED: &str = "The settings could not be saved. They last until the app ends; look at them again \
     after that.";
 
-/// On the first screen once the user has closed a warning about files that cannot be verified, and the
-/// button to that warning.
-pub const REFUSED: &str = "A file that cannot be verified was not opened, or not read to its end.";
-/// The same of a file that is damaged or could not be read.
+/// On the first screen once the user has closed the warning about a file that is damaged or could not be read, and
+/// the button to that warning.
 pub const REFUSED_NOT_WHOLE: &str =
     "A file that is damaged or could not be read was not opened, or not read to its end.";
 pub const ABOUT_REFUSED: &str = "What this means";
@@ -225,9 +242,6 @@ pub const ABOUT_REFUSED: &str = "What this means";
 /// After why a file was refused, if this app has a warning about it, for the app that asked for it. The name is
 /// [`APP`].
 pub const APP_TELLS_MORE: &str = "The app \"bcachefs reader\" tells more.";
-/// After why a file that is open already is not read on, if files like it may open or could be allowed to.
-pub const OPEN_AGAIN: &str =
-    "Files that cannot be verified have to be allowed before they are opened: open it again.";
 
 /// Of a USB disk that is not ours, on the first screen, and in a notification if nobody can read it. First of one
 /// that Android has.
@@ -411,24 +425,12 @@ pub fn one_of_disks(name: &str, is: &str) -> String {
 /// The button that opens the disk in the file browser.
 pub const NOTICE_OPEN: &str = "Open";
 
-/// Of a refused file, for each kind of warning a name and what it is; a tap opens this app with the warning.
-pub const NOTICE_UNVERIFIED: &str = "A file cannot be verified";
-pub const NOTICE_UNVERIFIED_IS: &str =
-    "It was not opened, or not read to its end. Tap to see why, and how to open such files.";
-pub const NOTICE_UNCHECKED_IS: &str = "It was not opened, or not read to its end. Tap to see why.";
+/// Of a refused file; a tap opens this app with the warning.
 pub const NOTICE_NOT_WHOLE: &str = "A file is damaged or could not be read";
 pub const NOTICE_NOT_WHOLE_IS: &str = "It was not opened, or not read to its end. If an app kept a part of it, do not use that copy. Tap for more.";
 
 pub const SETTINGS: &str = "Settings";
 pub const BACK: &str = "Back";
-
-pub const FILES: &str = "Files";
-pub const UNVERIFIED_TOO: &str = "Open unverified files too";
-/// It names the kinds of place in the disk's index that may be damaged, and no number: none is
-/// known for a user's disk.
-pub const ABOUT_UNVERIFIED_TOO: &str = "Files that cannot be verified: a damaged place in the disk's index \
-    leads to them, where it keeps names and folders, sizes and dates, or where the data is. Most of these \
-    files are probably fine, a few may be wrong. Files known to be damaged still do not open.";
 
 pub const APPEARANCE: &str = "Appearance";
 pub const AS_THE_SYSTEM: &str = "As the system";
@@ -462,23 +464,9 @@ pub const LICENCES: [&str; 6] = [
     "other Rust libraries: MIT, Zlib, Unicode-3.0, GPL-2.0-only, or Apache-2.0 with the LLVM exception",
 ];
 
-/// The warning, as the owner approved it (docs/agents/decisions.md, 2026-12-24).
-pub const WARNING: &str = "This file could not be fully verified.";
-pub const WARNING_IS: &str = "Part of the disk's index is damaged, so bcachefs can't confirm that this file is \
-    right. It is probably fine, but it may be wrong or out of date. Many file systems, NTFS for example, \
-    don't check file contents and would usually open it without telling you.";
-pub const OPEN_ANYWAY: &str = "Open such files anyway";
+/// The buttons that close a warning: one that has something to decide, and any other.
 pub const CANCEL: &str = "Cancel";
-
-/// After [`WARNING`], of a file that does not open with the setting either, so with [`CLOSE`]
-/// alone.
-pub const UNCHECKED_IS: &str = "Part of the disk's index is damaged or could not be read. Parts of this file may be \
-    missing, and bcachefs can't tell whether they are. That is why it does not open, even if files that can't be \
-    verified are allowed.";
 pub const CLOSE: &str = "Close";
-/// In place of [`UNCHECKED_IS`] if the file's disk can have the rescue: its button is below.
-pub const UNCHECKED_RESCUE: &str = "Part of the disk's index is damaged or could not be read. Parts of this file may \
-    be missing, and bcachefs can't tell whether they are. You may still get a part of it.";
 
 /// The warning about a file that is damaged or could not be read, with [`CLOSE`].
 pub const NOT_WHOLE: &str = "This file is damaged or could not be read.";
@@ -555,6 +543,39 @@ mod tests {
             (512, true, "damaged, at least 512 bytes missing"),
         ] {
             assert_eq!(missing(IS_DAMAGED, bytes, more), is);
+        }
+    }
+
+    #[test]
+    fn files_that_could_not_be_checked_are_told_in_one_sentence() {
+        for (number, more, names, is) in [
+            (
+                312,
+                false,
+                false,
+                "Part of the disk's index is damaged. 312 files were opened that could not be checked.",
+            ),
+            (
+                1,
+                false,
+                false,
+                "Part of the disk's index is damaged. 1 file was opened that could not be checked.",
+            ),
+            (
+                312,
+                false,
+                true,
+                "Part of the disk's index is damaged. 312 files were opened that could not be checked, and files may \
+                 be missing.",
+            ),
+            (
+                312,
+                true,
+                false,
+                "Part of the disk's index is damaged. At least 312 files were opened that could not be checked.",
+            ),
+        ] {
+            assert_eq!(opened_unchecked(number, more, names), is);
         }
     }
 

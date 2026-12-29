@@ -197,7 +197,6 @@ mod tests {
         for (named, word) in [
             (Named::Folder, "folder"),
             (Named::Whole, "whole"),
-            (Named::Unverified, "unverified"),
             (Named::Incomplete, "incomplete"),
         ] {
             let id = RescueId {

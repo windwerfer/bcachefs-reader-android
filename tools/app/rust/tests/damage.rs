@@ -20,11 +20,12 @@
 //! - used again after a clean shutdown, and the mark of it still there (`check_marked_clean`): unread;
 //! - a block of the newest bucket lost, in a journal that is read whole (`check_journal_hole`).
 //!
-//! A file that cannot be trusted is not opened (plan-damage D2), so no case gives out a file with
-//! wrong bytes, or one the undamaged image does not have. What a second child reads of the same case
+//! A file that is damaged or could not be read is not opened (plan-damage D2), and one that opens has the bytes
+//! of the undamaged image, unless it cannot be verified: such a file opens (decision of 2026-12-29), each is in the
+//! disk's list and counted there, and those that differ are named and counted here. What a second child reads of the same case
 //! below the app, where nobody asks, tells how many files held back were wrong, failing or right.
 //! Each reason to hold back is also made by itself: the checksum alone of a node wrong, for each btree
-//! on the way to a file and its inner nodes (cannot be verified); an extent of a file gone under a right
+//! on the way to a file and its inner nodes (cannot be verified, and each such file is right); an extent of a file gone under a right
 //! checksum (damaged); an unreadable node (unread). On every undamaged image each file and folder is
 //! trusted, asked without opening it. A btree root recorded as another's is noticed.
 //!
@@ -40,11 +41,11 @@
 //! The state of the disk, which the screen shows, follows each such refusal, and what a locked disk
 //! says of itself is its state too. The option `errors` that a disk has stored changes no answer.
 //!
-//! With the option "Open unverified files too" (plan-damage D12) a file that only cannot be verified is
-//! given out as it was written, and is in the list as without it; a damaged one, and one with a node on its
-//! way that cannot be read, or an extent that one flipped bit calls not written, is refused as before, while a bad sector elsewhere holds back nothing. A handle
-//! keeps the option it was opened with. The flips in the smoke image are made with the option on too: what
-//! opens and differs is counted and named, as that is what the option allows.
+//! A file that only cannot be verified is given out as it was written, and counted once however often it is opened;
+//! the disk says so in one sentence, and that files may be missing if a folder's list or the list of files is
+//! damaged. A damaged file, and one with a node on its way that cannot be read, is refused, while a bad sector
+//! elsewhere holds back nothing. One that lost an extent under a wrong checksum, its sum not kept up, opens too:
+//! nothing tells it from the others.
 //!
 //! One leaf of a btree unreadable or zeroes holds back what has or could have a key in it, and no neighbour.
 //!
@@ -81,7 +82,7 @@
 //! and runs this with `ABFS_APP_IMAGES` set to their directory. `ABFS_SOUND_IMAGES` may name
 //! more undamaged images, of other writers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{CString, OsStr};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
@@ -151,8 +152,6 @@ use nodes::{
 const CHILD_ENV: &str = "ABFS_DAMAGE_CHILD";
 /// The same, for the child that reads below the app.
 const RAW_ENV: &str = "ABFS_DAMAGE_RAW_CHILD";
-/// The same as [`CHILD_ENV`], with the option "Open unverified files too" on.
-const OPTION_ENV: &str = "ABFS_DAMAGE_OPTION_CHILD";
 /// Set for the child that writes: the image, a copy made for it, and the place in [`CUTS`].
 const WRITER_ENV: &str = "ABFS_DAMAGE_WRITER";
 const CUT_ENV: &str = "ABFS_DAMAGE_CUT";
@@ -279,14 +278,26 @@ struct Walk<'a> {
     held: Vec<(String, Kind)>,
     /// The id of each file met, by its path.
     ids: BTreeMap<String, String>,
-    /// A file whose wrong bytes were given out, or that the undamaged image does not have.
+    /// The files opened though they cannot be verified, and how each was read.
+    given: Vec<(String, Given)>,
+    /// Another file whose wrong bytes were given out, or that the undamaged image does not have.
     wrong_file: Option<String>,
     /// The folders listed with a warning.
     warned: Vec<String>,
 }
 
-/// The kinds a file that cannot be trusted is refused with.
-const HELD: [Kind; 3] = [Kind::Damaged, Kind::Unverified, Kind::Unread];
+/// The kinds a file that is not opened is refused with.
+const HELD: [Kind; 2] = [Kind::Damaged, Kind::Unread];
+
+/// What a file that cannot be verified had when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Given {
+    Right,
+    /// A read failed.
+    Failing,
+    /// Not what the undamaged image has there.
+    Wrong(String),
+}
 
 impl Walk<'_> {
     /// @what, an answer of a folder (@how [`WRONG_FOLDER`]) or a file ([`WRONG`]), is wrong and
@@ -386,11 +397,13 @@ impl Walk<'_> {
                 }
                 return self.held.push((path.to_string(), e.kind));
             }
+            Err(e) if e.kind == Kind::Unverified => panic!("{path}: held back: {e}"),
             Err(e) => return self.errors.push(format!("{path}: {e}")),
         };
+        let mut unverified = self.is_unverified(&id, path);
+        let mut given = Given::Right;
         if self.base.is_some() && base.is_none() {
-            self.wrong_file
-                .get_or_insert(format!("{path}: not in the undamaged image"));
+            given = Given::Wrong(format!("{path}: not in the undamaged image"));
         }
         loop {
             let at = data.len();
@@ -398,6 +411,9 @@ impl Walk<'_> {
                 Ok(piece) => piece,
                 Err(e) => {
                     self.errors.push(format!("{path}: {e}"));
+                    if given == Given::Right {
+                        given = Given::Failing;
+                    }
                     break;
                 }
             };
@@ -411,7 +427,7 @@ impl Walk<'_> {
                         want.len()
                     );
                     self.wrong(WRONG, damage(&self.root).state(), &what);
-                    self.wrong_file.get_or_insert(what);
+                    given = Given::Wrong(what);
                     break;
                 }
             }
@@ -422,6 +438,13 @@ impl Walk<'_> {
         }
         // A closed handle is the registry's own affair; its failure is a bug here.
         api::release(opened.handle).unwrap();
+        // It may have become so while it was read.
+        unverified = unverified || given == Given::Right && self.is_unverified(&id, path);
+        if unverified {
+            self.given.push((path.to_string(), given));
+        } else if let Given::Wrong(what) = given {
+            self.wrong_file.get_or_insert(what);
+        }
         self.tree.files.insert(path.to_string(), data);
     }
 }
@@ -431,21 +454,68 @@ const LINK: &str = "/link-to-hello";
 const LINKED: &str = "/hello.txt";
 
 impl Walk<'_> {
-    /// Each file held back is in the list, a symlink as itself or as its target.
+    /// Whether the file @id, which is open, cannot be verified; any other doubt is a failure.
+    fn is_unverified(&self, id: &str, path: &str) -> bool {
+        if self.base.is_none() {
+            return false;
+        }
+        match api::doubt(id.to_string()) {
+            Ok(Some(doubt)) => {
+                let is = doubt.kind == DoubtKind::Unverified;
+                assert!(is, "{path}: open, though {doubt:?}");
+                is
+            }
+            Ok(None) | Err(_) => false,
+        }
+    }
+
+    /// Each file held back is in the list, a symlink as itself or as its target; so is each that was opened
+    /// though it cannot be verified, those that were read are counted, and no other.
     fn check_list(&self) {
         let listed = api::snapshot().disks[0].listed.expect("a list");
         let losses = api::losses(listed.list).expect("a list that is kept");
-        let has = |path: &str, kind: Kind| {
+        let inum = |path: &str| {
             let id = self.ids.get(path).and_then(|id| DocId::parse(id));
-            losses.entries.iter().any(|e| {
-                let is = id.is_some_and(|id| id.inum == e.inum) || e.path.as_deref() == Some(path);
-                is && e.what == What::File && Some(e.doubt()) >= held_doubt(kind)
-            })
+            id.map(|id| id.inum)
+        };
+        // The worst that the list says of an inode, and of a path.
+        let (mut by_inum, mut by_path) = (HashMap::new(), HashMap::new());
+        for e in losses.entries.iter().filter(|e| e.what == What::File) {
+            by_inum.insert(e.inum, e.doubt());
+            if let Some(path) = &e.path {
+                by_path.insert(path.as_str(), e.doubt());
+            }
+        }
+        let has = |path: &str, kind: Kind| {
+            let of_inum = inum(path).and_then(|inum| by_inum.get(&inum));
+            of_inum.max(by_path.get(path)).copied() >= held_doubt(kind)
         };
         for (path, kind) in &self.held {
             let listed = has(path, *kind) || (path == LINK && has(LINKED, *kind));
             assert!(listed, "{path}: held back as {kind:?}, not in the list");
         }
+        let mut given = HashSet::new();
+        for (path, how) in &self.given {
+            let kind = Kind::Unverified;
+            let listed = has(path, kind) || (path == LINK && has(LINKED, kind));
+            assert!(listed, "{path}: opened ({how:?}), not in the list");
+            given.extend(inum(path));
+            if path == LINK {
+                given.extend(inum(LINKED));
+            }
+        }
+        let entries = losses.entries.iter();
+        let opened = entries.filter(|e| e.what == What::File && e.kind == Kind::Unverified);
+        let opened: Vec<_> = opened.collect();
+        for e in &opened {
+            let was = given.contains(&e.inum);
+            assert!(was, "in the list as opened, and was not: {e:?}");
+        }
+        // No image has as many files as a list has room for.
+        let counted = listed.counts.unverified;
+        assert_eq!((counted.met, counted.more), (opened.len() as u64, false));
+        let told = listed.counts.opened();
+        assert_eq!(told.is_some(), !opened.is_empty(), "{told:?}");
     }
 }
 
@@ -466,6 +536,7 @@ fn with_own_list(image: &Path, mut faults: Faults) -> Faults {
 fn held_doubt(kind: Kind) -> Option<DoubtKind> {
     match kind {
         Kind::Damaged => Some(DoubtKind::Damaged),
+        // Of one that was opened.
         Kind::Unverified => Some(DoubtKind::Unverified),
         Kind::Unread => Some(DoubtKind::Unread),
         _ => None,
@@ -481,6 +552,7 @@ struct Seen {
     tree: Tree,
     errors: Vec<String>,
     held: Vec<(String, Kind)>,
+    given: Vec<(String, Given)>,
     wrong_file: Option<String>,
     damage: Damage,
     warned: Vec<String>,
@@ -543,6 +615,7 @@ fn walk(
         lowest: None,
         errors: Vec::new(),
         held: Vec::new(),
+        given: Vec::new(),
         ids: BTreeMap::new(),
         wrong_file: None,
         warned: Vec::new(),
@@ -556,6 +629,7 @@ fn walk(
         tree: walk.tree,
         errors: walk.errors,
         held: walk.held,
+        given: walk.given,
         wrong_file: walk.wrong_file,
         damage,
         warned: walk.warned,
@@ -1092,7 +1166,7 @@ enum End {
     WrongKnown,
     /// A wrong answer, and nothing said so when it was given.
     WrongSilent,
-    /// A file opened and gave wrong bytes.
+    /// A file that nothing was said of opened and gave wrong bytes.
     WrongFile,
     /// A sound disk called damaged.
     FalseAlarm,
@@ -1129,6 +1203,11 @@ const CRASHED: &str = "crashed";
 /// A file held back, its note the kind and the path; and one given out with wrong bytes.
 const HELD_BACK: &str = "held";
 const WRONG_FILE: &str = "wrong file";
+/// A file opened though it cannot be verified: right, or a read of it failed, its note the path; or not what the
+/// undamaged image has.
+const GIVEN_RIGHT: &str = "given right";
+const GIVEN_FAILING: &str = "given failing";
+const GIVEN_WRONG: &str = "given wrong";
 /// What the child that asks nobody tells of a file of the undamaged image: other bytes or none of
 /// that name, or a read that fails. The last line has the case's end.
 const RAW_WRONG: &str = "raw wrong";
@@ -1178,6 +1257,14 @@ fn child(image: &Path) {
                 };
                 for (path, kind) in &seen.held {
                     tell(HELD_BACK, State::NothingMet, &format!("{kind:?} {path}"));
+                }
+                for (path, given) in &seen.given {
+                    let (what, note) = match given {
+                        Given::Right => (GIVEN_RIGHT, path),
+                        Given::Failing => (GIVEN_FAILING, path),
+                        Given::Wrong(what) => (GIVEN_WRONG, what),
+                    };
+                    tell(what, seen.damage.state(), note);
                 }
                 if let Some(what) = &seen.wrong_file {
                     tell(WRONG_FILE, seen.damage.state(), what);
@@ -1312,7 +1399,7 @@ struct Runner {
 }
 
 impl Runner {
-    /// The child @kind, [`CHILD_ENV`], [`OPTION_ENV`] or [`RAW_ENV`], on @image.
+    /// The child @kind, [`CHILD_ENV`] or [`RAW_ENV`], on @image.
     fn start(image: &Path, kind: &str) -> Runner {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .env(kind, image)
@@ -1370,15 +1457,15 @@ impl Runner {
         }
     }
 
-    /// @case's end by @rule, the files held back in it, and the wrong answers that were silent: of a
-    /// folder or not, and what.
-    fn run(&mut self, case: &Case, rule: Rule) -> (End, String, Held, Vec<(bool, String)>) {
+    /// @case judged by @rule.
+    fn run(&mut self, case: &Case, rule: Rule) -> Ran {
         writeln!(self.stdin, "{}", faults_text(&case.faults)).unwrap();
         let limit = Instant::now() + CASE_LIMIT;
         let mut lowest = State::Damaged;
         let mut wrong = None;
         let mut wrong_file = None;
         let mut held = Held::new();
+        let (mut given, mut wrong_given) = (Tally::default(), Vec::new());
         let mut silent = Vec::new();
         let (end, state, note) = loop {
             let left = limit.saturating_duration_since(Instant::now());
@@ -1413,6 +1500,17 @@ impl Runner {
                     held.push((kind.unwrap(), path.to_string()));
                     continue;
                 }
+                GIVEN_RIGHT | GIVEN_FAILING | GIVEN_WRONG => {
+                    match what {
+                        GIVEN_RIGHT => given.right += 1,
+                        GIVEN_FAILING => given.failed += 1,
+                        _ => {
+                            given.wrong += 1;
+                            wrong_given.push(note.to_string());
+                        }
+                    }
+                    continue;
+                }
                 WRONG_FILE => {
                     silent.push((false, note.to_string()));
                     wrong_file = Some(format!("given: {note}; "));
@@ -1431,7 +1529,8 @@ impl Runner {
         let not_unread = |(kind, _): &(usize, String)| HELD[*kind] != Kind::Unread;
         let damaged = state == State::Damaged
             || (wrong.is_some() && lowest == State::Damaged)
-            || held.iter().any(not_unread);
+            || held.iter().any(not_unread)
+            || given != Tally::default();
         let end = match end {
             End::Crash => End::Crash,
             _ if wrong_file.is_some() => End::WrongFile,
@@ -1441,9 +1540,15 @@ impl Runner {
             _ if wrong.is_some() => End::WrongKnown,
             end => end,
         };
-        let given = wrong_file.unwrap_or_default();
-        let note = given + &wrong.unwrap_or_default() + &note;
-        (end, note, held, silent)
+        let note = wrong_file.unwrap_or_default() + &wrong.unwrap_or_default() + &note;
+        Ran {
+            end,
+            note,
+            held,
+            given,
+            wrong_given,
+            silent,
+        }
     }
 }
 
@@ -1455,6 +1560,18 @@ impl Drop for Runner {
         }
         self.child.wait().unwrap();
     }
+}
+
+/// What a case came to.
+struct Ran {
+    end: End,
+    note: String,
+    held: Held,
+    /// The files opened though they cannot be verified, and of those not right what was wrong.
+    given: Tally,
+    wrong_given: Vec<String>,
+    /// The wrong answers that were silent: of a folder or not, and what.
+    silent: Vec<(bool, String)>,
 }
 
 type Counts = BTreeMap<End, usize>;
@@ -1470,13 +1587,29 @@ struct Raw {
 }
 
 /// Of the files held back with one kind, how many would have been wrong, would have failed, or
-/// were right; symlinks and the files of cases with nothing to compare apart.
+/// were right, and of those opened though they cannot be verified how many were; symlinks held back and the files of cases with nothing to compare apart.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Tally {
     wrong: usize,
     failed: usize,
     right: usize,
     unknown: usize,
+}
+
+impl Tally {
+    fn add(&mut self, more: &Tally) {
+        self.wrong += more.wrong;
+        self.failed += more.failed;
+        self.right += more.right;
+        self.unknown += more.unknown;
+    }
+
+    fn given_text(&self) -> String {
+        format!(
+            "opened unverified: {} wrong, {} failing, {} right",
+            self.wrong, self.failed, self.right
+        )
+    }
 }
 
 /// For each kind of [`HELD`].
@@ -1510,6 +1643,15 @@ fn tallies_text(tallies: &Tallies) -> String {
 struct Total {
     ends: Counts,
     held: Tallies,
+    /// The files opened though they cannot be verified.
+    given: Tally,
+}
+
+/// What the cases of one [`run`] came to.
+struct Cases {
+    held: Tallies,
+    given: Tally,
+    silent: Vec<Silent>,
 }
 
 /// The symlinks below @dir, by path as a walk has them: no undamaged bytes to compare with.
@@ -1563,25 +1705,27 @@ fn within_limits(btree: Btree, silent: &[Silent]) -> bool {
     within
 }
 
-/// @cases run on @image, judged by @rule, printed and counted in @total too. The files held back in
-/// them, by kind, and the wrong answers that were silent.
-fn run(
-    name: &str,
-    image: &Path,
-    rule: Rule,
-    cases: &[Case],
-    total: &mut Total,
-) -> (Tallies, Vec<Silent>) {
+/// @cases run on @image, judged by @rule, printed and counted in @total too. Each file that opened though it
+/// cannot be verified and was not right is named.
+fn run(name: &str, image: &Path, rule: Rule, cases: &[Case], total: &mut Total) -> Cases {
     let start = Instant::now();
     let mut counts = Counts::new();
     let mut tallies = Tallies::default();
+    let mut all_given = Tally::default();
     let mut all_silent = Vec::new();
     let mut links = BTreeSet::new();
     symlinks(&image.with_file_name("tree"), "", &mut links);
     let mut runner: Option<Runner> = None;
     let mut below: Option<Runner> = None;
     for case in cases {
-        let (end, note, held, silent) = runner
+        let Ran {
+            end,
+            note,
+            held,
+            given,
+            wrong_given,
+            silent,
+        } = runner
             .get_or_insert_with(|| Runner::start(image, CHILD_ENV))
             .run(case, rule);
         all_silent.extend(silent.into_iter().map(|(folder, note)| Silent {
@@ -1598,15 +1742,25 @@ fn run(
         tally(&held, raw.as_ref(), &links, &mut of_case);
         tally(&held, raw.as_ref(), &links, &mut tallies);
         tally(&held, raw.as_ref(), &links, &mut total.held);
+        all_given.add(&given);
+        total.given.add(&given);
+        for what in wrong_given {
+            println!(
+                "damage: unverified: a wrong file: {name}: {}: {what}",
+                case.what
+            );
+        }
         *counts.entry(end).or_default() += 1;
         *total.ends.entry(end).or_default() += 1;
-        let of_case = if held.is_empty() {
-            String::new()
-        } else {
-            format!("held back: {}; ", tallies_text(&of_case))
-        };
+        let mut told = String::new();
+        if !held.is_empty() {
+            write!(told, "held back: {}; ", tallies_text(&of_case)).unwrap();
+        }
+        if given != Tally::default() {
+            write!(told, "{}; ", given.given_text()).unwrap();
+        }
         println!(
-            "damage: case: {name}: {}: {}: {of_case}{note}",
+            "damage: case: {name}: {}: {}: {told}{note}",
             case.what,
             end_text(end)
         );
@@ -1616,41 +1770,18 @@ fn run(
         .map(|(end, n)| format!("{n} {}", end_text(*end)))
         .collect();
     println!(
-        "damage: {name}: counted: {} cases: {}; files held back: {} ({:.1} s)",
+        "damage: {name}: counted: {} cases: {}; files held back: {}; {} ({:.1} s)",
         cases.len(),
         ends.join("; "),
         tallies_text(&tallies),
+        all_given.given_text(),
         start.elapsed().as_secs_f32()
     );
-    (tallies, all_silent)
-}
-
-/// @cases run on @image as by [`run`], with the option "Open unverified files too" on. A file that opens and
-/// differs is what the option allows: each case with one is printed with the first of them, and counted.
-fn run_with_option(name: &str, image: &Path, cases: &[Case], total: &mut Total) {
-    let start = Instant::now();
-    let mut runner: Option<Runner> = None;
-    let mut wrong = 0;
-    for case in cases {
-        let (end, note, held, _) = runner
-            .get_or_insert_with(|| Runner::start(image, OPTION_ENV))
-            .run(case, Rule::Damaged);
-        runner = runner.filter(|r| !r.spent);
-        tally(&held, None, &BTreeSet::new(), &mut total.held);
-        *total.ends.entry(end).or_default() += 1;
-        if end == End::WrongFile {
-            wrong += 1;
-            println!(
-                "damage: unverified too: a wrong file: {name}: {}: {note}",
-                case.what
-            );
-        }
+    Cases {
+        held: tallies,
+        given: all_given,
+        silent: all_silent,
     }
-    println!(
-        "damage: unverified too: {name}: counted: {} cases, {wrong} with a wrong file given out ({:.1} s)",
-        cases.len(),
-        start.elapsed().as_secs_f32()
-    );
 }
 
 /// The nodes of the btrees on the way to a file: all are in the smoke image, inner ones only in the many image.
@@ -1663,10 +1794,9 @@ const ON_THE_WAY: [Btree; 5] = [
 ];
 
 /// The checksum alone wrong, of each node of @btree of the image @kind; of the many image the inner nodes only: what
-/// is on the way of is held back as not verified. How many cases.
+/// is on the way of cannot be verified, opens and is right. How many cases.
 fn check_kind(kind: &str, btree: Btree) -> usize {
     let image = Image::of(kind);
-    let [damaged, unverified, unread] = [0, 1, 2];
     let is_asked = |n: &&Node| n.btree == btree && (n.level > 0 || kind != "many");
     let nodes = image.nodes.iter().filter(is_asked);
     let cases: Vec<Case> = nodes.map(|n| csum_only(&image.bytes, n)).collect();
@@ -1675,19 +1805,19 @@ fn check_kind(kind: &str, btree: Btree) -> usize {
     let mut total = Total::default();
     for case in cases {
         let what = case.what.clone();
-        let (held, _) = run(&name, &image.path, Rule::Damaged, &[case], &mut total);
+        let ran = run(&name, &image.path, Rule::Damaged, &[case], &mut total);
         let Tally {
             wrong,
             failed,
             right,
             ..
-        } = held[unverified];
+        } = ran.given;
         assert!(
             wrong == 0 && failed == 0 && right > 0,
-            "{name}: {what}: {held:?}"
+            "{name}: {what}: {:?}",
+            ran.given
         );
-        assert_eq!(held[damaged], Tally::default(), "{name}: {what}");
-        assert_eq!(held[unread], Tally::default(), "{name}: {what}");
+        assert_eq!(ran.held, Tallies::default(), "{name}: {what}");
     }
     kinds_ended(&name, &total);
     nr
@@ -1696,7 +1826,7 @@ fn check_kind(kind: &str, btree: Btree) -> usize {
 /// A key of a file's extents gone from the image @kind, the checksum right: the file is held back as damaged. How the
 /// image is laid out decides of which file a key can be taken out.
 fn check_kind_gone(kind: &str) {
-    let [damaged, unverified] = [0, 1];
+    let [damaged, unread] = [0, 1];
     let image = Image::of(kind);
     let shown = Shown::open(&image.path, Faults::default());
     let gone: Vec<Case> = ["random-1m.bin", "large-5m.bin"]
@@ -1712,13 +1842,14 @@ fn check_kind_gone(kind: &str) {
     let name = format!("{file} extents, a key gone and the checksum right");
     assert!(!gone.is_empty(), "{name}: of no file");
     let mut total = Total::default();
-    let (held, _) = run(&name, &image.path, Rule::Damaged, &gone, &mut total);
+    let Cases { held, given, .. } = run(&name, &image.path, Rule::Damaged, &gone, &mut total);
     let one_each = Tally {
         wrong: gone.len(),
         ..Tally::default()
     };
     assert_eq!(held[damaged], one_each, "{name}");
-    assert_eq!(held[unverified], Tally::default(), "{name}");
+    assert_eq!(held[unread], Tally::default(), "{name}");
+    assert_eq!(given, Tally::default(), "{name}");
     kinds_ended(&name, &total);
 }
 
@@ -1727,8 +1858,9 @@ fn kinds_ended(name: &str, total: &Total) {
         assert_eq!(total.of(end), 0, "{name}: {}", end_text(end));
     }
     println!(
-        "damage: kinds: ok: {name}: files held back: {}",
-        tallies_text(&total.held)
+        "damage: kinds: ok: {name}: files held back: {}; {}",
+        tallies_text(&total.held),
+        total.given.given_text()
     );
 }
 
@@ -1767,7 +1899,7 @@ fn check_journal_hole(image: &Path, journal: &[Entry]) {
 
 /// The unclean image with the newest flush of its journal saying that the entries before it are to be replayed too, as
 /// a writer in the middle of its work leaves them. All right: nothing is damaged. One of them with a wrong checksum: damage
-/// is found from the open on, and any file may be concerned, so each is held back as not verified.
+/// is found from the open on, and any file may be concerned, so each that is opened is listed as not verified.
 fn check_journal_wrong(image: &Path, journal: &[Entry]) {
     const BEFORE: usize = 2;
     let bytes = std::fs::read(image).unwrap();
@@ -1800,8 +1932,11 @@ fn check_journal_wrong(image: &Path, journal: &[Entry]) {
         let (name, file, _) = files.iter().find(|row| !row.2).expect("a file");
         assert_eq!(shown.doubt(file), kind, "{name}");
         let read = shown.read(file).map(|_| ()).map_err(|e| e.kind);
-        let held_back = kind.map_or(Ok(()), |_| Err(Kind::Unverified));
-        assert_eq!(read, held_back, "{name}");
+        assert_eq!(read, Ok(()), "{name}");
+        let list = listed_of(api::snapshot().disks[0].listed);
+        let is = list.iter().map(|(what, kind, _)| (*what, *kind));
+        let want = kind.map(|_| (What::File, Kind::Unverified));
+        assert_eq!(Vec::from_iter(is), Vec::from_iter(want), "{name}");
         assert_eq!(shown.state(), state, "after a read");
         shown.close();
     }
@@ -1836,8 +1971,7 @@ fn check_whose_loss(image: &Path, bytes: &[u8], nodes: &[Node]) {
     let of_link = (What::File, Kind::Damaged, Some(LINK.to_string()));
     let listed = list();
     assert_eq!(listed, std::slice::from_ref(&of_link));
-    let e = shown.read(&shown.id(&LINKED[1..])).unwrap_err();
-    assert_eq!(e.kind, Kind::Unverified, "{e}");
+    shown.read(&shown.id(&LINKED[1..])).unwrap();
     let of_file = (What::File, Kind::Unverified, Some(LINKED.to_string()));
     let listed = list();
     assert_eq!(listed, [of_link, of_file]);
@@ -1909,7 +2043,7 @@ fn check_link_ends_in_a_marked_folder(image: &Path, bytes: &[u8], nodes: &[Node]
 }
 
 /// A file of a copy of @image is open when the node with its extents gets a wrong checksum, which the engine meets
-/// when it reads the node again, having freed the memory: from then on the file is refused.
+/// when it reads the node again, having freed the memory: it is read on, and from then on it is in the list.
 fn check_open_and_read_again(image: &Path, bytes: &[u8], nodes: &[Node], copy: &Path) {
     const FILE: &str = "large-5m.bin";
     const PIECE: usize = 4096;
@@ -1925,7 +2059,7 @@ fn check_open_and_read_again(image: &Path, bytes: &[u8], nodes: &[Node], copy: &
     let of_file = leaves(nodes, Btree::extents).find(has);
     let at = of_file.expect("a node with its extents").at;
     let opened = api::open(id, "r").unwrap();
-    api::read(opened.handle, 0, PIECE).unwrap();
+    let first = api::read(opened.handle, 0, PIECE).unwrap();
     let file = std::fs::File::options().write(true).open(copy).unwrap();
     file.write_all_at(&[bytes[at] ^ 1], at as u64).unwrap();
     let before = shown.reads.lock().unwrap().len();
@@ -1935,14 +2069,16 @@ fn check_open_and_read_again(image: &Path, bytes: &[u8], nodes: &[Node], copy: &
     let read = api::read(opened.handle, 0, PIECE);
     let again = shown.reads.lock().unwrap()[before..].contains(&(at as u64));
     assert!(again, "the node was not read again");
-    let e = read
-        .map(|b| b.len())
-        .expect_err("read after the node failed");
-    assert_eq!(e.kind, Kind::Unverified, "{e}");
+    assert!(read.unwrap() == first, "read on after the node failed");
+    let list = listed_of(api::snapshot().disks[0].listed);
+    let is = (What::File, Kind::Unverified, Some(format!("/{FILE}")));
+    assert_eq!(list, [is]);
     api::release(opened.handle).unwrap();
     shown.close();
     std::fs::remove_file(copy).unwrap();
-    println!("damage: a node wrong when it is read again: ok: the open file is refused: {e}");
+    println!(
+        "damage: a node wrong when it is read again: ok: the open file is read on, and listed"
+    );
 }
 
 /// An image with faults opened here, not in a child, and asked call by call.
@@ -2667,8 +2803,8 @@ fn check_stray_in_a_later_leaf(image: &Path, bytes: &[u8], nodes: &[Node]) {
 }
 
 /// An extent of a file of the smoke image of a snapshot that there is not, the checksum right, and the sum of
-/// the file's sectors not kept up, so that the hole would be given out as zeroes: refused, with the option
-/// "Open unverified files too" as without it. The file beside it opens.
+/// the file's sectors not kept up: nothing tells the hole from one that was always there. The file opens as one that
+/// cannot be verified, and is counted. The one beside it can be trusted.
 fn check_stray_extent(image: &Path, bytes: &[u8], nodes: &[Node]) {
     const FILE: &str = "random-1m.bin";
     let shown = Shown::open(image, Faults::default());
@@ -2679,16 +2815,17 @@ fn check_stray_extent(image: &Path, bytes: &[u8], nodes: &[Node]) {
     let of = |key: &Bkey| key.p.inode == inum && key.size > 0;
     let mut patches = strayed(bytes, nodes, Btree::extents, of).expect("an extent");
     patches.extend(sum_not_kept(bytes, nodes, inum, size));
-    for option in [false, true] {
-        let _option = option.then(UnverifiedToo::on);
-        let shown = open_own(image, patches.clone(), Vec::new());
-        shown.list(&shown.top()).unwrap();
-        assert_unchecked(&shown, &file, "an extent of no snapshot");
-        assert_eq!(shown.state(), DiskState::DamageFound);
-        shown.read(&hello).unwrap();
-        shown.close();
-    }
-    println!("damage: an extent of no snapshot: ok: its file refused, the option on or off");
+    let shown = open_own(image, patches, Vec::new());
+    shown.list(&shown.top()).unwrap();
+    assert_eq!(
+        assert_unchecked(&shown, &file, "an extent of no snapshot").len() as u64,
+        size
+    );
+    assert_eq!(shown.state(), DiskState::DamageFound);
+    assert_eq!(shown.doubt(&hello), None);
+    shown.read(&hello).unwrap();
+    shown.close();
+    println!("damage: an extent of no snapshot: ok: its file opens, and is counted");
 }
 
 /// The unclean image without the newest flush of its journal, at @flush, and with an entry of a snapshot that
@@ -2886,8 +3023,8 @@ fn check_neighbours(image: &Path, kind: Ino, patches: &[Patch], bytes: &[u8], no
 }
 
 /// The entry of a symlink to a folder in the many image leads to another such symlink, so it is
-/// listed as the other folder. The files of that folder are not given out by any name; one whose
-/// way does not go through the entry's node is.
+/// listed as the other folder. The files of that folder are not given out by any name, or are listed as not
+/// verified if only the node's checksum is wrong; one whose way does not go through the entry's node is given.
 fn check_folder_link(image: &Path, bytes: &[u8], nodes: &[Node]) {
     const DT_LNK: u8 = 10;
     const INUM: usize = size_of::<u64>();
@@ -2954,18 +3091,24 @@ fn check_folder_link(image: &Path, bytes: &[u8], nodes: &[Node]) {
         let folder = shown.id(&format!("many/{name}"));
         assert_eq!(folder, shown.id(leads_to), "{what}");
         // The file in it, by its own path: the same document as through the symlink.
-        let e = api::open(file, "r").unwrap_err();
-        assert_eq!(e.kind, kind, "{what}: {e}");
+        let read = shown.read(&file).map(|_| ()).map_err(|e| e.kind);
+        let is = (kind != Kind::Unverified).then_some(kind);
+        assert_eq!(read, is.map_or(Ok(()), Err), "{what}");
+        assert_eq!(
+            shown.doubt(&file).map(|k| format!("{k:?}")),
+            Some(format!("{kind:?}"))
+        );
         let folder = shown.doubt(&folder).map(|k| format!("{k:?}"));
         assert_eq!(folder, Some(format!("{kind:?}")), "{what}");
         assert_eq!(shown.read(&shown.id("hello.txt")).unwrap(), hello, "{what}");
         shown.close();
-        println!("damage: a folder's symlink, {what}: ok: {name}: files below refused, {kind:?}");
+        println!("damage: a folder's symlink, {what}: ok: {name}: files below {kind:?}");
     }
 }
 
 /// A file refused for what its keys say, every checksum right: from then on the disk is one with damage
-/// found, and stays so. One refused because a node failed its checksum: so it is before.
+/// found, and stays so. One opened though a node failed its checksum: so it is before, and the sentence beside the
+/// disk says that files may be missing if the node is of the names or of the inodes.
 fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
     const FILES: [&str; 2] = ["random-1m.bin", "hello.txt"];
     let (mut nr_gone, mut nr_lost) = (0, 0);
@@ -3011,8 +3154,13 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
             for node in of_btree(&bytes, &nodes, btree) {
                 let marks = Marks::on(&bytes, btree, &[node]);
                 let shown = marks.open(image, Vec::new(), Vec::new());
-                let e = shown.read(&shown.id(FILES[0])).unwrap_err();
-                assert_eq!(e.kind, Kind::Unverified, "{}: {e}", marks.btree);
+                shown.read(&shown.id(FILES[0])).unwrap();
+                let missing = if btree == Btree::extents {
+                    "."
+                } else {
+                    ", and files may be missing."
+                };
+                assert_eq!(told_of_opened(), Some(format!("{ONE_OPENED}{missing}")));
                 assert_eq!(shown.state(), DiskState::DamageFound, "{}", marks.btree);
                 marks.assert_met(&shown);
                 shown.close();
@@ -3024,6 +3172,25 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
         "damage: the state follows: ok: {} images, {nr_gone} with an extent gone, {nr_lost} with one lost",
         small.len()
     );
+}
+
+/// What is said beside the one disk open of a file that was opened though it could not be checked, before its end.
+const ONE_OPENED: &str =
+    "Part of the disk's index is damaged. 1 file was opened that could not be checked";
+
+/// What is said beside the one disk open of the files that were opened though they could not be checked: once, and
+/// as in the state's text.
+fn told_of_opened() -> Option<String> {
+    let counts = api::snapshot().disks[0].listed.expect("a list").counts;
+    let told = counts.opened();
+    let status = api::status();
+    // An earlier state of the disk has its own.
+    let (now, _) = status
+        .split_once(": an earlier state")
+        .unwrap_or((&status, ""));
+    let times = told.as_ref().map(|told| now.matches(told).count());
+    assert_eq!(times, told.as_ref().map(|_| 1), "{status}");
+    told
 }
 
 /// What a disk's list has, as (what, kind, path).
@@ -3309,52 +3476,37 @@ fn subvolume_gone(image: &[u8], nodes: &[Node], name: &str) -> Vec<Patch> {
     patches
 }
 
-/// A symlink and a file refused by their ids before any folder was listed: both in the list, with no
-/// path. A folder is no file and is not.
+/// A file opened by its id before any folder was listed, which cannot be verified: in the list, with no path. A
+/// folder is no file, and a symlink's file is not known before the symlink is listed: neither is in it.
 fn check_by_id(image: &Path, bytes: &[u8], nodes: &[Node]) {
     let shown = Shown::open(image, Faults::default());
     let [link, file, folder] = [&LINK[1..], &LINKED[1..], "nested"].map(|path| shown.id(path));
     shown.close();
     let marks = Marks::all(bytes, nodes, Btree::inodes);
-    for (id, is_listed) in [(&link, true), (&file, true), (&folder, false)] {
+    for (id, opens) in [(&link, false), (&file, true), (&folder, false)] {
         let shown = marks.open(image, Vec::new(), Vec::new());
-        let e = api::open(id.clone(), "r").unwrap_err();
-        assert_eq!(e.kind, Kind::Unverified, "{e}");
-        let want = is_listed.then_some((What::File, Kind::Unverified, None));
+        let read = shown.read(id).map(|_| ()).map_err(|e| e.kind);
+        assert_eq!(read.is_ok(), opens, "{id}: {read:?}");
+        assert_ne!(read, Err(Kind::Unverified), "{id}");
+        let want = opens.then_some((What::File, Kind::Unverified, None));
         let list = listed_of(api::snapshot().disks[0].listed);
-        assert_eq!(list, Vec::from_iter(want), "{e}");
+        assert_eq!(list, Vec::from_iter(want), "{id}: {read:?}");
         marks.assert_met(&shown);
         shown.close();
     }
     // Listed before, the symlink is in the list as the file it leads to, though that was not asked for.
     let shown = marks.open(image, Vec::new(), Vec::new());
     shown.list(&shown.top()).unwrap();
-    api::open(link, "r").unwrap_err();
+    shown.read(&link).unwrap();
     let list = listed_of(api::snapshot().disks[0].listed);
     let want = (What::File, Kind::Unverified, Some(LINKED.to_string()));
     assert_eq!(list, [want]);
     shown.close();
-    println!("damage: by id: ok: a symlink refused before any listing is listed as a file is");
+    println!("damage: by id: ok: only a file that opened is in the list");
 }
 
-/// The option "Open unverified files too", on as long as this lives.
-struct UnverifiedToo;
-
-impl UnverifiedToo {
-    fn on() -> UnverifiedToo {
-        api::set_unverified_too(true);
-        UnverifiedToo
-    }
-}
-
-impl Drop for UnverifiedToo {
-    fn drop(&mut self) {
-        api::set_unverified_too(false);
-    }
-}
-
-/// The option "Open unverified files too" on each of the images @small: what it gives out, and what not.
-fn check_unverified_too(small: &[(PathBuf, Vec<u64>)]) {
+/// Files that cannot be verified on each of the images @small: what is given out, and what not.
+fn check_unverified(small: &[(PathBuf, Vec<u64>)]) {
     const FILE: &str = "random-1m.bin";
     const HELLO: &str = "hello.txt";
     let mut nr_damaged = 0;
@@ -3375,15 +3527,16 @@ fn check_unverified_too(small: &[(PathBuf, Vec<u64>)]) {
         shown.close();
 
         for btree in BTREES {
-            check_same_list(
+            check_given(
                 image,
+                btree,
                 &Marks::all(&bytes, &nodes, btree),
                 &folder,
                 &[(&file, &want), (&link, &hello_want)],
             );
         }
         let marks = Marks::all(&bytes, &nodes, Btree::inodes);
-        check_switched(image, &marks, &file, &want);
+        check_told_once(image, &marks, &file, &want);
 
         // Damaged, by itself and with the node on the way marked too.
         let gone = extent_gone(&bytes, &nodes, inum);
@@ -3392,25 +3545,19 @@ fn check_unverified_too(small: &[(PathBuf, Vec<u64>)]) {
         nr_damaged += cases.len();
         let name = image.file_name().unwrap().to_str().unwrap();
         let nr = cases.len();
-        println!("damage: unverified too: {name}, an extent gone or lost: counted: {nr} cases");
+        println!("damage: unverified: {name}, an extent gone or lost: counted: {nr} cases");
         assert!(nr > 0, "{name}: no extent gone or lost");
         for patches in cases {
             for marks in [Marks::none(), marks.clone()] {
-                for on in [false, true] {
-                    let _option = on.then(UnverifiedToo::on);
-                    let shown = marks.open(image, patches.clone(), Vec::new());
-                    let e = shown.read(&file).unwrap_err();
-                    assert_eq!(e.kind, Kind::Damaged, "on: {on}: {e}");
-                    marks.assert_met(&shown);
-                    if on {
-                        assert!(shown.read(&hello).unwrap() == hello_want);
-                    }
-                    shown.close();
-                }
+                let shown = marks.open(image, patches.clone(), Vec::new());
+                let e = shown.read(&file).unwrap_err();
+                assert_eq!(e.kind, Kind::Damaged, "{e}");
+                marks.assert_met(&shown);
+                assert!(shown.read(&hello).unwrap() == hello_want);
+                shown.close();
             }
         }
 
-        let _option = UnverifiedToo::on();
         let list = || listed_of(api::snapshot().disks[0].listed);
         let is = |kind| [(What::File, kind, Some(format!("/{FILE}")))];
         // Its data wrong too: no wrong byte, and from then on it is a damaged file.
@@ -3419,9 +3566,11 @@ fn check_unverified_too(small: &[(PathBuf, Vec<u64>)]) {
         shown.list(&shown.top()).unwrap();
         let opened = api::open(file.clone(), "r").unwrap();
         assert_eq!(list(), is(Kind::Unverified));
+        assert!(told_of_opened().is_some());
         let e = shown.read(&file).unwrap_err();
         assert_eq!(e.kind, Kind::Damaged, "{e}");
         assert_eq!(list(), is(Kind::Damaged));
+        assert_eq!(told_of_opened(), None);
         marks.assert_met(&shown);
         api::release(opened.handle).unwrap();
         shown.close();
@@ -3451,15 +3600,16 @@ fn check_unverified_too(small: &[(PathBuf, Vec<u64>)]) {
             match api::open_source(dev, "unread".into()) {
                 Ok(root) => {
                     let e = api::open(file.clone(), "r").unwrap_err();
-                    println!("damage: unverified too: an extents node unreadable: {e}");
+                    assert_eq!(e.kind, Kind::Unread, "{e}");
+                    println!("damage: unverified: an extents node unreadable: {e}");
                     api::close(root).unwrap();
                 }
-                Err(e) => println!("damage: unverified too: not opened: {e}"),
+                Err(e) => println!("damage: unverified: not opened: {e}"),
             }
         }
     }
     println!(
-        "damage: unverified files too: ok: {} images, {nr_damaged} with a damaged file",
+        "damage: unverified files: ok: {} images, {nr_damaged} with a damaged file",
         small.len()
     );
 }
@@ -3622,19 +3772,33 @@ fn check_rescue(small: &[(PathBuf, Vec<u64>)]) {
             check_rescued(image, patches, no_trace, (&file, &want), hello, ON);
         }
 
-        // Only not verified: as it was written, under a name that says so.
+        // Only not verified: not there by itself, and under its own name with all files.
         let marks = Marks::all(&bytes, &nodes, Btree::inodes);
         let shown = marks.open(image, Vec::new(), Vec::new());
         shown.id(FILE);
         shown.set_rescue(ON);
+        shown.read(&file).unwrap();
+        assert_eq!(shown.rescue_files(), BTreeMap::new());
+        shown.set_rescue(ON.map(|rescue| Rescue {
+            all: true,
+            ..rescue
+        }));
         let files = shown.rescue_files();
-        let there = &files["random-1m.unverified.bin"];
-        assert!(shown.read(there).unwrap() == want);
-        let hello_there = &files["hello.unverified.txt"];
-        assert!(shown.read(hello_there).unwrap() == hello_want);
-        let link = &files["link-to-hello.unverified"];
-        assert!(link != hello_there && shown.read(link).unwrap() == hello_want);
-        assert_eq!(shown.read(&file).unwrap_err().kind, Kind::Unverified);
+        let names: BTreeSet<String> = shown
+            .list(&shown.top())
+            .unwrap()
+            .into_iter()
+            .filter(|row| !row.2)
+            .map(|row| row.0)
+            .collect();
+        assert_eq!(files.keys().cloned().collect::<BTreeSet<_>>(), names);
+        for (name, want) in [
+            (FILE, &want),
+            (HELLO, &hello_want),
+            (&LINK[1..], &hello_want),
+        ] {
+            assert!(shown.read(&files[name]).unwrap() == *want, "{name}");
+        }
         marks.assert_met(&shown);
         shown.close();
 
@@ -3744,7 +3908,7 @@ fn check_rescued(
     assert_eq!(shown.read(file).unwrap_err().kind, Kind::Damaged);
     for (named, kind) in [
         ("whole", Kind::Damaged),
-        ("unverified", Kind::Damaged),
+        ("unverified", Kind::NotFound),
         ("folder", Kind::NotFound),
     ] {
         let id = there.replace(":incomplete:", &format!(":{named}:"));
@@ -3837,8 +4001,7 @@ fn check_rescue_unplugged(image: &Path, wrong: Vec<Patch>, file: &str, on: Optio
 }
 
 /// In the many image @image, whose files are in @tree: a leaf of the extents that cannot be read, and a mark on
-/// what is on the way to every file. With the option "Open unverified files too" a file of that leaf is
-/// refused, though the mark is what is told of it; one of another leaf opens.
+/// what is on the way to every file. A file of that leaf is refused as not read, one of another leaf opens.
 fn check_marked_and_unread(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
     const FOLDER: &str = "many";
     let shown = Shown::open(image, Faults::default());
@@ -3864,15 +4027,14 @@ fn check_marked_and_unread(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Pa
     let want = std::fs::read(tree.join(FOLDER).join(name)).unwrap();
     // It is on every file's way.
     let marks = Marks::all(bytes, nodes, Btree::subvolumes);
-    let _option = UnverifiedToo::on();
     let shown = marks.open(image, Vec::new(), vec![unread.at as u64]);
     let doubt = api::doubt(refused.clone()).unwrap().expect("a doubt");
     assert!(
-        doubt.kind == DoubtKind::Unverified && doubt.unchecked,
+        doubt.kind == DoubtKind::Unread && doubt.unchecked,
         "{doubt:?}"
     );
     let e = shown.read(refused).unwrap_err();
-    assert_eq!(e.kind, Kind::Unverified, "{e}");
+    assert_eq!(e.kind, Kind::Unread, "{e}");
     let doubt = api::doubt(opens.clone()).unwrap().expect("a doubt");
     assert!(
         doubt.kind == DoubtKind::Unverified && !doubt.unchecked,
@@ -3917,17 +4079,16 @@ fn sum_not_kept(image: &[u8], nodes: &[Node], inum: u64, size: u64) -> Vec<Patch
     patches
 }
 
-/// The file @id, refused as unverified, says that not all of it could be checked: in the error and in the
-/// list, where it is the only one so far.
-fn assert_unchecked(shown: &Shown, id: &str, what: &str) {
-    let e = shown.read(id).unwrap_err();
-    assert!(e.kind == Kind::Unverified && e.unchecked, "{what}: {e}");
-    let listed = api::snapshot().disks[0].listed.expect("a list");
-    let entries = api::losses(listed.list)
-        .expect("a list that is kept")
-        .entries;
-    let is: Vec<bool> = entries.iter().map(|e| e.unchecked).collect();
-    assert_eq!(is, [true], "{what}");
+/// The file @id opens, though not all of it could be checked, and is the only one in the list so far: what it gives.
+fn assert_unchecked(shown: &Shown, id: &str, what: &str) -> Vec<u8> {
+    let doubt = api::doubt(id.to_string()).unwrap().expect("a doubt");
+    let is = doubt.kind == DoubtKind::Unverified && doubt.unchecked;
+    assert!(is, "{what}: {doubt:?}");
+    let read = shown.read(id).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let list = listed_of(api::snapshot().disks[0].listed);
+    let is: Vec<_> = list.iter().map(|(of, kind, _)| (*of, *kind)).collect();
+    assert_eq!(is, [(What::File, Kind::Unverified)], "{what}");
+    read
 }
 
 /// The first extent of the inode @inum says that it is not written yet, the checksum not made again.
@@ -3961,8 +4122,8 @@ fn unwritten(image: &[u8], nodes: &[Node], inum: u64) -> Patch {
 }
 
 /// A file of the smoke image of which one flipped bit says that an extent is not written yet, so that it would
-/// read as zeroes, while the sum of its sectors still fits: refused, with the option "Open unverified files
-/// too" as without it. The other file below the same node opens with it.
+/// read as zeroes, while the sum of its sectors still fits: it opens as one that could not be checked, and is
+/// counted, without a warning. The other file below the same node opens too.
 fn check_unwritten(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
     const FILE: &str = "random-1m.bin";
     const HELLO: &str = "hello.txt";
@@ -3972,46 +4133,27 @@ fn check_unwritten(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
     let inum = shown.inum(FILE);
     shown.close();
     let marks = Marks::by(Btree::extents, vec![unwritten(bytes, nodes, inum)]);
-    for on in [false, true] {
-        let _option = on.then(UnverifiedToo::on);
-        let shown = marks.open(image, Vec::new(), Vec::new());
-        assert_unchecked(&shown, &file, "an extent not written");
-        let read = || drop(shown.read(&file).unwrap_err());
-        assert_eq!(warned(read), [texts::CLOSE], "on: {on}");
-        if on {
-            assert!(shown.read(&hello).unwrap() == hello_want);
-        }
-        marks.assert_met(&shown);
-        shown.close();
-    }
-    println!("damage: an extent flipped to not written: ok: refused, with the option too");
-
-    // In the rescue place it is no file that only cannot be verified, and no number is told as the whole.
-    let shown = marks.open(image, Vec::new(), Vec::new());
-    assert_unchecked(&shown, &file, "an extent not written");
-    shown.set_rescue(Some(Rescue::default()));
-    let files = shown.rescue_files();
-    assert!(!files.contains_key("random-1m.unverified.bin"), "{files:?}");
-    assert!(shown.read(&files["hello.unverified.txt"]).unwrap() == hello_want);
-    let there = &files["random-1m.bin.incomplete"];
     let want = std::fs::read(tree.join(FILE)).unwrap();
-    let got = shown.read(there).unwrap();
+    let shown = marks.open(image, Vec::new(), Vec::new());
+    let mut got = Vec::new();
+    let read = || got = assert_unchecked(&shown, &file, "an extent not written");
+    assert_eq!(warned(read), [texts::SETTINGS], "no warning");
     let wrong = (0..want.len()).filter(|at| got[*at] != want[*at]).count();
     assert!(got.len() == want.len() && wrong > 0, "{wrong}");
-    let missing = shown.missing("/random-1m.bin").expect("it was copied");
-    assert!(missing.whole && missing.more, "{missing:?}");
-    let as_unverified = there.replace(":incomplete:", ":unverified:");
-    assert_eq!(
-        shown.read(&as_unverified).unwrap_err().kind,
-        Kind::Unverified
-    );
+    assert_eq!(told_of_opened(), Some(format!("{ONE_OPENED}.")));
+    assert!(shown.read(&hello).unwrap() == hello_want);
+    marks.assert_met(&shown);
+    // The rescue place has nothing of it that the disk's own does not have.
+    shown.set_rescue(Some(Rescue::default()));
+    assert_eq!(shown.rescue_files(), BTreeMap::new());
     shown.close();
     println!(
-        "damage: the same in the rescue place: ok: incomplete, {wrong} bytes wrong, {missing:?}"
+        "damage: an extent flipped to not written: ok: opened and counted, {wrong} bytes wrong"
     );
 }
 
-/// In the many image @image a file with two names in two folders, which cannot be verified, in the rescue place;
+/// In the many image @image a file with two names in two folders, which cannot be verified, in the rescue place with
+/// all files;
 /// and how long the listing of the folder with all the others takes there.
 fn check_rescue_many(image: &Path, bytes: &[u8], nodes: &[Node]) {
     const FILE: &str = "file-00000";
@@ -4020,8 +4162,11 @@ fn check_rescue_many(image: &Path, bytes: &[u8], nodes: &[Node]) {
     let shown = marks.open(image, Vec::new(), Vec::new());
     let [one, other] = FOLDERS.map(|folder| shown.id(&format!("{folder}/{FILE}")));
     assert_eq!(one, other, "one file");
-    assert_eq!(shown.read(&one).unwrap_err().kind, Kind::Unverified);
-    shown.set_rescue(Some(Rescue::default()));
+    assert_eq!(shown.read(&one).unwrap(), b"file 0\n");
+    shown.set_rescue(Some(Rescue {
+        all: true,
+        ..Rescue::default()
+    }));
     let top = shown.list(&shown.rescue_top()).unwrap();
     for folder in FOLDERS {
         let (_, id, _) = top.iter().find(|row| row.0 == folder).expect("a folder");
@@ -4032,7 +4177,7 @@ fn check_rescue_many(image: &Path, bytes: &[u8], nodes: &[Node]) {
         let (all, careful) = (rows.len(), careful.count());
         println!("damage: rescue: {folder}: {all} rows in {took:?}, {careful} not judged in time");
         // The first names are judged, however slow the computer is.
-        let judged = |row: &&Row| row.0.starts_with(FILE) && row.0.ends_with(".unverified");
+        let judged = |row: &&Row| row.0 == FILE;
         if folder == "nested" {
             let (_, id, _) = rows.iter().find(judged).expect("the file");
             assert_eq!(shown.read(id).unwrap(), b"file 0\n");
@@ -4072,9 +4217,9 @@ fn check_rescue_list_unplugged(image: &Path, marks: &Marks, nodes: &[Node]) {
     println!("damage: rescue: ok: a device pulled before a listing: {e}");
 }
 
-/// A file of the smoke image whose inode says that its sector sum is not kept up, with the option "Open
-/// unverified files too": sound, or with only the names on its way marked, it opens; with the extents
-/// marked it does not, as an extent could be gone with nothing to tell it by.
+/// A file of the smoke image whose inode says that its sector sum is not kept up: sound, or with only the names on
+/// its way marked, all of it was checked; with the extents marked it was not, as an extent could be gone with
+/// nothing to tell it by. It opens all the same, and is counted, also with one gone.
 fn check_sum_not_kept(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
     const FILE: &str = "random-1m.bin";
     const HELLO: &str = "hello.txt";
@@ -4087,27 +4232,24 @@ fn check_sum_not_kept(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
         // The first byte of each is the checksum's.
         patches.iter_mut().for_each(|(_, made)| made[0] ^= 1);
         let marks = Marks::by(Btree::extents, patches);
-        ("an extent gone with a marked node", marks, false)
+        ("an extent gone with a marked node", marks, false, false)
     });
     let has_gone = gone.is_some();
     let flagged = sum_not_kept(bytes, nodes, inum, want.len() as u64);
-    let _option = UnverifiedToo::on();
     let all = |btree| Marks::all(bytes, nodes, btree);
     let cases = [
-        ("nothing marked", Marks::none(), true),
-        ("the names marked", all(Btree::dirents), true),
-        ("the extents marked", all(Btree::extents), false),
+        ("nothing marked", Marks::none(), true, true),
+        ("the names marked", all(Btree::dirents), true, true),
+        ("the extents marked", all(Btree::extents), false, true),
     ];
-    for (what, marks, opens) in cases.into_iter().chain(gone) {
+    for (what, marks, checked, right) in cases.into_iter().chain(gone) {
         let shown = marks.open(image, flagged.clone(), Vec::new());
         shown.list(&shown.top()).unwrap();
-        match shown.read(&file) {
-            Ok(read) => assert!(opens && read == want, "{what}"),
-            Err(e) => assert!(!opens && e.kind == Kind::Unverified, "{what}: {e}"),
-        }
+        let read = shown.read(&file).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(read == want, right, "{what}");
         let doubt = api::doubt(file.clone()).unwrap();
-        assert_eq!(doubt.is_some_and(|d| d.unchecked), !opens, "{what}");
-        if !opens {
+        assert_eq!(doubt.is_some_and(|d| d.unchecked), !checked, "{what}");
+        if !checked {
             assert_unchecked(&shown, &file, what);
             let list = listed_of(api::snapshot().disks[0].listed);
             let is = (What::File, Kind::Unverified, Some(format!("/{FILE}")));
@@ -4118,59 +4260,61 @@ fn check_sum_not_kept(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
         shown.close();
     }
     println!(
-        "damage: a sum not kept up: ok: refused with its extents marked; one gone: {has_gone}"
+        "damage: a sum not kept up: ok: opened and counted with its extents marked; one gone: {has_gone}"
     );
 }
 
-/// @image with @marks, nodes whose checksum alone is wrong: each of @files, an id and what it holds, is
-/// refused without the option and right with it; the rows, the doubts, the folder @folder asked for as a
-/// file, the list and the counts are the same.
-fn check_same_list(image: &Path, marks: &Marks, folder: &str, files: &[(&String, &Vec<u8>)]) {
-    let [off, on] = [false, true].map(|on| {
-        let _option = on.then(UnverifiedToo::on);
-        assert_eq!(api::snapshot().settings.unverified_too, on);
-        let shown = marks.open(image, Vec::new(), Vec::new());
-        let rows = shown.list(&shown.top()).unwrap();
-        for (id, want) in files {
-            match shown.read(id) {
-                Ok(read) => assert!(on && read == **want, "{id}, on: {on}"),
-                Err(e) => {
-                    let is = e.kind == Kind::Unverified && !e.unchecked;
-                    assert!(!on && is, "{id}, on: {on}: {e}");
-                }
+/// @image with @marks, nodes of @btree whose checksum alone is wrong: each of @files, an id and what it holds, opens
+/// under its own name and is right, without a warning; it is counted once, however often it is opened. The folder
+/// @folder asked for as a file is not.
+fn check_given(
+    image: &Path,
+    btree: Btree,
+    marks: &Marks,
+    folder: &str,
+    files: &[(&String, &Vec<u8>)],
+) {
+    let shown = marks.open(image, Vec::new(), Vec::new());
+    let rows = shown.list(&shown.top()).unwrap();
+    assert_eq!(roots(), std::slice::from_ref(&shown.root), "no other place");
+    let listed = || api::snapshot().disks[0].listed.expect("a list");
+    assert_eq!(told_of_opened(), None, "nothing opened yet");
+    let read = || {
+        for _ in 0..3 {
+            for (id, want) in files {
+                assert!(rows.iter().any(|row| row.1 == **id), "{id}: listed");
+                assert!(shown.read(id).unwrap() == **want, "{id}");
+                assert_eq!(shown.doubt(id), Some(DoubtKind::Unverified), "{id}");
             }
-            assert_eq!(shown.doubt(id), Some(DoubtKind::Unverified), "{id}");
         }
-        let mut asked = None;
-        let buttons = warned(|| asked = api::open(folder.to_string(), "r").err());
-        assert_eq!(
-            buttons,
-            [texts::SETTINGS],
-            "no warning, as it would not help"
-        );
-        let e = asked.expect("a folder is no file");
-        assert!(
-            !e.liftable && !e.msg.ends_with(texts::APP_TELLS_MORE),
-            "{e}"
-        );
-        let listed = api::snapshot().disks[0].listed;
-        let counts = listed.expect("a list").counts;
-        assert_eq!(counts.unverified.met, files.len() as u64);
-        assert_eq!(counts.damaged.met, 0);
-        let state = shown.state();
-        marks.assert_met(&shown);
-        shown.close();
-        (rows, e.kind, listed_of(listed), counts, state)
-    });
-    assert_eq!(off, on);
+        api::open(folder.to_string(), "r").expect_err("a folder is no file");
+    };
+    assert_eq!(warned(read), [texts::SETTINGS], "no warning");
+    let counts = listed().counts;
+    assert_eq!(counts.unverified.met, files.len() as u64, "each once");
+    assert_eq!((counts.damaged.met, counts.unread.met), (0, 0));
+    let mut told = format!(
+        "Part of the disk's index is damaged. {} files were opened that could not be checked",
+        files.len()
+    );
+    if btree != Btree::extents {
+        told += ", and files may be missing";
+    }
+    assert_eq!(told_of_opened(), Some(told + "."), "{}", marks.btree);
+    let list = listed_of(Some(listed()));
+    let is = |(what, kind, path): &(What, Kind, Option<String>)| {
+        (*what, *kind) == (What::File, Kind::Unverified) && path.is_some()
+    };
+    assert!(list.len() == files.len() && list.iter().all(is), "{list:?}");
+    assert_eq!(shown.state(), DiskState::DamageFound);
+    marks.assert_met(&shown);
+    shown.close();
 }
 
 /// What was refused since @before.
 fn refused_since(before: Refusals) -> Refusals {
     let after = api::snapshot().refused;
     Refusals {
-        unverified: after.unverified - before.unverified,
-        unchecked: after.unchecked - before.unchecked,
         damaged: after.damaged - before.damaged,
         ..after
     }
@@ -4199,74 +4343,32 @@ fn notified() -> Vec<String> {
     due.flat_map(|notice| notice.to_java()).collect()
 }
 
-/// The option switched while the file @id of @image, which holds @want, is open and cannot be verified, by
-/// this thread and then by another one.
-fn check_switched(image: &Path, marks: &Marks, id: &str, want: &[u8]) {
-    const SWITCHES: usize = 200;
+/// The file @id of @image, which holds @want and cannot be verified, opened again and again, by several threads too:
+/// no notification of it, one entry in the list, and no name in what a locked device may show.
+fn check_told_once(image: &Path, marks: &Marks, id: &str, want: &[u8]) {
     const OPENS: usize = 20;
-    // One that is held back comes within ten seconds; without that, when the limit is over.
-    const LIMIT: Duration = Duration::from_secs(60);
-    const IN_TIME: Duration = Duration::from_secs(30);
+    const THREADS: usize = 4;
     let shown = marks.open(image, Vec::new(), Vec::new());
     // So that the file's path is known.
     shown.list(&shown.top()).unwrap();
-    let open = || api::open(id.to_string(), "r");
-    let option = UnverifiedToo::on();
-    let handle = open().unwrap().handle;
-    let half = want.len() / 2;
-    let mut read = api::read(handle, 0, half).unwrap();
-    drop(option);
-    let e = open().unwrap_err();
-    assert_eq!(e.kind, Kind::Unverified);
-    assert!(e.msg.ends_with(texts::APP_TELLS_MORE), "{e}");
-    // Seen in the app, so that only what comes now has a notification.
-    api::front(true);
-    let mut said = notified();
-    api::front(false);
-    let buttons = warned(|| drop(open().unwrap_err()));
-    assert_eq!(buttons, [texts::OPEN_ANYWAY, texts::CANCEL]);
-    let refused = texts::NOTICE_UNVERIFIED_IS.to_string();
-    let first = notified();
-    assert!(first.contains(&refused), "{first:?}");
-    // Another one so soon after it is held back, and told later though nothing else happens.
-    drop(open().unwrap_err());
-    let soon = notified();
-    assert!(!soon.contains(&refused), "{soon:?}");
-    let asked = Instant::now();
-    let later = api::wait_for_notice(Some(LIMIT)).expect("the one held back");
-    let waited = asked.elapsed();
-    assert!(waited < IN_TIME, "told only after {waited:?}");
-    let later = later.to_java();
-    assert!(later.contains(&refused), "{later:?}");
-    // The disk's was given with the file in its count. A locked device may show them: no file is named.
+    // The disk's own notification.
+    let before = notified();
+    assert!(shown.read(id).unwrap() == want);
+    let told = told_of_opened();
+    std::thread::scope(|s| {
+        for _ in 0..THREADS {
+            s.spawn(|| (0..OPENS).for_each(|_| assert!(shown.read(id).unwrap() == want)));
+        }
+    });
+    assert_eq!(told_of_opened(), told, "once");
+    let after = notified();
+    assert_eq!(after, [""; 0], "after {before:?}");
     let list = listed_of(api::snapshot().disks[0].listed);
     let [(What::File, Kind::Unverified, Some(path))] = &list[..] else {
         panic!("{list:?}");
     };
     let name = path.rsplit('/').next().unwrap();
-    said.extend(first.into_iter().chain(soon).chain(later));
-    assert!(
-        said.iter().any(|text| text.contains(texts::SO_FAR)),
-        "{said:?}"
-    );
-    assert!(!said.iter().any(|text| text.contains(name)), "{said:?}");
-    read.extend(api::read(handle, half as u64, want.len()).unwrap());
-    assert!(read == want, "read on after the option was switched off");
-    api::release(handle).unwrap();
-
-    std::thread::scope(|s| {
-        s.spawn(|| (0..SWITCHES).for_each(|n| api::set_unverified_too(n % 2 == 0)));
-        for _ in 0..OPENS {
-            match shown.read(id) {
-                Ok(read) => assert!(read == want),
-                Err(e) => assert_eq!(e.kind, Kind::Unverified, "{e}"),
-            }
-        }
-    });
-    api::set_unverified_too(false);
-    assert_eq!(open().unwrap_err().kind, Kind::Unverified);
-    let list = listed_of(api::snapshot().disks[0].listed);
-    assert_eq!(list.len(), 1, "{list:?}");
+    assert!(!before.iter().any(|text| text.contains(name)), "{before:?}");
     marks.assert_met(&shown);
     shown.close();
 }
@@ -4313,7 +4415,7 @@ fn check_errors_option(image: &Path, bytes: &[u8], nodes: &[Node], base: &Tree) 
                 .unwrap_or_else(|e| panic!("{what}, errors={}: {e}", action.0));
             let dirs: Vec<_> = seen.tree.dirs.into_iter().collect();
             let files: Vec<_> = seen.tree.files.into_keys().collect();
-            let said = (dirs, files, seen.held, seen.errors, seen.damage);
+            let said = (dirs, files, seen.held, seen.given, seen.errors, seen.damage);
             let first = first.get_or_insert_with(|| said.clone());
             assert!(*first == said, "{what}, errors={}: {said:?}", action.0);
         }
@@ -4987,9 +5089,6 @@ fn check_cut_off(image: &Path, tree: &Path, dir: &Path) {
             Cut::Collapse | Cut::Shorten | Cut::Mark => {
                 assert_eq!(read.unwrap_err().kind, Kind::Damaged, "{cut:?}");
                 assert_eq!(shown.state(), DiskState::DamageFound, "{cut:?}");
-                let _option = UnverifiedToo::on();
-                let e = shown.read(&id).unwrap_err();
-                assert_eq!(e.kind, Kind::Damaged, "{cut:?}, unverified files too: {e}");
             }
         }
         let other = shown.id("random-1m.bin");
@@ -5006,13 +5105,12 @@ fn check_cut_off(image: &Path, tree: &Path, dir: &Path) {
     std::fs::remove_dir(dir).unwrap();
 }
 
-/// The file @id of @image, half moved, and the checksum alone wrong of the nodes among @reads that note it:
-/// with the option "Open unverified files too" it is damaged as before.
+/// The file @id of @image, half moved, and the checksum alone wrong of the nodes among @reads that note it: it is
+/// damaged as before.
 fn check_marked_ops(image: &Path, reads: &[u64], id: &str) {
     let bytes = std::fs::read(image).unwrap();
     let nodes = nodes(&bytes, reads);
     let marks = Marks::all(&bytes, &nodes, Btree::logged_ops);
-    let _option = UnverifiedToo::on();
     let shown = marks.open(image, Vec::new(), Vec::new());
     let e = shown.read(id).unwrap_err();
     assert_eq!(e.kind, Kind::Damaged, "{e}");
@@ -5081,7 +5179,7 @@ const SMALL: [&str; 4] = ["smoke", "compressed", "links", "encrypted"];
 /// Into how many parts the unreadable nodes of the unclean image go.
 const UNREAD_PARTS: usize = 8;
 /// How many parts there are, without those of [`SOUND_ENV`]: one that gets lost is noticed.
-const NR_PARTS: usize = 86;
+const NR_PARTS: usize = 83;
 /// How many parts run at a time unless `--jobs` says otherwise.
 const JOBS: usize = 4;
 
@@ -5157,11 +5255,9 @@ impl Total {
             *self.ends.entry(end).or_default() += n;
         }
         for (sum, more) in self.held.iter_mut().zip(&other.held) {
-            sum.wrong += more.wrong;
-            sum.failed += more.failed;
-            sum.right += more.right;
-            sum.unknown += more.unknown;
+            sum.add(more);
         }
+        self.given.add(&other.given);
     }
 
     /// The files held back as @kind.
@@ -5174,18 +5270,17 @@ impl Total {
 /// What the cases of the parts came to, those of each rule apart.
 #[derive(Default)]
 struct Totals {
-    /// In the smoke image; the same flips are in `allowed`.
+    /// In the smoke image.
     flips: Total,
     /// In the many image.
     late: Total,
     unread: Total,
-    allowed: Total,
     sums: Total,
 }
 
 impl Totals {
     /// Each with its name, and how a case of it must not end.
-    fn all(&mut self) -> [(&'static str, &mut Total, &'static [End]); 5] {
+    fn all(&mut self) -> [(&'static str, &mut Total, &'static [End]); 4] {
         const NEVER: &[End] = &[
             End::WrongFile,
             End::WrongSilent,
@@ -5196,23 +5291,21 @@ impl Totals {
             ("damaged", &mut self.flips, NEVER),
             ("damaged, many", &mut self.late, NEVER),
             ("sound, a read failed", &mut self.unread, NEVER),
-            (
-                "unverified files too",
-                &mut self.allowed,
-                &[End::WrongSilent, End::Crash],
-            ),
             ("checksum made again", &mut self.sums, &[End::Crash]),
         ]
     }
 
-    /// The numbers as lines, "NAME, tab, end or held, tab, numbers"; [`Totals::add_lines`] reads them.
+    /// The numbers as lines, "NAME, tab, end, held or given, tab, numbers"; [`Totals::add_lines`] reads them.
     fn lines(&mut self) -> String {
         let mut text = String::new();
         for (name, total, _) in self.all() {
             for (end, n) in &total.ends {
                 writeln!(text, "{name}\tend\t{}\t{n}", end_text(*end)).unwrap();
             }
-            for (kind, t) in HELD.iter().zip(&total.held) {
+            let held = HELD.iter().zip(&total.held);
+            let held = held.map(|(kind, t)| ("held", format!("{kind:?}"), t));
+            let given = ("given", "Unverified".to_string(), &total.given);
+            for (what, kind, t) in held.chain([given]) {
                 let Tally {
                     wrong,
                     failed,
@@ -5221,7 +5314,7 @@ impl Totals {
                 } = t;
                 writeln!(
                     text,
-                    "{name}\theld\t{kind:?}\t{wrong}\t{failed}\t{right}\t{unknown}"
+                    "{name}\t{what}\t{kind}\t{wrong}\t{failed}\t{right}\t{unknown}"
                 )
                 .unwrap();
             }
@@ -5238,13 +5331,17 @@ impl Totals {
                 let of = ENDS.iter().find(|end| end_text(**end) == fields[2]);
                 more.ends.insert(*of.expect("an end"), n(3));
             } else {
-                let of = HELD.iter().position(|k| format!("{k:?}") == fields[2]);
-                more.held[of.expect("a kind")] = Tally {
+                let tally = Tally {
                     wrong: n(3),
                     failed: n(4),
                     right: n(5),
                     unknown: n(6),
                 };
+                let of = HELD.iter().position(|k| format!("{k:?}") == fields[2]);
+                match fields[1] {
+                    "given" => more.given = tally,
+                    _ => more.held[of.expect("a kind")] = tally,
+                }
             }
             let mut all = self.all();
             let (_, total, _) = all
@@ -5365,15 +5462,6 @@ fn parts() -> Vec<Part> {
             },
         ));
         parts.push(part(
-            format!("option-{name}"),
-            LONG,
-            &["smoke"],
-            move |totals| {
-                let (path, flips) = (place("smoke").0, &smoke_flips(&mut Rng(0))[at]);
-                run_with_option(&flips.name, &path, &flips.flips, &mut totals.allowed);
-            },
-        ));
-        parts.push(part(
             format!("remade-{name}"),
             LONG,
             &["smoke"],
@@ -5381,7 +5469,7 @@ fn parts() -> Vec<Part> {
                 let (path, flips) = (place("smoke").0, &smoke_flips(&mut Rng(0))[at]);
                 let name = format!("{}, checksum made again", flips.name);
                 let sums = &mut totals.sums;
-                let (_, silent) = run(&name, &path, Rule::Damaged, &flips.remade, sums);
+                let silent = run(&name, &path, Rule::Damaged, &flips.remade, sums).silent;
                 assert!(within_limits(btree, &silent), "{name}: no limit named");
             },
         ));
@@ -5430,7 +5518,7 @@ fn parts() -> Vec<Part> {
             },
         ));
     }
-    parts.extend(each("unverified-too", &["smoke"], check_unverified_too));
+    parts.extend(each("unverified", &["smoke"], check_unverified));
     parts.extend(each("rescue", &["smoke", "links"], check_rescue));
     // These two want something that not each of the small images has, only one of them.
     for (name, check) in [
@@ -5823,7 +5911,6 @@ fn check_together(totals: &mut Totals) -> bool {
         flips,
         late,
         unread,
-        allowed,
         sums,
     } = totals;
     let mut good = true;
@@ -5831,13 +5918,9 @@ fn check_together(totals: &mut Totals) -> bool {
         println!("damage: FAIL: {what}");
         good = false;
     };
-    // The same flips with the option and without it.
-    let [off, on] = [&*flips, &*allowed].map(|total| total.held_back(Kind::Unverified));
     flips.add(late);
-    if on >= off {
-        fail(format!(
-            "held back as unverified: {on} with the option, {off} without"
-        ));
+    if flips.given.right == 0 {
+        fail("no file that cannot be verified was opened and right".to_string());
     }
     if unread.held_back(Kind::Unread) == 0 {
         fail("no file held back as unread".to_string());
@@ -5854,15 +5937,15 @@ fn check_together(totals: &mut Totals) -> bool {
     if !good {
         return false;
     }
-    println!("damage: unverified too: files held back as unverified: {off}, with the option {on}");
     for (what, total) in [
         ("damaged", &*flips),
         ("sound, a read failed", &*unread),
         ("checksum made again, not judged", &*sums),
     ] {
         println!(
-            "damage: files held back, {what}: ok: {}; wrong ones given out in {} cases",
+            "damage: files held back, {what}: ok: {}; {}; wrong ones that nothing was said of in {} cases",
             tallies_text(&total.held),
+            total.given.given_text(),
             total.of(End::WrongFile)
         );
     }
@@ -5931,11 +6014,6 @@ fn main() -> ExitCode {
     }
     if let Some(image) = std::env::var_os(RAW_ENV) {
         raw_child(Path::new(&image));
-        return ExitCode::SUCCESS;
-    }
-    if let Some(image) = std::env::var_os(OPTION_ENV) {
-        let _option = UnverifiedToo::on();
-        child(Path::new(&image));
         return ExitCode::SUCCESS;
     }
     if let Some(image) = std::env::var_os(CHILD_ENV) {

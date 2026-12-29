@@ -18,18 +18,18 @@ pub(crate) enum Pressed {
     Warning(Warning),
 }
 
-/// @later: the warnings that wait.
-pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: &[Warning]) -> Option<Pressed> {
+/// @later: the warning that waits, if there is one.
+pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: Option<Warning>) -> Option<Pressed> {
     if let Some(why) = &shown.stopped {
         card(ui, |ui| text(ui, why.as_str()));
         ui.add_space(GAP);
     }
     unsaved(ui, shown.unsaved);
     let mut pressed = None;
-    for which in to_tell(later) {
-        if refused(ui, which) {
-            pressed = Some(Pressed::Warning(which));
-        }
+    if let Some(which) = later
+        && refused(ui)
+    {
+        pressed = Some(Pressed::Warning(which));
     }
     for device in &shown.opening {
         card(ui, |ui| text(ui, texts::opening(device)));
@@ -61,22 +61,9 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: &[Warning]) -> Option<Pres
     pressed
 }
 
-/// Those of @later with a line of their own: of the two about files that cannot be verified, which have the
-/// same line, the one with something to decide.
-fn to_tell(later: &[Warning]) -> impl Iterator<Item = Warning> {
-    let first = |is: fn(&Warning) -> bool| later.iter().copied().find(is);
-    let unverified = first(|which| *which == Warning::Unverified)
-        .or_else(|| first(|which| matches!(which, Warning::Unchecked(_))));
-    let damaged = first(|which| matches!(which, Warning::Damaged(_)));
-    unverified.into_iter().chain(damaged)
-}
-
-/// That a file was refused, with a button to the warning @which; whether it was pressed.
-fn refused(ui: &mut Ui, which: Warning) -> bool {
-    let is = match which {
-        Warning::Unverified | Warning::Unchecked(_) => texts::REFUSED,
-        Warning::Damaged(_) | Warning::Rescue(_) => texts::REFUSED_NOT_WHOLE,
-    };
+/// That a file was refused, with a button to the warning about it; whether it was pressed.
+fn refused(ui: &mut Ui) -> bool {
+    let is = texts::REFUSED_NOT_WHOLE;
     let told = Line {
         weight: Weight::Attention,
         text: is.into(),

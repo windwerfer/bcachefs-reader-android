@@ -11,6 +11,7 @@ use abfs_ui::{Screens, Shown, texts};
 use abfs_ui_sim::{Device, Frame, samples};
 
 use super::*;
+use crate::rescue::Offer;
 use crate::settings::{Asked, Settings};
 use crate::state::{Access, Disk, DiskState};
 
@@ -342,20 +343,20 @@ fn what_android_says_of_the_window_is_in_the_next_frame() {
 
 #[test]
 fn the_text_is_as_large_as_the_system_has_it() {
-    let cancel = |text_scale| {
+    let close = |text_scale| {
         let mut seen = Seen::new("no-disk");
         seen.shown.text_scale = text_scale;
-        seen.screens.warn(abfs_ui::Warning::Unverified);
-        seen.place(texts::CANCEL)
+        seen.screens.warn(abfs_ui::Warning::Damaged(None));
+        seen.place(texts::CLOSE)
     };
-    let (usual, large) = (cancel(1.0), cancel(1.5));
+    let (usual, large) = (close(1.0), close(1.5));
     let at = large.center();
     assert!(usual.bottom() + 10.0 < at.y, "{usual:?} {large:?}");
     assert!(at.y < SIZE.y, "{large:?}");
     let mut test = Test::new();
     test.view.window = Window::new(DENSITY, 1.5, false, [0; 4]);
     test.settle();
-    test.snapshot.refused.unverified = 1;
+    test.snapshot.refused.damaged = 1;
     test.settle();
     assert!(is_warned(&test));
     test.tap(at);
@@ -790,7 +791,6 @@ fn java_gets_what_it_needs_for_each_action() {
         },
         Action::RescueAll { open: 1, all: true },
         Action::EndRescue(1),
-        Action::SetUnverifiedToo(true),
         Action::SetAppearance(abfs_ui::egui::ThemePreference::Dark),
     ] {
         assert_eq!(for_java(own, &snapshot), None);
@@ -806,7 +806,7 @@ fn the_user_is_asked_for_notifications_when_a_disk_is_there_until_there_is_an_an
     assert_eq!(test.view.waiting, None, "no disk");
     // The warning is to be read first.
     test.snapshot.disks = open_disk().disks;
-    test.snapshot.refused.unverified = 1;
+    test.snapshot.refused.damaged = 1;
     test.settle();
     assert_eq!(test.view.waiting, None);
     assert!(test.view.screen.back(), "the warning is open");
@@ -856,7 +856,7 @@ fn the_user_is_asked_for_notifications_when_a_disk_is_there_until_there_is_an_an
 fn a_file_refused_while_the_screen_rests_brings_the_warning() {
     let mut test = Test::new();
     test.settle();
-    test.snapshot.refused.unverified = 1;
+    test.snapshot.refused.damaged = 1;
     assert_eq!(test.due(), Next::Draw);
     test.settle();
     assert!(test.view.screen.back(), "the warning is open");
@@ -864,11 +864,25 @@ fn a_file_refused_while_the_screen_rests_brings_the_warning() {
     assert!(!test.view.screen.back(), "and comes once");
 }
 
-/// Where the warning has the button that allows such files.
-fn open_anyway() -> Pos2 {
-    let mut seen = Seen::new("no-disk");
-    seen.screens.warn(abfs_ui::Warning::Unverified);
-    seen.place(texts::OPEN_ANYWAY).center()
+/// A disk that can have the rescue, as the app tells of it.
+fn rescuable() -> Snapshot {
+    Snapshot {
+        rescues: vec![Offer {
+            root_id: "id".into(),
+            open: 1,
+            on: None,
+        }],
+        ..open_disk()
+    }
+}
+
+/// Where the warning before the rescue has the button that begins it.
+fn begins_the_rescue() -> Pos2 {
+    let mut test = Test::new();
+    test.snapshot = rescuable();
+    test.view.screen.warn(abfs_ui::Warning::Rescue(1));
+    test.settle();
+    middle(&test.view.watch.screen, texts::SHOW_RESCUED)
 }
 
 /// Whether a warning is open.
@@ -878,12 +892,13 @@ fn is_warned(test: &Test) -> bool {
 
 #[test]
 fn a_tap_right_after_the_warning_came_does_not_answer_it() {
-    let at = open_anyway();
+    let at = begins_the_rescue();
     // Drawn on, on a new context, or on one whose first frame fails.
     for (new_context, fails) in [(false, 0), (true, 0), (true, 1)] {
         let mut test = Test::new();
+        test.snapshot = rescuable();
         test.settle();
-        test.snapshot.refused.unverified = 1;
+        test.view.screen.warn(abfs_ui::Warning::Rescue(1));
         if new_context {
             test.view
                 .created(Box::new(Fake(Arc::clone(&test.told))), FONT.to_vec());
@@ -908,23 +923,23 @@ fn a_tap_right_after_the_warning_came_does_not_answer_it() {
 #[test]
 fn touches_that_waited_for_a_new_context_do_not_answer_a_warning_that_comes_with_it() {
     let mut seen = Seen::new("no-disk");
-    seen.screens.warn(abfs_ui::Warning::Unverified);
-    let cancel = seen.place(texts::CANCEL).center();
+    seen.screens.warn(abfs_ui::Warning::Damaged(None));
+    let close = seen.place(texts::CLOSE).center();
     let mut test = Test::new();
     test.settle();
     // New, then one that was open for long before the context was lost.
-    test.snapshot.refused.unverified = 1;
+    test.snapshot.refused.damaged = 1;
     for _ in 0..2 {
         test.view
             .created(Box::new(Fake(Arc::clone(&test.told))), FONT.to_vec());
-        test.touch(DOWN, cancel);
-        test.touch(UP, cancel);
+        test.touch(DOWN, close);
+        test.touch(UP, close);
         test.settle();
         assert!(is_warned(&test));
         test.now += 5.0;
         test.settle();
     }
-    test.tap(cancel);
+    test.tap(close);
     assert!(!is_warned(&test), "a tap on what is seen does");
 }
 
@@ -960,6 +975,21 @@ fn once_drawing_failed_the_text_is_shown_and_the_engine_goes_on() {
     assert_eq!(ui.due(), Next::Text);
 }
 
+/// The middle of the control @name in the @line for the script, as that finds it.
+fn middle(line: &str, name: &str) -> Pos2 {
+    let mut controls = line.split(" | ").skip(1);
+    let place = controls.find_map(|c| c.strip_prefix(name)?.strip_prefix(" @"));
+    let place = place.unwrap_or_else(|| panic!("no {name} in {line}"));
+    let sides = place.split(' ').next().expect("a place").split(',');
+    let sides: Vec<f32> = sides.map(|side| side.parse().expect("a number")).collect();
+    let [left, top, right, bottom] = sides[..] else {
+        panic!("{place}");
+    };
+    assert!(left >= 0.0 && right <= 720.0 && top >= 0.0, "{place}");
+    // In points, as `Test::tap` takes it.
+    pos2(left + right, top + bottom) / (2.0 * DENSITY)
+}
+
 #[test]
 fn the_smoke_script_is_told_where_to_tap() {
     let mut test = Test::new();
@@ -968,7 +998,7 @@ fn the_smoke_script_is_told_where_to_tap() {
     test.settle();
     let first = test.view.watch.screen.clone();
     let state = "ui-smoke: screen size=720x1480 area=0,40,720,1400 density=2.00 text=1.25 night=1 dark=1 \
-        unverified=off opening=0 failed=0 stopped=0 disks=id:open:NoDamageRecorded | ";
+        opening=0 failed=0 stopped=0 disks=id:open:NoDamageRecorded | ";
     assert!(first.starts_with(state), "{first}");
     assert!(!first.contains("Backup"), "{first}");
     let names = |line: &str| -> Vec<String> {
@@ -977,40 +1007,27 @@ fn the_smoke_script_is_told_where_to_tap() {
         names.collect()
     };
     assert_eq!(names(&first), [texts::SETTINGS, texts::OPEN_FILES]);
-    // The middle of a control, as the script finds it.
-    let middle = |line: &str, name: &str| {
-        let mut controls = line.split(" | ").skip(1);
-        let place = controls.find_map(|c| c.strip_prefix(name)?.strip_prefix(" @"));
-        let place = place.unwrap_or_else(|| panic!("no {name} in {line}"));
-        let sides = place.split(' ').next().expect("a place").split(',');
-        let sides: Vec<f32> = sides.map(|side| side.parse().expect("a number")).collect();
-        let [left, top, right, bottom] = sides[..] else {
-            panic!("{place}");
-        };
-        assert!(left >= 0.0 && right <= 720.0 && top >= 40.0, "{place}");
-        // In points, as `Test::tap` takes it.
-        pos2(left + right, top + bottom) / (2.0 * DENSITY)
-    };
     test.tap(middle(&first, texts::OPEN_FILES));
     assert_eq!(test.view.waiting.take().expect("for Java")[0], "files");
     test.tap(middle(&first, texts::SETTINGS));
     let settings = test.view.watch.screen.clone();
-    assert_eq!(names(&settings)[..2], [texts::BACK, texts::UNVERIFIED_TOO]);
-    let option = settings.split(" | ").nth(2).expect("the option");
-    assert!(option.ends_with(" off"), "{option}");
+    assert_eq!(names(&settings)[..2], [texts::BACK, texts::AS_THE_SYSTEM]);
+    let dark = settings.split(" | ").find(|c| c.starts_with(texts::DARK));
+    assert!(dark.is_some_and(|c| c.ends_with(" off")), "{settings}");
     assert!(names(&settings).contains(&texts::SHARE.to_string()));
-    // The warning's button is not to be pressed at first.
-    test.snapshot.refused.unverified = 1;
+    // The button that begins the rescue is not to be pressed at first.
+    test.snapshot = rescuable();
+    test.view.screen.warn(abfs_ui::Warning::Rescue(1));
     test.draw().expect("drawn");
     test.draw().expect("drawn");
     let warning = test.view.watch.screen.clone();
-    assert_eq!(names(&warning), [texts::OPEN_ANYWAY, texts::CANCEL]);
-    let anyway = |line: &str| line.split(" | ").nth(1).map(|c| c.ends_with(" disabled"));
-    assert_eq!(anyway(&warning), Some(true), "{warning}");
+    assert_eq!(names(&warning), [texts::SHOW_RESCUED, texts::CANCEL]);
+    let disabled = |line: &str| line.split(" | ").nth(1).map(|c| c.ends_with(" disabled"));
+    assert_eq!(disabled(&warning), Some(true), "{warning}");
     test.now += 2.0;
     test.settle();
     let later = test.view.watch.screen.clone();
-    assert_eq!(anyway(&later), Some(false), "{later}");
+    assert_eq!(disabled(&later), Some(false), "{later}");
 }
 
 #[test]

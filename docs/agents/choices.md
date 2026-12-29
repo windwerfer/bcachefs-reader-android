@@ -5,6 +5,21 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-29: files that cannot be verified open (session verify, G38)
+
+- **A file with something unread and something unverified on its way counts as unread,** and is refused. Before, "unverified" was the worse
+  of the two; now that it opens, that order would have opened a file of which a part could not be read.
+- **"Files may be missing" is said** if a node of the entries or of the inodes failed its checks or makes no sense, or if a folder was
+  listed in part because of damage. Not for the journal, the snapshots, the subvolumes or a failed read: there the damaged part is no list of
+  names or files. Once said it stays for that disk's list, as its counts do.
+- **The worst that was met of a file counts.** One that was opened unverified and whose read then failed is counted as not completely read or
+  damaged, and leaves the number in the sentence: each file is in one count.
+- **The sentence is on the screen, in the plain text and in the report, not in the notification,** which has room for the counts only and
+  would have to be given anew for each file. On the page of the list the same files are one more count, after the others.
+- **A file that cannot be verified and turns out to be no file, or not there, gives its own error** and is not counted: it was not opened.
+- **An older settings file is known by its whole text,** with the line of the option on or off, as every other one: no reader that skips
+  lines it does not know. It keeps "version 1"; the line goes with the next change of a setting.
+
 ## 2026-12-28: partitions-p2, after a review (G27)
 
 - **An older bcachefs on the whole disk below a newer table without bcachefs opens, always with a warning:** it is read-only, and may be what

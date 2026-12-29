@@ -56,13 +56,12 @@ use with the USB OTG MVP (roadmap goal 5).
 - A second root, "Rescue: TITLE", behind the disk's own, only while the user has it on in our app. It can be on only for an open disk of
   which damage is known or not everything could be read. It goes when the disk is closed or unplugged and is never kept.
 - Its root id is `UUID:zeroes`, its document ids `UUID:zeroes:NAMED:subvol:inum`: `zeroes` is how a file is rescued, NAMED (`folder`,
-  `whole`, `unverified`, `incomplete`) as what the document was listed, which decides how it is read. No id of one place is found in, or a
+  `whole`, `incomplete`) as what the document was listed, which decides how it is read. No id of one place is found in, or a
   child in, the other. While the place is off its ids throw `FileNotFoundException`. The disk's own root refuses what it refused before.
-- It lists every folder, and of the files only those known to be damaged, unread or unverified; with "all files" also the others. A warning
+- It lists every folder, and of the files only those known to be damaged or unread; with "all files" also the others. A warning
   above each folder says so. A listing leaves out what the normal one does.
 - `NAME.incomplete`, of the type `application/octet-stream`: a damaged or unread file. What cannot be had is zeroes at its place, at the
-  full size. `STEM.unverified.EXT`, of its own type: a file that cannot be verified, but in which no loss could go unnoticed; read as it is,
-  an error where a checksum is wrong. A file with its own name: nothing is known to be wrong; a wrong checksum is an error. A name is cut
+  full size. A file with its own name: nothing is known to be wrong, or it cannot be verified; a wrong checksum is an error. A name is cut
   before these words to stay within 255 bytes. Two files of a folder that would be called the same have their inode's number before the word
   (`NAME.4099.incomplete`).
 - A file that could not be judged is `incomplete`, and the warning says so: no answer of the device, or 10 s of judging in this listing.
@@ -81,15 +80,14 @@ use with the USB OTG MVP (roadmap goal 5).
 
 ## Failure
 
-- `openDocument` of a file that cannot be trusted throws `FileNotFoundException`: no descriptor, no byte, but in the rescue place, whose
-  names say what a file is. Its message starts with why: `Damaged` (something of the file is missing or wrong), `Unverified` (it looks
-  whole, but metadata on the way to it failed its checksum and has no good copy) or `Unread` (that metadata could not be read; the disk may
-  be sound). If the option below would open the file, or a loss in it could not be noticed, that of `Unverified` ends with the name of our
-  app, as do those of a file that is `Damaged` or `Unread`: it has a warning about such files, over its screen, or behind a button on its
-  first screen once the user has closed one. While the app is not on the screen a notification leads to that warning; it names no file. A wrong checksum in the file's data is found only by reading it, and fails that read. One
-  exception in the disk's own root, off unless the user has allowed it: with the option "Open unverified files too" a file refused as
-  `Unverified` opens under its own name, unless a loss in it could not be noticed; one that is `Damaged` or `Unread` never does. A file that
-  is open keeps to the option as it was at its open: it has to be opened again. A read that fails is an error with it too.
+- `openDocument` of a file that is damaged or could not be read throws `FileNotFoundException`: no descriptor, no byte, but in the rescue
+  place, whose names say what a file is. Its message starts with why: `Damaged` (something of the file is missing or wrong) or `Unread`
+  (metadata on the way to it could not be read; the disk may be sound). It ends with the name of our app, which has a warning about such
+  files, over its screen, or behind a button on its first screen once the user has closed one. While the app is not on the screen a
+  notification leads to that warning; it names no file. A wrong checksum in the file's data is found only by reading it, and fails that read.
+- A file that cannot be verified (it looks whole, but metadata on the way to it failed its checksum and has no good copy) opens under its
+  own name, also if a loss in it could not be noticed. The reading app is not told. Our app says beside the disk, once, how many such files
+  were opened, and that files may be missing if what is damaged is a folder's list or the list of files; its list names them.
 - An entry that cannot be read, or whose row cannot be made, because of damage or a failed read is left out of its folder's listing, and
   logged; the other entries are listed, also those behind a part of the folder that cannot be read. The listing fails only if nothing of the
   folder can be read, or if the whole device fails.
@@ -115,7 +113,7 @@ and checks the unplugged and the locked (encrypted) root and closed roots' docum
 a handle of the first open fails, the same id opens anew; on the links image (`make-test-image.sh --kind links`) each symlink to a directory
 (direct, chained, to the root) by its target's id and children, and the broken, escaping, absolute and looping ones left out. Unit tests in
 `registry.rs` cover hard links and a loop, in `resolve.rs` the symlink rules. `tools/app/rust/tests/damage.rs` checks on damaged images that
-no file is opened that cannot be trusted, that a listing which is wrong has its warning and the summary its word, that a sound disk has
+no file is opened that is damaged or unread, that each one opened without being verified is counted and listed, that a listing which is wrong has its warning and the summary its word, that a sound disk has
 neither, and that a change is told once. `scripts/android-build.sh` checks that both APKs' manifests guard the provider with
 `MANAGE_DOCUMENTS` and runs Android lint.
 
@@ -130,6 +128,7 @@ anew and its bytes match the manifest. What has run is in [works](../works.md).
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-29 | files that cannot be verified open, and it is said once (owner, 2026-12-29) | *Failure*: `Unverified` is no refusal any more, the option is gone; *The rescue place*: no `STEM.unverified.EXT` |
 | 2026-12-25 | a notification leads to the warning (owner, 2026-12-24; plan-damage D9) | *Failure*: a refused file |
 | 2026-12-25 | rescue on request, `NAME.incomplete` (owner, 2026-12-23, R4 and R6; plan-damage D8) | *The rescue place* (new); *Roots*, *Failure*: what it changes there |
 | 2026-12-25 | a damaged folder opens (owner, 2026-12-22; plan-damage D5 and section 7) | *Roots*: the summary; *Failure*: a folder listed in part, the warning on a listing, when a change is told; *Checks*: the damage test |
