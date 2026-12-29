@@ -26,23 +26,28 @@
 #               changed, one removed and one made; and 1100 empty subvolumes in subvolumes/
 #   usb-stick   the smoke tree and a large file: OUTDIR/tree and usb-stick.manifest are what the
 #               owner puts on the test stick (docs/usb-stick.md); this script writes only files
-# usage: scripts/make-test-image.sh [--kind KIND] [OUTDIR]
-#        (KIND defaults to smoke, OUTDIR to $ABFS/images/KIND; ABFS defaults to /var/tmp/abfs)
+# usage: scripts/make-test-image.sh [--kind KIND] [--uuid UUID] [OUTDIR]
+#        (KIND defaults to smoke, UUID to one for all images, OUTDIR to $ABFS/images/KIND; ABFS defaults to
+#        /var/tmp/abfs)
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/lib.sh
 . "$ROOT/scripts/lib.sh"
-USAGE="usage: scripts/make-test-image.sh [--kind KIND] [OUTDIR]"
+USAGE="usage: scripts/make-test-image.sh [--kind KIND] [--uuid UUID] [OUTDIR]"
 KIND=smoke
-if [[ "${1-}" = --kind ]]; then
+UUID=8a3c1e52-6b0d-4c3f-9f1e-0123456789ab
+while [[ "${1-}" = --* ]]; do
   [[ $# -ge 2 ]] || { echo "$USAGE" >&2; exit 2; }
-  KIND=$2
+  case $1 in
+    --kind) KIND=$2 ;;
+    --uuid) UUID=$2 ;;
+    *) echo "$USAGE" >&2; exit 2 ;;
+  esac
   shift 2
-fi
+done
 [[ $# -le 1 ]] || { echo "$USAGE" >&2; exit 2; }
 OUT=${1:-$ABFS/images/$KIND}
 IMAGE_MIB=64
-UUID=8a3c1e52-6b0d-4c3f-9f1e-0123456789ab
 LABEL=abfs-$KIND
 # What each kind adds to the smoke tree (the Python below), and its format options.
 case "$KIND" in
