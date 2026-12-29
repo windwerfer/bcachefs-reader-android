@@ -167,6 +167,7 @@ final class UsbVolumes {
                         openDevice(app, device);
                     } else if (isAttached(app, name)) {
                         REFUSED.add(name);
+                        tellWaiting(app, false);
                         change(() -> notOpened(name, false));
                     }
                 } else {
@@ -224,7 +225,7 @@ final class UsbVolumes {
     }
 
     /** As {@link #waiting}. Main thread. */
-    private static void tellWaiting(Context app, boolean opened) {
+    static void tellWaiting(Context app, boolean opened) {
         UsbManager manager = app.getSystemService(UsbManager.class);
         if (manager == null) {
             return;

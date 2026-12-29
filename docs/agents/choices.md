@@ -5,6 +5,13 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-29: the app is quiet at a plug-in, after a review (session quiet, G41)
+
+- **A stick that Android's own pop-up was about, and that was not opened, has a card** ("This stick is not open"). The pop-up is a window of Android over the app, so the app is resumed when it
+  closes: the list that Java gives then shows the card, not the one at the plug-in. If no pop-up comes at all, the card waits for the next time the app is resumed.
+- **A refusal takes the stick out by the list,** given at once, not by `notOpened`, which can come late.
+- **The slots of a card reader count as one device** when it is asked whether all that is plugged in is in Android's list. A slot whose port is not known counts for itself, as before.
+
 ## 2026-12-29: the app is quiet at a plug-in (session quiet, G41)
 
 - **Rust decides when the user is asked, Java asks.** Java names the sticks without a permission; the answer comes over `DiskService.notice`, as "open" does. The same way carries the switch, so

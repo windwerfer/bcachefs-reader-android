@@ -173,8 +173,8 @@ impl Env {
         unsafe { from_java(self.0, s, what) }.map_err(|e| AppError::new(kind, e))
     }
 
-    /// The projection @arr: None if null.
-    fn strings(&self, arr: jobjectArray) -> Jni<Result<Option<Vec<String>>>> {
+    /// The texts @arr, each @what in errors: None if null.
+    fn strings(&self, arr: jobjectArray, what: &str) -> Jni<Result<Option<Vec<String>>>> {
         if arr.is_null() {
             return Ok(Ok(None));
         }
@@ -185,10 +185,10 @@ impl Env {
             // SAFETY: @i is below the array's length.
             let s = unsafe { (self.f().GetObjectArrayElement)(self.0, arr, i) };
             self.check()?;
-            let column = self.rust_string(s, "projection column", Kind::Unsupported);
+            let text = self.rust_string(s, what, Kind::Unsupported);
             self.drop_local(s);
-            match column {
-                Ok(c) => out.push(c),
+            match text {
+                Ok(text) => out.push(text),
                 Err(e) => return Ok(Err(e)),
             }
         }
@@ -493,7 +493,7 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolume
 ) {
     abfs_android_glue::start(TAG);
     let env = Env(env);
-    let Ok(devices) = env.strings(devices) else {
+    let Ok(devices) = env.strings(devices, "USB device name") else {
         return env.clear("waiting");
     };
     let told = devices.and_then(|devices| {
@@ -737,7 +737,7 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_Provider_
 ) -> jobject {
     abfs_android_glue::start(TAG);
     let env = Env(env);
-    let Ok(projection) = env.strings(projection) else {
+    let Ok(projection) = env.strings(projection, "projection column") else {
         return ptr::null_mut();
     };
     let table = projection.and_then(|p| caught(|| api::roots(p)));
@@ -752,7 +752,7 @@ fn query(
     projection: jobjectArray,
     call: fn(String, Option<Vec<String>>) -> Result<Table>,
 ) -> jobject {
-    let Ok(projection) = env.strings(projection) else {
+    let Ok(projection) = env.strings(projection, "projection column") else {
         return ptr::null_mut();
     };
     let table = env

@@ -840,6 +840,7 @@ fn the_user_is_asked_for_notifications_when_a_disk_is_there_until_there_is_an_an
         (Reader::NotKnown, false),
         (Reader::Unfinished, false),
         (Reader::App, false),
+        (Reader::Offered, false),
         (Reader::Nobody, true),
     ] {
         let mut test = Test::new();

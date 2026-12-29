@@ -643,5 +643,5 @@ Withdrawn: it concerned tooling outside this repository.
   - a stick without a driver is not in Android's list. The app leaves its stick so when it is ended, and opens it at the next start, as the permission lasts until the unplug. If the
     permission is lost too, as after a new installation, the stick has to be plugged in again;
   - the user can have the app opened without a question by "always" in Android's own pop-up; what becomes of that when the switch is turned off was not looked at.
-- To see on the tablet: whether the plug-in reaches the app while it is open (Android's broadcast, read in its source as sent to every app that listens); that the pop-up is gone, and comes with the
+- To see on the tablet: with the switch on and the app open, whether "This stick is not open" comes when Android's pop-up is closed, and not before; whether the plug-in reaches the app while it is open (Android's broadcast, read in its source as sent to every app that listens); that the pop-up is gone, and comes with the
   switch; and whether the permission has to be given at each plug-in (supposed: yes).

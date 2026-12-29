@@ -38,6 +38,7 @@ impl One {
     fn left_to_the_offer(device: &str, clock: Clock) -> One {
         let mut one = One::new(device, clock);
         one.asked = true;
+        one.reader = Reader::Offered;
         one.history.close();
         one
     }
@@ -107,8 +108,9 @@ impl Plugged {
     };
 
     /// @devices are those that are there and not allowed. @opened: the user has come to the app, which begins anew with
-    /// each that was decided. Else one was plugged in or out: a new one is left to Android's own question if that is
-    /// @offered.
+    /// each that was decided. Else one was plugged in or out, or refused, or the app is in front of another window again: a
+    /// new one is left to Android's own question if that is @offered, and shown the next time, as that window was the
+    /// question.
     pub fn tell(&mut self, devices: &[String], opened: bool, offered: bool, clock: Clock) {
         self.all.retain(|one| devices.contains(&one.device));
         for device in devices {
@@ -116,6 +118,7 @@ impl Plugged {
                 Some(one) if opened && (one.asked || one.history.is_closed()) => {
                     *one = One::new(device, clock);
                 }
+                Some(one) if one.reader == Reader::Offered => one.asked = false,
                 Some(_) => {}
                 None if opened || !offered => self.all.push(One::new(device, clock)),
                 None => self.all.push(One::left_to_the_offer(device, clock)),
@@ -392,7 +395,10 @@ mod tests {
         let mut test = Test::opened(&[]);
         test.tell(&[STICK], false, true);
         assert!(test.look(&free, MINUTE).is_empty());
-        assert!(test.readers().is_empty(), "nor is anything said");
+        assert!(test.readers().is_empty(), "nor is anything said yet");
+        test.tell(&[STICK], false, true);
+        assert_eq!(test.readers(), [Reader::Offered], "it was closed");
+        assert!(test.look(&free, MINUTE).is_empty(), "no second question");
         test.tell(&[STICK], true, true);
         assert_eq!(test.look(&free, MINUTE), [STICK], "the user came for it");
         test.tell(&[], false, true);
@@ -467,6 +473,14 @@ mod tests {
 
     #[test]
     fn the_slots_of_a_card_reader_are_one_stick() {
+        // Two slots do not stand for a second stick that Android has not listed yet.
+        let both = [STICK, OTHER];
+        let slots = word(&[("1-1", &[]), ("1-1", &[])], &both);
+        let mut test = Test::opened(&both);
+        assert!(test.look(&slots, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::NotKnown; 2]);
+        let all = word(&[("1-1", &[]), ("1-1", &[]), ("1-2", &[])], &both);
+        assert_eq!(test.look(&all, MINUTE), both);
         let slots = word(&[("1-1", &[]), ("1-1", &[OPEN])], &[STICK]);
         let mut test = Test::opened(&[STICK]);
         assert!(test.look(&slots, MINUTE).is_empty());

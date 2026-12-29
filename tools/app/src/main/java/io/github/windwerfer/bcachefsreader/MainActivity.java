@@ -85,6 +85,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Android's own question for a stick may have been closed.
+        UsbVolumes.tellWaiting(this, false);
         refresh();
     }
 

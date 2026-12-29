@@ -207,6 +207,10 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             stick(texts::STICK_LEFT, texts::STICK_NOT_TOUCHED.into()),
         ),
         (
+            "stick-not-open",
+            stick(texts::STICK_NOT_OPEN, texts::STICK_OPEN_IT.into()),
+        ),
+        (
             "stick-waits",
             stick(texts::STICK_WAITS, texts::STICK_CHECKED.into()),
         ),
