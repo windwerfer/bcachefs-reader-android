@@ -5,6 +5,17 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-29: the messages assume a healthy disk (session verify, after the owner's decision of the day)
+
+It replaces what the section below says of the same messages.
+
+- **Forms the decision does not give:** "At least one file was damaged." of a disk that is closed or unplugged; "At least 3 files damaged." with a
+  capital letter, as it begins the line now; "3 folders not completely read".
+- **A disk whose last changes are lost is not one that could not be read:** its state stays, nothing stands beside its name, and above its
+  folders in other apps "The last changes were cut off and are lost." stands for that. Its files are held back as before (G38).
+- **"It is reading normally."** is not said beside lost changes.
+- **"Files may be missing"** is left out of the disk's sentence if the folder's says it. After "1 entry of this folder is not shown ..." it stays.
+
 ## 2026-12-29: nine messages (session verify, after the owner's decision of the day)
 
 - **"Part of the disk's index is damaged" on the first screen, in the text and in the notification takes the place of "Damage found while

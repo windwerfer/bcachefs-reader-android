@@ -1890,7 +1890,8 @@ fn check_journal_hole(image: &Path, journal: &[Entry]) {
         ];
         let shown = open_own(image, gone.clone().chain(more).collect(), Vec::new());
         let saved = flush && !torn;
-        let state = [DiskState::NoDamageRecorded, DiskState::Unread][usize::from(saved)];
+        // Nothing failed to be read.
+        let state = DiskState::NoDamageRecorded;
         assert_eq!(shown.state(), state, "flushed {flush}, torn {torn}");
         assert_eq!(shown.cut_off(), saved, "flushed {flush}, torn {torn}");
         shown.close();
@@ -2351,7 +2352,7 @@ fn check_never_shown(image: &Path, reads: &[u64]) {
     let want = format!(
         "{} {}",
         texts::left_out(None, true),
-        texts::index_damaged(false, true)
+        texts::index_damaged(false, false)
     );
     assert_eq!(warning, Some(want));
     marks.assert_met(&shown);
@@ -2405,7 +2406,7 @@ fn check_data_alone(image: &Path, bytes: &[u8], nodes: &[Node]) {
         for folder in [shown.top(), shown.id("nested")] {
             let warning = shown.warning(&folder).expect("a warning");
             let want = if what == "recorded" {
-                "Damage was recorded on this disk earlier. Nothing wrong was found so far."
+                "Damage was recorded on this disk earlier. It is reading normally."
             } else {
                 "Part of the disk's index is damaged"
             };
@@ -2616,7 +2617,7 @@ fn check_gap(image: &Path, bytes: &[u8], nodes: &[Node]) {
         let want = format!(
             "{} {}",
             texts::left_out(None, false),
-            texts::part_unread(true)
+            texts::part_unread(false)
         );
         assert_eq!(shown.warning(id), Some(want), "{bad:?}");
         assert_eq!(shown.doubt(id), Some(DoubtKind::Unread), "{bad:?}");
@@ -2702,7 +2703,7 @@ fn check_strays(small: &[(PathBuf, Vec<u64>)]) {
         let warning = format!(
             "{} {}",
             texts::left_out(None, true),
-            texts::index_damaged(false, true)
+            texts::index_damaged(false, false)
         );
         assert_eq!(shown.warning(&top), Some(warning), "{what}");
         assert_eq!(shown.doubt(&top), Some(DoubtKind::Damaged), "{what}");
@@ -4804,11 +4805,9 @@ fn check_pulled_twice(image: &Path, copy: &Path) {
     let later = entries.iter().filter(|e| e.seq > first);
     patches.extend(later.map(|e| (e.at as u64, vec![0; e.len])));
     let shown = open_own(copy, patches, Vec::new());
-    assert_eq!(
-        shown.state(),
-        DiskState::Unread,
-        "a whole flush that was given up"
-    );
+    let (state, cut_off) = (shown.state(), shown.cut_off());
+    let want = (DiskState::NoDamageRecorded, true);
+    assert_eq!((state, cut_off), want, "a whole flush that was given up");
     shown.close();
 
     // The stick pulled out at the first read of the second try: that is told.
@@ -4909,29 +4908,21 @@ fn check_marked_clean(image: &Path, copy: &Path) {
     );
     let gone = |from: usize| later[from..].iter().map(|e| (e.at as u64, vec![0; e.len]));
     let torn = (later[1].at as u64, vec![lost[later[1].at] ^ 1]);
-    for (what, patches, state) in [
-        (
-            "what was saved after the mark",
-            Vec::new(),
-            DiskState::Unread,
-        ),
-        (
-            "the first entry after it",
-            gone(1).collect(),
-            DiskState::NoDamageRecorded,
-        ),
-        (
-            "a torn one",
-            gone(2).chain([torn]).collect(),
-            DiskState::NoDamageRecorded,
-        ),
+    for (what, patches, cut_off) in [
+        ("what was saved after the mark", Vec::new(), true),
+        ("the first entry after it", gone(1).collect(), false),
+        ("a torn one", gone(2).chain([torn]).collect(), false),
     ] {
         let shown = open_own(copy, patches, Vec::new());
-        assert_eq!(shown.state(), state, "{what}");
+        // Nothing failed to be read, and beside its name nothing is said.
+        assert_eq!(shown.state(), DiskState::NoDamageRecorded, "{what}");
         let warning = shown.warning(&shown.top());
-        let unread = warning.is_some_and(|w| w.contains(PART_UNREAD));
-        assert_eq!(unread, state == DiskState::Unread, "{what}");
-        assert_eq!(shown.cut_off(), state == DiskState::Unread, "{what}");
+        let want = cut_off.then(|| texts::CUT_OFF.to_string());
+        assert_eq!(warning, want, "{what}");
+        assert!(!api::status().contains(PART_UNREAD), "{what}");
+        let beside = summary().expect("a root");
+        assert!(!beside.contains(texts::ROOT_UNREAD), "{what}: {beside}");
+        assert_eq!(shown.cut_off(), cut_off, "{what}");
         shown.close();
     }
     // Closed properly, and a block that cannot be read: at a place looked at, or at the one after these.
@@ -5029,16 +5020,21 @@ fn check_long_journal(image: &Path, copy: &Path) {
         shown.close();
         (warning, state, size)
     };
-    let unread =
-        |(warning, state, size): (Option<String>, DiskState, Option<Result<u64, AppError>>)| {
-            assert!(
-                warning.as_ref().is_some_and(|w| w.contains(PART_UNREAD)),
-                "{warning:?}"
-            );
-            assert_eq!(state, DiskState::Unread);
-            let refused = size.is_none_or(|size| size.is_err_and(|e| e.kind == Kind::Unread));
-            assert!(refused, "the file of an older state is given out");
-        };
+    // An older state: as a read failed, or @cut_off, which is known only if none did.
+    let older = |cut_off: bool,
+                 (warning, state, size): (
+        Option<String>,
+        DiskState,
+        Option<Result<u64, AppError>>,
+    )| {
+        let warning = warning.expect("a warning");
+        assert_eq!(warning.contains(PART_UNREAD), !cut_off, "{warning}");
+        assert_eq!(warning.contains(texts::CUT_OFF), cut_off, "{warning}");
+        let states = [DiskState::Unread, DiskState::NoDamageRecorded];
+        assert_eq!(state, states[usize::from(cut_off)]);
+        let refused = size.is_none_or(|size| size.is_err_and(|e| e.kind == Kind::Unread));
+        assert!(refused, "the file of an older state is given out");
+    };
 
     let (warning, state, size) = open(Vec::new(), Vec::new());
     assert_eq!((warning, state), (None, DiskState::NoDamageRecorded));
@@ -5082,10 +5078,13 @@ fn check_long_journal(image: &Path, copy: &Path) {
         .collect();
     assert!(wrong.is_empty(), "not shown as they are: {wrong:?}");
     // The same place, but flushed: then what the empty bucket had was saved too.
-    unread(open(
-        vec![(at(2), entry_after(&entry, 2, true, false))],
-        Vec::new(),
-    ));
+    older(
+        true,
+        open(
+            vec![(at(2), entry_after(&entry, 2, true, false))],
+            Vec::new(),
+        ),
+    );
 
     let mut told = 0;
     let holes: Vec<usize> = used.into_iter().filter(|i| *i != newest).collect();
@@ -5105,8 +5104,8 @@ fn check_long_journal(image: &Path, copy: &Path) {
                         "bucket {hole}"
                     );
                 }
-                (Some(warning), ..) if warning.contains(PART_UNREAD) => {
-                    unread(shown);
+                (Some(warning), ..) if warning.contains(texts::CUT_OFF) => {
+                    older(true, shown);
                     told += 1;
                 }
                 (Some(_), state, _) => assert_eq!(*state, DiskState::IndexDamaged, "bucket {hole}"),
@@ -5116,13 +5115,19 @@ fn check_long_journal(image: &Path, copy: &Path) {
     assert!(told > 0, "no hole of {buckets:?} led to an older state");
     // The newest entries may be in a bucket that cannot be read, also in one that the engine does not try.
     for next in (newest + 1..=newest + 32).step_by(3) {
-        unread(open(Vec::new(), vec![buckets[next % buckets.len()].0]));
+        older(
+            false,
+            open(Vec::new(), vec![buckets[next % buckets.len()].0]),
+        );
     }
     // A block gone in the middle of the newest bucket.
-    unread(open(
-        vec![(buckets[newest].0 + 8 * 4096, vec![0; 4096])],
-        Vec::new(),
-    ));
+    older(
+        true,
+        open(
+            vec![(buckets[newest].0 + 8 * 4096, vec![0; 4096])],
+            Vec::new(),
+        ),
+    );
     std::fs::remove_file(copy).unwrap();
     println!(
         "damage: a long journal: ok: {} buckets, the newest state shown; with one of the {} before the newest gone \

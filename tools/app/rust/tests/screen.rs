@@ -257,7 +257,10 @@ fn what_is_known_beside_the_open_disks_is_told() {
                    repair this one.";
     for (state, says) in [
         (DiskState::IndexDamaged, Some(advised)),
-        (DiskState::DamageFound, Some("Damage found while reading.")),
+        (
+            DiskState::DamageFound,
+            Some("At least one file is damaged."),
+        ),
         (DiskState::NoDamageRecorded, None),
     ] {
         let mut test = Test::new(Snapshot {
@@ -513,7 +516,7 @@ fn files_that_opened_unchecked_are_told_once_beside_their_disk() {
     let is = format!("{BEGIN} 312 files were opened that could not be checked.");
     assert_eq!(many.matches(&is).count(), 1, "{many}");
     // In place of the count, which is told of the others alone.
-    assert!(!many.contains(texts::SO_FAR), "{many}");
+    assert!(!many.contains("files damaged"), "{many}");
     assert!(!many.contains("files could not be checked"), "{many}");
     let both = told(Counts {
         names: true,

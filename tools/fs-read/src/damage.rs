@@ -108,8 +108,11 @@ pub enum Origin {
     /// Met since the open.
     Found,
     /// Met since the open, and a failed read of the device explains it: a cable, an unplugged
-    /// device or a bad sector; or [`Sign::JournalUnread`] or [`Sign::CutOff`]. Not known to be damage.
+    /// device or a bad sector; or [`Sign::JournalUnread`]. Not known to be damage.
     Unread,
+    /// Met at the open, no damage and no failed read: [`Sign::CutOff`]. The state shown is an older one, and
+    /// [`State`] says nothing of it.
+    CutOff,
     /// An error in a file's data, for the log only: the bytes may be right when they are read again. If
     /// they are not, the read fails and [`Sign::WrongData`] says so.
     Passing,
@@ -121,6 +124,7 @@ impl fmt::Display for Origin {
             Origin::Recorded => "damage recorded on the disk before the open",
             Origin::Found => "damage found while reading",
             Origin::Unread => "a read of the device failed, answers may be wrong",
+            Origin::CutOff => "something that was saved last is not shown",
             Origin::Passing => "errors in file data, by themselves no damage",
         })
     }
@@ -130,7 +134,8 @@ impl fmt::Display for Origin {
 /// on, the answer of a call that succeeded may be incomplete or wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
-    /// Nothing met. Not a promise that the disk is healthy: what no call has read is not known.
+    /// Nothing met, or only that something saved last is not shown ([`Damage::is_cut_off`]). Not a promise that the
+    /// disk is healthy: what no call has read is not known.
     NothingMet,
     /// Something could not be read. The disk itself may be sound.
     Unread,
@@ -785,7 +790,8 @@ impl Watch {
     /// @sign, one of the journal's own.
     pub(crate) fn journal(&mut self, sign: Sign) {
         let origin = match sign {
-            Sign::JournalUnread | Sign::CutOff => Origin::Unread,
+            Sign::JournalUnread => Origin::Unread,
+            Sign::CutOff => Origin::CutOff,
             _ => Origin::Found,
         };
         self.damage.add(sign, origin);
@@ -977,13 +983,14 @@ mod tests {
         for (sign, origin, cut_off) in [
             (Sign::Journal, Origin::Found, false),
             (Sign::JournalUnread, Origin::Unread, false),
-            (Sign::CutOff, Origin::Unread, true),
+            (Sign::CutOff, Origin::CutOff, true),
         ] {
             let mut watch = Watch::new(Before::default(), None, Vec::new());
             watch.journal(sign.clone());
             let damage = watch.damage();
             assert!(damage.has_in_index(origin), "{sign}");
             assert_eq!(damage.is_cut_off(), cut_off, "{sign}");
+            assert_eq!(damage.state() == State::NothingMet, cut_off, "{sign}");
         }
     }
 

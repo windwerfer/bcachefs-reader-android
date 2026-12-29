@@ -92,8 +92,8 @@ use with the USB OTG MVP (roadmap goal 5).
   logged; the other entries are listed, also those behind a part of the folder that cannot be read. The listing fails only if nothing of the
   folder can be read, or if the whole device fails.
 - A listing carries a warning (`EXTRA_ERROR` in the cursor's extras) if entries of the folder were left out, and in every folder if the
-  disk's metadata is damaged or could not be read whole, or the disk says of itself that it was damaged. It says *damaged* only of damage,
-  else that something could not be read, and that files may be missing only if a list of names or files is concerned. How many
+  disk's metadata is damaged or could not be read whole, the disk says of itself that it was damaged, or its last changes are lost. It says *damaged* only of damage,
+  else that something could not be read, and that files may be missing, once, only if a list of names or files is concerned. How many
   entries were left out it says only if each of them would be shown. Damage only in the data of files gives no warning in folders; a sound
   disk gives none anywhere; the rescue place has its own above each folder. No other app is told more while it copies a folder.
 - When the disk is known to be worse than was told, the provider notifies the roots URI and, for the open folders, the URI set on each

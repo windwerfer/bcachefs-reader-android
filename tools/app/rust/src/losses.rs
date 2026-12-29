@@ -208,7 +208,7 @@ impl Counts {
     /// [`Self::lost`] in one line; None if there is nothing, which says nothing of the disk.
     pub fn line(&self) -> Option<String> {
         let parts = self.lost();
-        (!parts.is_empty()).then(|| texts::so_far(&parts))
+        (!parts.is_empty()).then(|| texts::counted(&parts))
     }
 }
 
@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(met(&losses.counts), [1, 1, 6, 1], "a folder is no file");
         assert_eq!(
             losses.counts.line().unwrap(),
-            "So far: 1 file damaged, 6 files not completely read, 1 folder may miss entries."
+            "1 file damaged, 6 files not completely read, 1 folder not completely read."
         );
         // The list has the files that opened too, after what was lost.
         let parts = losses.counts.parts();
@@ -948,8 +948,8 @@ mod tests {
         }
         lists.add(id, entry(u64::MAX, Kind::Damaged));
         let line = lists.listed(id).unwrap().counts.line().unwrap();
-        let folders = format!("{ENTRIES_MAX} folders may miss entries");
-        assert_eq!(line, format!("So far: at least 1 file damaged, {folders}."));
+        let folders = format!("{ENTRIES_MAX} folders not completely read");
+        assert_eq!(line, format!("At least 1 file damaged, {folders}."));
     }
 
     #[test]

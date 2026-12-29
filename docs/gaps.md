@@ -555,8 +555,8 @@ Withdrawn: it concerned tooling outside this repository.
 - **A stick pulled out without ejecting** (made images, 2026-12-28; the choices are the owner's):
   - **A lost block can hide the newest state:** an older one opens. After an open the reader looks for a newer flush that is whole, in the
     rest of the bucket with the last entry replayed and in those of the 32 buckets after it that begin with a newer entry; if there is one,
-    the disk and its files are *unread*, and the app says "The last changes were cut off and are lost." (`Sign::CutOff`); if a part
-    cannot be read, they are *unread* without that, as nobody knows. In a journal of more than 64 MiB (a disk of more than 8 GiB) that is on
+    its files are *unread*, and the app says of the disk only "The last changes were cut off and are lost." (`Sign::CutOff`); if a part
+    cannot be read, the disk and its files are *unread* without that, as nobody knows. In a journal of more than 64 MiB (a disk of more than 8 GiB) that is on
     average 15 reads and 0.9 MiB more at an open (buckets of 1 MiB). Torn entries and those never flushed are what a plain pull leaves, and
     say nothing.
   - **Still without a word:** the first block of the newest bucket lost, if the flushes after it are only in that bucket (100 of 100 made
@@ -568,7 +568,7 @@ Withdrawn: it concerned tooling outside this repository.
     for an open of block sources, as the app's are, not for `open_engine_path`.
   - **A disk marked as clean** is read without its journal. A stick can lose the write that takes the mark away, though it said it was done;
     what was saved after it is then not shown. The reader looks where the superblock says the journal went on, and at the bucket after it: a
-    whole flush two or more past the mark's number makes the disk and its files *unread*. Two reads of a block at an open of a clean disk.
+    whole flush two or more past the mark's number is told in the same way. Two reads of a block at an open of a clean disk.
     If one of them fails, a disk that was closed properly is *unread* too; that is on purpose, never an older state without a word.
   - **Such a disk used again and pulled out again:** may show a mixed state without a word (13 of 150 made images). Times that go back while
     the numbers rise would tell, but they told of right disks too, so that is not built.

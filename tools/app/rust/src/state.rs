@@ -174,6 +174,7 @@ impl Disk {
     fn recorded_text(&self) -> String {
         let nothing = self.known() <= DiskState::DamageRecorded
             && self.unread == Unread::Nothing
+            && !self.cut_off
             && !self.counts().any();
         if self.access == Access::Open && nothing {
             format!("{} {}", texts::DAMAGE_RECORDED, texts::NOTHING_FOUND)
@@ -183,21 +184,26 @@ impl Disk {
     }
 
     /// What is said of its index above the entries of each folder in other apps, by what was met since it was
-    /// opened; None if there is nothing.
-    pub(crate) fn index_text(&self) -> Option<String> {
+    /// opened; None if there is nothing. @names: also that files may be missing, if they may.
+    pub(crate) fn index_text(&self, names: bool) -> Option<String> {
         let counts = self.counts();
-        let unread = || texts::part_unread(counts.names_unread);
-        match self.index() {
+        let unread = || texts::part_unread(names && counts.names_unread);
+        let is = match self.index() {
             Known::NothingMet => None,
             Known::Unread => Some(unread()),
             Known::Damaged if self.has_damaged_index(self.state) => {
-                Some(texts::index_damaged(self.is_past(), counts.names))
+                Some(texts::index_damaged(self.is_past(), names && counts.names))
             }
             Known::Damaged if self.unread == Unread::Index => {
                 Some(format!("{} {}", self.recorded_text(), unread()))
             }
             Known::Damaged => Some(self.recorded_text()),
-        }
+        };
+        let parts: Vec<String> = is
+            .into_iter()
+            .chain(self.note().map(String::from))
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" "))
     }
 
     /// What is known of its index since it was opened, what the disk says of itself among it: that is not said to
@@ -227,6 +233,7 @@ impl Disk {
             _ if !state.is_damage() => None,
             _ if self.access == Access::Superseded => Some(texts::DAMAGE_THEN.to_string()),
             DiskState::DamageRecorded => Some(self.recorded_text()),
+            _ if was => Some(texts::DAMAGE_WAS_FOUND.to_string()),
             _ => Some(texts::DAMAGE_FOUND.to_string()),
         };
         let unread = match self.unread {
@@ -461,13 +468,14 @@ mod tests {
         assert_eq!(text(3), with(&[texts::REFUSED_NOT_WHOLE]));
     }
 
-    const NOTHING: &str = "Nothing wrong was found so far.";
+    const NOTHING: &str = "It is reading normally.";
     const RECORDED: &str = "Damage was recorded on this disk earlier.";
-    const FOUND: &str = "Damage found while reading.";
+    const FOUND: &str = "At least one file is damaged.";
+    const WAS_FOUND: &str = "At least one file was damaged.";
     const INDEX: &str = "Part of the disk's index is damaged.";
     const INDEX_WAS: &str = "Part of the disk's index was damaged.";
     const DATA_UNREAD: &str =
-        "Something could not be read: the cable, the connection or a bad place on the disk.";
+        "Something could not be read. Check the cable, then plug the disk in again.";
     const PART_UNREAD: &str = "Part of this disk could not be read.";
     const CUT_OFF: &str = "The last changes were cut off and are lost.";
     const ADVICE: &str = "Copy your files to another disk before you try to repair this one.";
@@ -515,10 +523,11 @@ mod tests {
     }
 
     /// What is said of an open disk in @state of which nothing else is known.
-    fn said(state: DiskState) -> Option<String> {
+    fn said(state: DiskState, cut_off: bool) -> Option<String> {
         match state {
             DiskState::NoDamageRecorded => None,
             DiskState::Unread => Some(DATA_UNREAD.into()),
+            DiskState::DamageRecorded if cut_off => Some(RECORDED.into()),
             DiskState::DamageRecorded => Some(format!("{RECORDED} {NOTHING}")),
             DiskState::DamageFound => Some(FOUND.into()),
             DiskState::IndexDamaged => Some(format!("{INDEX} {ADVICE}")),
@@ -534,9 +543,9 @@ mod tests {
     fn a_disks_lines_are_its_access_its_state_if_there_is_something_to_say_and_what_is_lost() {
         for state in STATES {
             let is = after_the_first(&disk(Access::Open, state, false));
-            assert_eq!(is, Vec::from_iter(said(state)), "{state:?}");
+            assert_eq!(is, Vec::from_iter(said(state, false)), "{state:?}");
             let is = after_the_first(&disk(Access::Open, state, true));
-            let want = said(state).into_iter().chain([CUT_OFF.to_string()]);
+            let want = said(state, true).into_iter().chain([CUT_OFF.to_string()]);
             assert_eq!(is, Vec::from_iter(want), "{state:?}");
         }
     }
@@ -555,7 +564,7 @@ mod tests {
             (Access::Locked, S::IndexDamaged, Some(now.as_str())),
             (gone(), S::Unread, None),
             (gone(), S::DamageRecorded, Some(RECORDED)),
-            (gone(), S::DamageFound, Some(FOUND)),
+            (gone(), S::DamageFound, Some(WAS_FOUND)),
             (gone(), S::IndexDamaged, Some(&was)),
             (Access::Closed, S::NoDamageRecorded, None),
             (Access::Closed, S::IndexDamaged, Some(&was)),
@@ -591,10 +600,15 @@ mod tests {
         let text = |change: &dyn Fn(&mut Disk)| {
             let mut disk = recorded.clone();
             change(&mut disk);
-            (disk.state_text(true).unwrap(), disk.index_text().unwrap())
+            (
+                disk.state_text(true).unwrap(),
+                disk.index_text(true).unwrap(),
+            )
         };
         let nothing = format!("{RECORDED} {NOTHING}");
         assert_eq!(text(&|_| ()), (nothing.clone(), nothing.clone()));
+        let cut = format!("{RECORDED} {CUT_OFF}");
+        assert_eq!(text(&|disk| disk.cut_off = true), (RECORDED.into(), cut));
         let of = |edit: fn(&mut Counts)| {
             move |disk: &mut Disk| {
                 let mut counts = Counts::default();
@@ -641,7 +655,14 @@ mod tests {
     #[test]
     fn above_a_folder_only_what_is_known_of_the_index_since_the_open_is_said() {
         for state in STATES {
-            let is = disk(Access::Open, state, true).index_text();
+            let is = disk(Access::Open, state, true).index_text(true);
+            let want = match state {
+                DiskState::DamageRecorded => format!("{RECORDED} {CUT_OFF}"),
+                DiskState::IndexDamaged => format!("{INDEX} {CUT_OFF}"),
+                _ => CUT_OFF.into(),
+            };
+            assert_eq!(is, Some(want), "{state:?}");
+            let is = disk(Access::Open, state, false).index_text(true);
             let want = match state {
                 DiskState::DamageRecorded => Some(format!("{RECORDED} {NOTHING}")),
                 DiskState::IndexDamaged => Some(INDEX.into()),
@@ -651,7 +672,7 @@ mod tests {
         }
         let mut before = disk(Access::Open, DiskState::NoDamageRecorded, false);
         before.listed = listed(0, 1, Some(DiskState::IndexDamaged));
-        assert_eq!(before.index_text(), None, "nothing met since a replug");
+        assert_eq!(before.index_text(true), None, "nothing met since a replug");
     }
 
     #[test]
@@ -669,7 +690,7 @@ mod tests {
         let part = "Part of this disk could not be read";
         for (of_damage, of_unread) in [(false, false), (true, false), (false, true)] {
             damaged.listed = names(of_damage, of_unread);
-            let is = damaged.index_text().unwrap();
+            let is = damaged.index_text(true).unwrap();
             let want = if of_damage {
                 missing(INDEX)
             } else {
@@ -684,9 +705,15 @@ mod tests {
                 "."
             };
             let want = Some(format!("{part}{ends}"));
-            assert_eq!(unread.index_text(), want);
+            assert_eq!(unread.index_text(true), want);
             assert_eq!(unread.state_text(true), want);
         }
+        // A failed read beside changes that are lost: both.
+        unread.cut_off = true;
+        let both = format!("{PART_UNREAD} {CUT_OFF}");
+        unread.listed = None;
+        assert_eq!(unread.index_text(true), Some(both));
+        unread.cut_off = false;
         // Damage only in the data of files, and a part of the index not read.
         unread.state = DiskState::DamageFound;
         unread.listed = None;
@@ -721,10 +748,7 @@ mod tests {
             is.listed = listed(2, 30_000, None);
             let opened =
                 format!("{INDEX} 30000 files were opened that could not be checked. {ADVICE}");
-            assert_eq!(
-                after_the_first(&is),
-                [opened, "So far: 2 files damaged.".into()]
-            );
+            assert_eq!(after_the_first(&is), [opened, "2 files damaged.".into()]);
             assert_eq!(is.state_text(false), Some(format!("{INDEX} {ADVICE}")));
             assert_eq!(is.weight(), DiskState::IndexDamaged);
         }
@@ -739,8 +763,8 @@ mod tests {
         for state in [DiskState::DamageFound, DiskState::IndexDamaged] {
             is.listed = listed(1, 0, Some(state));
             assert_eq!(is.known(), state);
-            let counted = "So far: 1 file damaged.".to_string();
-            assert_eq!(after_the_first(&is), [said(state).unwrap(), counted]);
+            let counted = "1 file damaged.".to_string();
+            assert_eq!(after_the_first(&is), [said(state, false).unwrap(), counted]);
         }
     }
 
@@ -769,7 +793,7 @@ mod tests {
         );
         assert_eq!(
             text(closed(DiskState::DamageFound, listed(0, 0, None))),
-            format!("{none}\nt (id) on d: closed\n{FOUND}")
+            format!("{none}\nt (id) on d: closed\n{WAS_FOUND}")
         );
     }
 
@@ -808,7 +832,7 @@ mod tests {
                 DiskState::IndexDamaged => Some(INDEX_WAS.into()),
                 _ => Some("It was known to be damaged then.".into()),
             });
-            want.push("So far: 1 file damaged.".into());
+            want.push("1 file damaged.".into());
             assert_eq!(was.lines(false), want, "{state:?}");
         }
     }
@@ -831,12 +855,12 @@ mod tests {
             text.lines().skip(1).map(String::from).collect::<Vec<_>>()
         };
         let refused = "t (id) on d: cannot be opened: why";
-        let counted = "So far: 2 files damaged.";
+        let counted = "2 files damaged.";
         assert_eq!(text(&failed), [refused, FOUND, counted]);
         // Another disk, with a list of its own or none.
         failed.listed = None;
         let closed = "t (id) on d: closed";
-        assert_eq!(text(&failed), [closed, FOUND, counted, refused]);
+        assert_eq!(text(&failed), [closed, WAS_FOUND, counted, refused]);
     }
 
     #[test]

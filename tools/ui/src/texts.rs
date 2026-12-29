@@ -17,11 +17,13 @@ pub fn opening(device: &str) -> String {
 /// What is known of a disk's damage; if nothing is, nothing is said. The owner's words (decision of 2026-12-29)
 /// but for the data of single files. Of the data of files:
 pub const UNREAD: &str =
-    "Something could not be read: the cable, the connection or a bad place on the disk.";
-pub const DAMAGE_FOUND: &str = "Damage found while reading.";
+    "Something could not be read. Check the cable, then plug the disk in again.";
+pub const DAMAGE_FOUND: &str = "At least one file is damaged.";
+/// The same of a disk that is not there any more.
+pub const DAMAGE_WAS_FOUND: &str = "At least one file was damaged.";
 pub const DAMAGE_RECORDED: &str = "Damage was recorded on this disk earlier.";
 /// After it, as long as that is so.
-pub const NOTHING_FOUND: &str = "Nothing wrong was found so far.";
+pub const NOTHING_FOUND: &str = "It is reading normally.";
 /// The owner's words (decision of 2026-12-25).
 pub const COPY_FIRST: &str = "Copy your files to another disk before you try to repair this one.";
 /// Of an earlier state of a disk, unless its index was damaged: what to do is said of the disk as it is now.
@@ -82,7 +84,7 @@ pub const DAMAGED: Counted = ("file damaged", "files damaged");
 /// Of files that were opened, in the list; beside the disk [`opened_unchecked`] says it.
 pub const UNVERIFIED: Counted = ("file could not be checked", "files could not be checked");
 pub const NOT_READ: Counted = ("file not completely read", "files not completely read");
-pub const FOLDERS: Counted = ("folder may miss entries", "folders may miss entries");
+pub const FOLDERS: Counted = ("folder not completely read", "folders not completely read");
 
 /// @number of @of; @more: there were others, not counted.
 pub fn count(number: u64, more: bool, of: Counted) -> String {
@@ -103,10 +105,17 @@ pub fn opened_unchecked(was: bool, number: u64, more: bool, names: bool) -> Stri
     format!("{index} {least}{files} opened that could not be checked{ends}")
 }
 
-pub const SO_FAR: &str = "So far";
+/// @counts, each from [`count`], as a sentence.
+pub fn counted(counts: &[String]) -> String {
+    format!("{}.", as_a_line(&counts.join(", ")))
+}
 
-pub fn so_far(counts: &[String]) -> String {
-    format!("{SO_FAR}: {}.", counts.join(", "))
+/// @count at the begin of a line.
+pub fn as_a_line(count: &str) -> String {
+    match count.strip_prefix("at least ") {
+        Some(rest) => format!("At least {rest}"),
+        None => count.to_string(),
+    }
 }
 
 /// Before the device in the line under a disk's name, in the side menu of Android's Files app and in
@@ -121,12 +130,9 @@ pub fn left_out(entries: Option<u64>, damage: bool) -> String {
         None if damage => {
             return "Part of this folder's list is damaged, and files may be missing.".into();
         }
+        None => return "Part of this folder could not be read, and files may be missing.".into(),
         Some(1) => ("1 entry of this folder is not shown".to_string(), "it"),
         Some(n) => (format!("{n} entries of this folder are not shown"), "they"),
-        None => (
-            "Entries of this folder may be missing".to_string(),
-            "a part of it",
-        ),
     };
     if damage {
         format!("{left_out} because of damage.")
@@ -192,7 +198,7 @@ pub const LIST: &str = "Files and folders";
 pub const LIST_IS: &str = "What was found damaged, could not be checked or was not completely read. What no app asked for is not in it.";
 pub const LIST_FULL: &str = "Some are missing here: there were more than this list can hold.";
 pub const LIST_GONE: &str = "This list is no longer kept.";
-pub const LIST_EMPTY: &str = "Nothing so far.";
+pub const LIST_EMPTY: &str = "This list is empty.";
 pub const NAME_NOT_KNOWN: &str = "Name not known";
 pub const EARLIER: &str = "Earlier entries";
 pub const LATER: &str = "More entries";
@@ -221,7 +227,7 @@ pub const FOLDER: &str = "folder";
 pub const IS_DAMAGED: &str = "damaged";
 pub const IS_UNVERIFIED: &str = "could not be checked";
 pub const IS_NOT_READ: &str = "not completely read";
-pub const MAY_MISS_ENTRIES: &str = "may miss entries";
+pub const MAY_MISS_ENTRIES: &str = "not completely read";
 
 /// Of a file that was rescued; @more: at least so many bytes, so with none nothing is known of them.
 pub fn missing(what: &str, bytes: u64, more: bool) -> String {
@@ -621,6 +627,15 @@ mod tests {
     }
 
     #[test]
+    fn counts_are_a_sentence_of_their_own() {
+        let [one, least] = [(1, false), (3, true)].map(|(n, more)| count(n, more, DAMAGED));
+        let folder = count(1, false, FOLDERS);
+        assert_eq!(counted(&[one]), "1 file damaged.");
+        let want = "At least 3 files damaged, 1 folder not completely read.";
+        assert_eq!(counted(&[least, folder]), want);
+    }
+
+    #[test]
     fn what_a_folder_left_out_is_called_damage_only_if_it_is() {
         for (entries, damage, want) in [
             (
@@ -651,7 +666,7 @@ mod tests {
             (
                 None,
                 false,
-                "Entries of this folder may be missing: a part of it could not be read.",
+                "Part of this folder could not be read, and files may be missing.",
             ),
         ] {
             assert_eq!(left_out(entries, damage), want);

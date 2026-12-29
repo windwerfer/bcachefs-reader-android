@@ -428,7 +428,7 @@ mod tests {
         });
         snapshot.disks[0].cut_off = true;
         let want = [
-            "So far: 3 files damaged.",
+            "3 files damaged.",
             texts::DAMAGE_FOUND,
             texts::CUT_OFF,
             "bcachefs, 15.3 GB, open, read-only",
@@ -449,7 +449,7 @@ mod tests {
         }
         let given = test.given(&snapshot);
         let text = given[0].note.as_ref().map(|note| note.text.as_str());
-        assert!(text.is_some_and(|text| text.starts_with("So far: 4 files damaged.\n")));
+        assert!(text.is_some_and(|text| text.starts_with("4 files damaged.\n")));
     }
 
     #[test]

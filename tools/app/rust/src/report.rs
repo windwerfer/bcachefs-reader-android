@@ -271,7 +271,7 @@ mod tests {
                 &log(&[(Source::App, "first"), (Source::App, "second")]),
             );
             assert_eq!(section(&report, "Disks"), shown.lines());
-            assert!(report.contains("\nSo far: 2 files damaged.\n"), "{report}");
+            assert!(report.contains("\n2 files damaged.\n"), "{report}");
             let log = section(&report, "Log");
             assert_eq!(log.len(), 3, "{report}");
             assert!(log[0].starts_with("2 lines, "), "{report}");

@@ -126,10 +126,9 @@ fn rescue(ui: &mut Ui, rescue: &Rescue, name: &str) -> Option<Pressed> {
     asked.map(Pressed::Do)
 }
 
-/// The numbers of files met so far, those of each kind on a line of their own.
+/// The numbers of files met, those of each kind on a line of their own.
 pub(crate) fn counts(ui: &mut Ui, counts: &[String]) {
-    text(ui, format!("{}:", texts::SO_FAR));
     for count in counts {
-        text(ui, count.as_str());
+        text(ui, texts::as_a_line(count));
     }
 }

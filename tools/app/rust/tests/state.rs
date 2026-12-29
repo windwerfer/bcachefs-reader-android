@@ -92,7 +92,7 @@ fn check_reads() {
     assert_eq!(e.kind, Kind::Damaged, "{e}");
     assert_eq!(disk().state, DiskState::DamageFound);
     let shown = api::status();
-    assert!(shown.contains("Damage found while reading"), "{shown}");
+    assert!(shown.contains("At least one file is damaged"), "{shown}");
     *rule.lock().unwrap() = every(Act::Fail(SourceError::Gone));
     api::read(handle, 1 << 20, 4096).expect_err("gone");
     let gone = disk();

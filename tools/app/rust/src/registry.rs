@@ -524,6 +524,18 @@ fn stat(vol: &Volume, known: &HashMap<SubvolInum, Known>, inum: SubvolInum) -> R
     })
 }
 
+/// What is told above the entries of a folder of @disk whose listing has @left out.
+fn above(left: Option<&LeftOut>, disk: &Disk) -> Option<String> {
+    let left_out = left.map(|left| {
+        let damage = left.doubt.kind != DoubtKind::Unread;
+        texts::left_out(left.entries, damage)
+    });
+    // Without a number the folder's sentence says that files may be missing: that is said once.
+    let said = left.is_some_and(|left| left.entries.is_none());
+    let parts: Vec<String> = left_out.into_iter().chain(disk.index_text(!said)).collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 impl Open {
     /// What is known of its damage: of a locked one what its superblock says.
     fn damage(&self) -> Damage {
@@ -535,12 +547,7 @@ impl Open {
     /// locked disk shows none, damaged or not, so nothing is said of them.
     fn warning(&self, dir: SubvolInum, disk: &Disk) -> Option<String> {
         self.vol.as_ref()?;
-        let left_out = self.incomplete.get(&dir).map(|left| {
-            let damage = left.doubt.kind != DoubtKind::Unread;
-            texts::left_out(left.entries, damage)
-        });
-        let parts: Vec<String> = left_out.into_iter().chain(disk.index_text()).collect();
-        (!parts.is_empty()).then(|| parts.join(" "))
+        above(self.incomplete.get(&dir), disk)
     }
 
     /// As it is now, without its list.
@@ -568,6 +575,7 @@ impl Open {
             Origin::Recorded,
             Origin::Found,
             Origin::Unread,
+            Origin::CutOff,
             Origin::Passing,
         ] {
             if damage.has(origin) && self.logged.insert(origin) {
@@ -1744,6 +1752,7 @@ mod tests {
     use bcachefs_kernel::os::block_source::{check_geometry, check_range};
 
     use super::*;
+    use crate::losses::{Counts, Listed};
 
     fn ino(inum: u64) -> SubvolInum {
         SubvolInum { subvol: 1, inum }
@@ -1861,6 +1870,57 @@ mod tests {
         LeftOut {
             entries,
             doubt: Doubt::new(kind, "lost"),
+        }
+    }
+
+    #[test]
+    fn above_a_folder_it_is_said_once_that_files_may_be_missing() {
+        let mut disk = one_volume(false).0.volumes[0].disk();
+        disk.access = Access::Open;
+        assert_eq!(above(None, &disk), None);
+        let counts = Counts {
+            names: true,
+            names_unread: true,
+            ..Counts::default()
+        };
+        disk.listed = Some(Listed {
+            list: 1,
+            counts,
+            changed: 1,
+            earlier: None,
+        });
+        let index = "Part of the disk's index is damaged";
+        let unread = "Part of this disk could not be read";
+        for (state, of_index, of_disk) in [
+            (DiskState::IndexDamaged, Unread::Nothing, index),
+            (DiskState::Unread, Unread::Index, unread),
+        ] {
+            (disk.state, disk.unread) = (state, of_index);
+            let missing = format!("{of_disk}, and files may be missing.");
+            assert_eq!(above(None, &disk), Some(missing.clone()));
+            for (entries, kind, folder, ends) in [
+                (
+                    None,
+                    DoubtKind::Damaged,
+                    "Part of this folder's list is damaged, and files may be missing.",
+                    format!("{of_disk}."),
+                ),
+                (
+                    None,
+                    DoubtKind::Unread,
+                    "Part of this folder could not be read, and files may be missing.",
+                    format!("{of_disk}."),
+                ),
+                (
+                    Some(1),
+                    DoubtKind::Damaged,
+                    "1 entry of this folder is not shown because of damage.",
+                    missing,
+                ),
+            ] {
+                let is = above(Some(&left_out(entries, kind)), &disk);
+                assert_eq!(is, Some(format!("{folder} {ends}")));
+            }
         }
     }
 

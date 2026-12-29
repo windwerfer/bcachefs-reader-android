@@ -911,22 +911,37 @@ impl Volume {
             let mut signs = watch.damage().signs(origin);
             signs.any(|s| matches!(s, Sign::Error(name) if is_journal_error(name)))
         };
-        if goes_on.is_none() || self.journal_unread() || journal(Origin::Unread) {
-            let why = "the journal could not be read whole";
-            return Some((Doubt::new(DoubtKind::Unread, why), Sign::JournalUnread));
-        }
-        if goes_on == Some(true) {
-            let why = "the journal has newer entries than those replayed";
-            return Some((Doubt::new(DoubtKind::Unread, why), Sign::CutOff));
-        }
-        let unverified = self.engine().journal_keys_get().is_some_and(|journal| {
-            let mut replays = journal.value().replays();
-            replays.any(|(replay, _)| !replay.csum_good)
-        });
-        (unverified || journal(Origin::Found)).then(|| {
-            let why = "a part of the journal failed its checks";
-            (Doubt::new(DoubtKind::Unverified, why), Sign::Journal)
-        })
+        let unread = self.journal_unread() || journal(Origin::Unread);
+        let unverified = || {
+            let mut keys = self.engine().journal_keys_get().into_iter();
+            keys.any(|journal| {
+                let mut replays = journal.value().replays();
+                replays.any(|(replay, _)| !replay.csum_good)
+            })
+        };
+        let wrong = journal(Origin::Found) || unverified();
+        let (kind, sign, why) = journal_says(goes_on, unread, wrong)?;
+        Some((Doubt::new(kind, why), sign))
+    }
+}
+
+/// What a journal says of an open: if it @goes_on after what was replayed (None: that could not be read), if a part of it
+/// is @unread, and if one is @wrong, or missing before the end. Only of one that was read is it known that something
+/// saved is not shown.
+fn journal_says(
+    goes_on: Option<bool>,
+    unread: bool,
+    wrong: bool,
+) -> Option<(DoubtKind, Sign, &'static str)> {
+    if goes_on.is_none() || unread {
+        let why = "the journal could not be read whole";
+        Some((DoubtKind::Unread, Sign::JournalUnread, why))
+    } else if goes_on == Some(true) {
+        let why = "the journal has newer entries than those replayed";
+        Some((DoubtKind::Unread, Sign::CutOff, why))
+    } else {
+        let why = "a part of the journal failed its checks";
+        wrong.then_some((DoubtKind::Unverified, Sign::Journal, why))
     }
 }
 
@@ -938,6 +953,52 @@ fn is_journal_error(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_of_a_journal_that_was_read_is_it_known_that_the_last_changes_are_lost() {
+        for (what, goes_on, unread, wrong, sign) in [
+            ("replayed whole", Some(false), false, false, None),
+            (
+                "missing in the middle",
+                Some(false),
+                false,
+                true,
+                Some(Sign::Journal),
+            ),
+            ("newer ones", Some(true), false, false, Some(Sign::CutOff)),
+            (
+                "newer ones, a wrong one too",
+                Some(true),
+                false,
+                true,
+                Some(Sign::CutOff),
+            ),
+            (
+                "a failed read",
+                Some(false),
+                true,
+                false,
+                Some(Sign::JournalUnread),
+            ),
+            (
+                "a failed read before newer ones",
+                Some(true),
+                true,
+                false,
+                Some(Sign::JournalUnread),
+            ),
+            (
+                "a failed look for newer ones",
+                None,
+                false,
+                false,
+                Some(Sign::JournalUnread),
+            ),
+        ] {
+            let is = journal_says(goes_on, unread, wrong).map(|(_, sign, _)| sign);
+            assert_eq!(is, sign, "{what}");
+        }
+    }
 
     #[test]
     fn damaged_wins_over_unread_and_that_over_unverified() {
