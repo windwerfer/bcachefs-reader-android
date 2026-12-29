@@ -111,10 +111,7 @@ fn holds(form: Form, log: &Kept) -> Vec<String> {
                 .to_string(),
         ],
     };
-    lines.push(
-        "The numbers of damaged files are those the app has met so far, not all there may be."
-            .to_string(),
-    );
+    lines.push("Counted are the files and folders that apps have opened.".to_string());
     lines
 }
 

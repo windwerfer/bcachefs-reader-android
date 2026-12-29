@@ -248,6 +248,73 @@ struct LeftOut {
     doubt: Doubt,
 }
 
+/// What a listing of a folder leaves out, as it is met.
+struct Leaving {
+    /// The entries that failed, and whether each of them would be shown.
+    failed: u64,
+    all_count: bool,
+    /// Why, the worst of all; None: nothing failed.
+    worst: Option<Doubt>,
+    /// How many entries got no row without a failure, though the way to them is in doubt, and the worst doubt.
+    unshown: u64,
+    doubted: Option<Doubt>,
+}
+
+impl Leaving {
+    fn new() -> Leaving {
+        Leaving {
+            failed: 0,
+            all_count: true,
+            worst: None,
+            unshown: 0,
+            doubted: None,
+        }
+    }
+
+    /// A part of the folder, with nobody knows how many entries.
+    fn part(&mut self, doubt: Doubt) {
+        self.all_count = false;
+        self.worst = Doubt::worst(self.worst.take(), Some(doubt));
+    }
+
+    /// An entry of the folder that could not be had.
+    fn entry(&mut self, doubt: Doubt) {
+        self.failed += 1;
+        self.worst = Doubt::worst(self.worst.take(), Some(doubt));
+    }
+
+    /// An entry that got no row, as making it @failed, or without a failure: such a one, a device node or a
+    /// symlink that leads nowhere, is left out of a sound folder too, so nothing is wrong with this one for it.
+    fn row(&mut self, failed: bool, doubt: Doubt) {
+        if failed {
+            self.all_count &= doubt.kind != DoubtKind::Unverified;
+            self.entry(doubt);
+        } else {
+            self.unshown += 1;
+            self.doubted = Doubt::worst(self.doubted.take(), Some(doubt));
+        }
+    }
+
+    fn is_nothing(&self) -> bool {
+        self.worst.is_none() && self.doubted.is_none()
+    }
+
+    /// What is said of the folder, and what only the log and the disk's list get.
+    fn end(self) -> (Option<LeftOut>, Option<Doubt>) {
+        let entries = self.all_count.then_some(self.failed);
+        let left_out = self.worst.map(|doubt| LeftOut { entries, doubt });
+        let number = self.unshown;
+        let unshown = self.doubted.map(|doubt| Doubt {
+            why: format!(
+                "{number} of its entries not shown, perhaps rightly: {}",
+                doubt.why
+            ),
+            ..doubt
+        });
+        (left_out, unshown)
+    }
+}
+
 /// What is said of a disk in other apps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Said {
@@ -308,6 +375,8 @@ struct Open {
     leading: HashMap<SubvolInum, Vec<SubvolInum>>,
     /// The directories whose last listing left entries out. It says nothing against the entries listed.
     incomplete: HashMap<SubvolInum, LeftOut>,
+    /// Of each folder what its last listing left out without a failure ([`Leaving::end`]).
+    unshown: HashMap<SubvolInum, Doubt>,
     /// The files of which a read failed. Not all are listed as such: a worse doubt of a file hides it there.
     unreadable: HashSet<SubvolInum>,
     /// The files that have their number in their name in the rescue place ([`alike`]), from the first listing on
@@ -498,17 +567,6 @@ fn doubt_of(vol: &Volume, e: &AppError) -> Doubt {
         // Known, whatever else could not be read.
         Kind::Damaged => Doubt::new(DoubtKind::Damaged, e.unnamed()),
         _ => vol.doubt_of_failure(e.unnamed()),
-    }
-}
-
-/// Whether an entry left out for @doubt, whose row @failed or not, is one that would be shown. What gets no
-/// row without a failure may be a device node or a symlink that leads nowhere: those are left out of a sound
-/// folder too, and a doubt that touches many files touches them as well.
-fn counts(doubt: DoubtKind, failed: bool) -> bool {
-    match doubt {
-        DoubtKind::Damaged => true,
-        DoubtKind::Unread => failed,
-        DoubtKind::Unverified => false,
     }
 }
 
@@ -735,12 +793,13 @@ impl Open {
         // The directory is there: what is not is something it names.
         let failed = |e: &abfs_fs_read::Error| missing(vol, AppError::fs(e, Kind::Io));
         let listing = vol.list_dir(dir).map_err(|e| failed(&e))?;
-        let mut worst = None;
-        for e in listing.gaps.iter().chain(&listing.lost) {
-            worst = Doubt::worst(worst, Some(doubt_of(vol, &own(failed(e))?)));
+        let mut leaving = Leaving::new();
+        for e in &listing.gaps {
+            leaving.part(doubt_of(vol, &own(failed(e))?));
         }
-        let mut lost = listing.lost.len() as u64;
-        let mut all_count = listing.gaps.is_empty();
+        for e in &listing.lost {
+            leaving.entry(doubt_of(vol, &own(failed(e))?));
+        }
         let mut rows = Vec::with_capacity(listing.entries.len());
         for e in listing.entries {
             let name = e.name.into_encoded_bytes();
@@ -755,12 +814,10 @@ impl Open {
             };
             let row_failed = failed.is_some();
             if let Some(doubt) = self.doubt_left_out(e.inum, failed)? {
-                lost += 1;
-                all_count &= counts(doubt.kind, row_failed);
-                worst = Doubt::worst(worst, Some(doubt));
+                leaving.row(row_failed, doubt);
             }
         }
-        if worst.is_some()
+        if !leaving.is_nothing()
             && let Err(e) = self.still_reads(begin)
         {
             return Err(AppError::new(
@@ -768,9 +825,9 @@ impl Open {
                 format!("{}: {e}", self.place.text()),
             ));
         }
-        let entries = all_count.then_some(lost);
-        let left_out = worst.map(|doubt| LeftOut { entries, doubt });
+        let (left_out, unshown) = leaving.end();
         self.note_incomplete(dir, left_out);
+        self.note_unshown(dir, unshown);
         Ok(rows)
     }
 
@@ -809,6 +866,22 @@ impl Open {
                 &format!("{title}: {id}: {:?}: {}", doubt.kind, doubt.why),
             );
             self.incomplete.insert(dir, left_out);
+        }
+    }
+
+    /// The same of what it left out without a failure.
+    fn note_unshown(&mut self, dir: SubvolInum, unshown: Option<Doubt>) {
+        let Some(doubt) = unshown else {
+            self.unshown.remove(&dir);
+            return;
+        };
+        if self.unshown.get(&dir) != Some(&doubt) {
+            let (title, id) = (&self.title, self.doc_id(dir));
+            log(
+                Priority::Warn,
+                &format!("{title}: {id}: {:?}: {}", doubt.kind, doubt.why),
+            );
+            self.unshown.insert(dir, doubt);
         }
     }
 
@@ -1256,6 +1329,7 @@ impl Registry {
             links: HashMap::new(),
             leading: HashMap::new(),
             incomplete: HashMap::new(),
+            unshown: HashMap::new(),
             unreadable: HashSet::new(),
             numbered: HashSet::new(),
             unjudged: HashSet::new(),
@@ -1487,9 +1561,15 @@ impl Registry {
         };
         if let Some((uuid, dir)) = inode_of(id)
             && let Ok(i) = self.index(&uuid)
-            && let Some(loss) = self.volumes[i].lost_folder(dir, rows.as_ref().err())
         {
-            lists_of(&self.lists).add(self.volumes[i].list, loss);
+            let open = &self.volumes[i];
+            let mut lists = lists_of(&self.lists);
+            if let Some(loss) = open.lost_folder(dir, rows.as_ref().err()) {
+                lists.add(open.list, loss);
+            }
+            if open.unshown.get(&dir).is_some_and(|doubt| doubt.names) {
+                lists.files_may_be_missing(open.list);
+            }
         }
         rows
     }
@@ -1925,18 +2005,53 @@ mod tests {
     }
 
     #[test]
-    fn what_a_sound_folder_leaves_out_too_is_not_counted() {
+    fn what_a_sound_folder_leaves_out_too_says_nothing_of_the_folder() {
         use DoubtKind as D;
-        for (doubt, failed, is) in [
-            (D::Damaged, true, true),
-            (D::Damaged, false, true),
-            (D::Unread, true, true),
-            (D::Unread, false, false),
-            (D::Unverified, true, false),
-            (D::Unverified, false, false),
+        let doubt = |kind| Doubt {
+            names: true,
+            ..Doubt::new(kind, "lost")
+        };
+        for (kind, counted) in [
+            (D::Damaged, Some(1)),
+            (D::Unread, Some(1)),
+            (D::Unverified, None),
         ] {
-            assert_eq!(counts(doubt, failed), is, "{doubt:?}, {failed}");
+            let mut leaving = Leaving::new();
+            assert!(leaving.is_nothing());
+            leaving.row(false, doubt(kind));
+            assert!(!leaving.is_nothing(), "the device is asked");
+            let (left_out, unshown) = leaving.end();
+            assert_eq!(left_out, None, "{kind:?}");
+            let unshown = unshown.expect("for the log and the list");
+            let why = "1 of its entries not shown, perhaps rightly: lost";
+            assert_eq!((unshown.why.as_str(), unshown.names), (why, true));
+
+            let mut leaving = Leaving::new();
+            leaving.row(true, doubt(kind));
+            leaving.row(false, doubt(D::Damaged));
+            let left_out = leaving.end().0.expect("a failure");
+            let is = (left_out.entries, left_out.doubt.kind);
+            assert_eq!(is, (counted, kind), "only what failed");
         }
+        let mut leaving = Leaving::new();
+        leaving.entry(doubt(D::Unverified));
+        leaving.row(true, doubt(D::Damaged));
+        assert_eq!(leaving.end().0.expect("two").entries, Some(2));
+        let mut leaving = Leaving::new();
+        leaving.entry(doubt(D::Damaged));
+        leaving.part(doubt(D::Unread));
+        assert_eq!(leaving.end().0.expect("a part").entries, None);
+        assert_eq!(Leaving::new().end(), (None, None));
+    }
+
+    #[test]
+    fn what_is_not_shown_without_a_failure_is_no_loss_of_the_folder() {
+        let mut open = one_volume(false).0.volumes.remove(0);
+        open.note_unshown(ino(2), Some(Doubt::new(DoubtKind::Unread, "z")));
+        assert_eq!(open.unshown.len(), 1);
+        assert_eq!(open.lost_folder(ino(2), None), None);
+        open.note_unshown(ino(2), None);
+        assert!(open.unshown.is_empty());
     }
 
     #[test]
@@ -2077,6 +2192,7 @@ mod tests {
             links: HashMap::new(),
             leading: HashMap::new(),
             incomplete: HashMap::new(),
+            unshown: HashMap::new(),
             unreadable: HashSet::new(),
             numbered: HashSet::new(),
             unjudged: HashSet::new(),

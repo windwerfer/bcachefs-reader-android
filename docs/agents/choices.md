@@ -13,13 +13,23 @@ It replaces what the section below says of the same messages.
   capital letter, as it begins the line now; "3 folders not completely read".
 - **A disk whose last changes are lost is not one that could not be read:** its state stays, nothing stands beside its name, and above its
   folders in other apps "The last changes were cut off and are lost." stands for that. Its files are held back as before (G38).
-- **"It is reading normally."** is not said beside lost changes.
+- **"It is reading normally."** is not said beside lost changes, nor once the engine stopped.
+- **"At least one file is damaged."** is said only if the number is not known: not beside "3 files damaged.", nor of a disk that does not open,
+  as no file of it was looked at. If the disk said before that it is damaged, that is said there.
+- **What a folder leaves out without a failure** (a device node, a symlink that leads nowhere) says nothing of the folder and is no loss of it,
+  also if the way to it is in doubt: a sound folder leaves it out too. If it is lost to the user after all, he has the disk's sentence that the
+  index is damaged, with "files may be missing" if a list of names or files is concerned, and the log has how many and why. The doubt of the
+  folder itself is no longer raised for it. A failure on the way to an entry counts as before.
+- **A part of the index that was not read is told beside damage of the index too,** before the advice; "files may be missing" once.
+- **Unread files keep their place** in a list full of files that could not be checked, as damaged ones do.
+- **A wrong part of the journal is told beside lost last changes,** as damage of the index.
+- **The report says "Counted are the files and folders that apps have opened.":** folders that were listed are among the numbers.
 - **"Files may be missing"** is left out of the disk's sentence if the folder's says it. After "1 entry of this folder is not shown ..." it stays.
 
 ## 2026-12-29: nine messages (session verify, after the owner's decision of the day)
 
 - **"Part of the disk's index is damaged" on the first screen, in the text and in the notification takes the place of "Damage found while
-  reading.",** which stays for damage in the data of files alone, or where the place is not known, as of a disk that does not open. In the same way
+  reading.",** which stays for damage in the data of files alone. In the same way
   "Something could not be read: the cable, ..." stays for the data of files.
 - **Said once:** with files that could not be checked it is one sentence with their number, then the advice. The notification has no number.
 - **"Files may be missing" for a part not read** is said if a folder was listed in part, or not at all, for that.

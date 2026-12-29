@@ -277,7 +277,7 @@ fn check_open(kind: &str) {
                 let shown = alone.text();
                 assert!(shown.contains("cannot be opened: "), "{what}: {shown}");
                 let said = shown.contains("At least one file is damaged");
-                assert_eq!(said, wrong, "{what}: {shown}");
+                assert!(!said, "{what}: no file was looked at: {shown}");
                 refused += usize::from(wrong);
                 (Some(e), disk.state)
             }
@@ -389,11 +389,11 @@ fn check_folder() {
                 assert!(table.rows.len() < all, "{place}: nothing missing");
                 assert!(!table.rows.is_empty(), "{place}: no error, and no entry");
                 let warning = table.warning.expect("a warning");
-                assert!(
-                    warning.ends_with(&texts::index_damaged(false, true)),
-                    "{warning}"
-                );
-                in_part += usize::from(warning.starts_with(&texts::left_out(None, true)));
+                // That files may be missing is said once.
+                let of_folder = warning.starts_with(&texts::left_out(None, true));
+                let of_disk = texts::index_damaged(false, !of_folder);
+                assert!(warning.ends_with(&of_disk), "{warning}");
+                in_part += usize::from(of_folder);
             }
         }
         assert_eq!(case.state(), State::Damaged, "{place}");

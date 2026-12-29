@@ -90,7 +90,8 @@ use with the USB OTG MVP (roadmap goal 5).
   were opened, and that files may be missing if what is damaged is a folder's list or the list of files; its list names them.
 - An entry that cannot be read, or whose row cannot be made, because of damage or a failed read is left out of its folder's listing, and
   logged; the other entries are listed, also those behind a part of the folder that cannot be read. The listing fails only if nothing of the
-  folder can be read, or if the whole device fails.
+  folder can be read, or if the whole device fails. What a sound folder leaves out too, such as a symlink that leads nowhere, is no such
+  entry, also if the way to it is in doubt: that is logged.
 - A listing carries a warning (`EXTRA_ERROR` in the cursor's extras) if entries of the folder were left out, and in every folder if the
   disk's metadata is damaged or could not be read whole, the disk says of itself that it was damaged, or its last changes are lost. It says *damaged* only of damage,
   else that something could not be read, and that files may be missing, once, only if a list of names or files is concerned. How many

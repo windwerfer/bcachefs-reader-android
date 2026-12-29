@@ -103,7 +103,7 @@ impl Entry {
     }
 
     fn serious(&self) -> bool {
-        self.what == What::Folder || self.doubt() == DoubtKind::Damaged
+        self.what == What::Folder || self.doubt() != DoubtKind::Unverified
     }
 
     fn path_len(&self) -> usize {
@@ -296,6 +296,12 @@ impl List {
         used + more <= if serious { max } else { max - reserved }
     }
 
+    /// A folder's list or the list of files is known to be damaged, by what is no loss itself.
+    fn files_may_be_missing(&mut self) {
+        self.changed += u64::from(!self.counts.names);
+        self.counts.names = true;
+    }
+
     /// @found noted: once for each file and folder, by the worst that was met.
     fn add(&mut self, mut found: Entry) {
         let names = (self.counts.names, self.counts.names_unread);
@@ -457,6 +463,13 @@ impl Lists {
     pub(crate) fn add(&mut self, id: u64, found: Entry) {
         if let Some(list) = self.lists.iter_mut().find(|l| l.id == id) {
             list.add(found);
+        }
+    }
+
+    /// [`List::files_may_be_missing`] of the list @id.
+    pub(crate) fn files_may_be_missing(&mut self, id: u64) {
+        if let Some(list) = self.lists.iter_mut().find(|l| l.id == id) {
+            list.files_may_be_missing();
         }
     }
 
@@ -941,6 +954,46 @@ mod tests {
     }
 
     #[test]
+    fn an_unread_file_has_room_in_a_list_full_of_unverified_ones() {
+        let (mut lists, id) = one();
+        let common = (ENTRIES_MAX - ENTRIES_RESERVED) as u64;
+        for inum in 0..common {
+            lists.add(id, entry(inum, Kind::Unverified));
+        }
+        for (nr, found) in [
+            entry(common, Kind::Unread),
+            entry(common + 1, Kind::Io),
+            folder(common + 2, Kind::Unread),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            lists.add(id, found);
+            let entries = lists.losses(id).unwrap().entries;
+            assert_eq!(entries.len() as u64, common + 1 + nr as u64);
+        }
+        lists.add(id, entry(common + 3, Kind::Unverified));
+        let counts = lists.listed(id).unwrap().counts;
+        assert_eq!((counts.unread.met, counts.unread.more), (2, false));
+        assert_eq!(
+            (counts.unverified.met, counts.unverified.more),
+            (common, true)
+        );
+    }
+
+    #[test]
+    fn that_files_may_be_missing_is_known_without_an_entry() {
+        let (mut lists, id) = one();
+        let before = lists.listed(id).unwrap();
+        lists.files_may_be_missing(id);
+        let is = lists.listed(id).unwrap();
+        assert!(is.counts.names && !is.counts.any());
+        assert_ne!(is.changed, before.changed);
+        lists.files_may_be_missing(id);
+        assert_eq!(lists.listed(id).unwrap().changed, is.changed);
+    }
+
+    #[test]
     fn some_that_were_not_counted_are_never_none() {
         let (mut lists, id) = one();
         for inum in 0..ENTRIES_MAX as u64 {
@@ -959,13 +1012,13 @@ mod tests {
             path: Some(path.into()),
             ..entry(inum, kind)
         };
-        lists.add(id, long(1, Kind::Io, "/a/f"));
-        lists.add(id, long(2, Kind::Io, "a/g"));
+        lists.add(id, long(1, Kind::Unverified, "/a/f"));
+        lists.add(id, long(2, Kind::Unverified, "a/g"));
         // Room only for what is serious, then none.
         for (inum, bytes) in [(3, PATHS_MAX - PATHS_RESERVED), (4, PATHS_RESERVED - 7)] {
             lists.add(id, long(inum, Kind::Damaged, &"/".repeat(bytes)));
             for (inum, path) in [(1, "/a/f"), (2, "/x/a/g")] {
-                lists.add(id, long(inum, Kind::Io, path));
+                lists.add(id, long(inum, Kind::Unverified, path));
             }
             let entries = lists.losses(id).unwrap().entries;
             let path = |inum| {

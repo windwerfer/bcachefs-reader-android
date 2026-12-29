@@ -492,7 +492,7 @@ Withdrawn: it concerned tooling outside this repository.
 - **What other apps are told** (plan-damage D5), and what they are not:
   - **A copy of a folder that misses entries reports success:** Android's Files app does not look at the warning while it copies
     (plan-damage section 5). A provider could only refuse the whole listing, and the owner decided that a damaged folder opens. Only our
-    own notification can say it: it has the counts, "folders may miss entries" among them (D9), but not that a copy was made.
+    own notification can say it: it has the counts, "folders not completely read" among them (D9), but not that a copy was made.
   - The warning above a folder's entries is of what is known when it is listed. If the disk gets worse, open folders are listed again;
     an entry left out of one folder alone, by damage in a file's data, is told in the next listing of that folder.
   - **A small window:** if the disk gets worse after our provider has answered and before Android has set the address to watch on the

@@ -683,8 +683,10 @@ impl Volume {
             whole: None,
         };
         vol.look();
-        if let Some((doubt, sign)) = vol.doubt_of_the_open() {
-            vol.watch.get_mut().journal(sign);
+        if let Some((doubt, signs)) = vol.doubt_of_the_open() {
+            for sign in signs {
+                vol.watch.get_mut().journal(sign);
+            }
             vol.whole = Some(doubt);
         }
         Ok(vol)

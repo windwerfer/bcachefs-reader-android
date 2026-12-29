@@ -288,7 +288,7 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
     let is_read = disk.access == Access::Open && !stopped;
     let mut offers = snapshot.rescues.iter();
     let offer = offers.find(|offer| is_read && offer.root_id == disk.root_id);
-    let state = disk.state_text(true).map(|text| Line {
+    let state = disk.state_text(true, stopped).map(|text| Line {
         weight: weight(disk.weight()),
         text,
     });

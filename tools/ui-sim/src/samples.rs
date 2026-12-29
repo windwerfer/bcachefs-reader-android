@@ -183,7 +183,7 @@ pub fn states() -> Vec<(&'static str, Shown)> {
                 ..one(refused(
                     "Backup",
                     &texts::cannot_be_opened("reading the superblock: wrong checksum"),
-                    &[(Damage, texts::DAMAGE_FOUND)],
+                    &[],
                 ))
             },
         ),

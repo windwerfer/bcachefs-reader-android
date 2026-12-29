@@ -903,8 +903,8 @@ impl Volume {
     }
 
     /// What the open met that no single file explains: a journal whose newest changes were not all
-    /// read, or not verified; and its sign. Damage that the disk only recorded earlier is not one.
-    pub(crate) fn doubt_of_the_open(&self) -> Option<(Doubt, Sign)> {
+    /// read, or not verified; and its signs. Damage that the disk only recorded earlier is not one.
+    pub(crate) fn doubt_of_the_open(&self) -> Option<(Doubt, Vec<Sign>)> {
         let goes_on = self.journal_goes_on();
         let watch = self.watch.borrow();
         let journal = |origin| {
@@ -920,8 +920,8 @@ impl Volume {
             })
         };
         let wrong = journal(Origin::Found) || unverified();
-        let (kind, sign, why) = journal_says(goes_on, unread, wrong)?;
-        Some((Doubt::new(kind, why), sign))
+        let (kind, signs, why) = journal_says(goes_on, unread, wrong)?;
+        Some((Doubt::new(kind, why), signs))
     }
 }
 
@@ -932,16 +932,18 @@ fn journal_says(
     goes_on: Option<bool>,
     unread: bool,
     wrong: bool,
-) -> Option<(DoubtKind, Sign, &'static str)> {
+) -> Option<(DoubtKind, Vec<Sign>, &'static str)> {
     if goes_on.is_none() || unread {
         let why = "the journal could not be read whole";
-        Some((DoubtKind::Unread, Sign::JournalUnread, why))
+        Some((DoubtKind::Unread, vec![Sign::JournalUnread], why))
     } else if goes_on == Some(true) {
         let why = "the journal has newer entries than those replayed";
-        Some((DoubtKind::Unread, Sign::CutOff, why))
+        let mut signs = vec![Sign::CutOff];
+        signs.extend(wrong.then_some(Sign::Journal));
+        Some((DoubtKind::Unread, signs, why))
     } else {
         let why = "a part of the journal failed its checks";
-        wrong.then_some((DoubtKind::Unverified, Sign::Journal, why))
+        wrong.then(|| (DoubtKind::Unverified, vec![Sign::Journal], why))
     }
 }
 
@@ -956,47 +958,47 @@ mod tests {
 
     #[test]
     fn only_of_a_journal_that_was_read_is_it_known_that_the_last_changes_are_lost() {
-        for (what, goes_on, unread, wrong, sign) in [
-            ("replayed whole", Some(false), false, false, None),
+        for (what, goes_on, unread, wrong, signs) in [
+            ("replayed whole", Some(false), false, false, vec![]),
             (
                 "missing in the middle",
                 Some(false),
                 false,
                 true,
-                Some(Sign::Journal),
+                vec![Sign::Journal],
             ),
-            ("newer ones", Some(true), false, false, Some(Sign::CutOff)),
+            ("newer ones", Some(true), false, false, vec![Sign::CutOff]),
             (
                 "newer ones, a wrong one too",
                 Some(true),
                 false,
                 true,
-                Some(Sign::CutOff),
+                vec![Sign::CutOff, Sign::Journal],
             ),
             (
                 "a failed read",
                 Some(false),
                 true,
                 false,
-                Some(Sign::JournalUnread),
+                vec![Sign::JournalUnread],
             ),
             (
                 "a failed read before newer ones",
                 Some(true),
                 true,
                 false,
-                Some(Sign::JournalUnread),
+                vec![Sign::JournalUnread],
             ),
             (
                 "a failed look for newer ones",
                 None,
                 false,
                 false,
-                Some(Sign::JournalUnread),
+                vec![Sign::JournalUnread],
             ),
         ] {
-            let is = journal_says(goes_on, unread, wrong).map(|(_, sign, _)| sign);
-            assert_eq!(is, sign, "{what}");
+            let is = journal_says(goes_on, unread, wrong).map(|(_, signs, _)| signs);
+            assert_eq!(is.unwrap_or_default(), signs, "{what}");
         }
     }
 

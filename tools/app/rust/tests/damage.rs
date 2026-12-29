@@ -1982,7 +1982,8 @@ fn check_whose_loss(image: &Path, bytes: &[u8], nodes: &[Node]) {
 }
 
 /// Symlinks of a folder lead through an entry that is gone from a node with a wrong checksum, which is on the way to
-/// nothing else: they are left out, and their folder says that it misses some.
+/// nothing else: they are left out. Nothing failed for them and nothing is said of their folder, but the disk's
+/// sentence says that files may be missing.
 fn check_link_ends_in_a_marked_folder(image: &Path, bytes: &[u8], nodes: &[Node]) {
     const FOLDER: &str = "many";
     let shown = Shown::open(image, Faults::default());
@@ -2032,11 +2033,8 @@ fn check_link_ends_in_a_marked_folder(image: &Path, bytes: &[u8], nodes: &[Node]
         let id = format!("{}:1:{link}", shown.root);
         assert_eq!(shown.doubt(&id), Some(DoubtKind::Unverified), "{id}");
     }
-    let warning = shown.warning(&folder).expect("a warning");
-    assert!(
-        warning.starts_with(&texts::left_out(None, true)),
-        "{warning}"
-    );
+    let warning = shown.warning(&folder);
+    assert_eq!(warning, Some(texts::index_damaged(false, true)));
     shown.close();
     println!(
         "damage: symlinks that end in a folder with a marked node: ok: {} of {FOLDER} not verified",
@@ -2342,22 +2340,24 @@ fn check_left_out(image: &Path, bytes: &[u8], nodes: &[Node]) {
     );
 }
 
-/// A folder of the links image with symlinks that are not shown anyway, the nodes of the inodes marked: what
-/// is left out may be nothing that would be shown, so no number is told.
+/// A folder of the links image with symlinks that are not shown anyway, the nodes of the inodes marked: nothing is
+/// wrong with the folder for these, and only the disk's sentence says that files may be missing. With the nodes of
+/// the extents marked not that either.
 fn check_never_shown(image: &Path, reads: &[u64]) {
     let bytes = std::fs::read(image).unwrap();
-    let marks = Marks::all(&bytes, &nodes(&bytes, reads), Btree::inodes);
-    let shown = marks.open(image, Vec::new(), Vec::new());
-    let warning = shown.warning(&shown.id("links"));
-    let want = format!(
-        "{} {}",
-        texts::left_out(None, true),
-        texts::index_damaged(false, false)
+    for (btree, names) in [(Btree::inodes, true), (Btree::extents, false)] {
+        let marks = Marks::all(&bytes, &nodes(&bytes, reads), btree);
+        let shown = marks.open(image, Vec::new(), Vec::new());
+        let warning = shown.warning(&shown.id("links"));
+        assert_eq!(warning, Some(texts::index_damaged(false, names)));
+        let counts = api::snapshot().disks[0].listed.expect("a list").counts;
+        assert_eq!(counts.folders.met, 0, "{}", marks.btree);
+        marks.assert_met(&shown);
+        shown.close();
+    }
+    println!(
+        "damage: left out, symlinks never shown, inodes or extents marked: ok: no loss of the folder"
     );
-    assert_eq!(warning, Some(want));
-    marks.assert_met(&shown);
-    shown.close();
-    println!("damage: left out, symlinks never shown and their inodes marked: ok: no number");
 }
 
 /// What is wrong only in the data of a file: said beside the disk's name and above no folder, and once
@@ -3176,7 +3176,7 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
             assert!(!news(), "refused again: {e}");
             let (state, says) = match disk {
                 Some(index) => (DiskState::IndexDamaged, texts::copy_first(index)),
-                None => (DiskState::DamageFound, texts::DAMAGE_FOUND.to_string()),
+                None => (DiskState::DamageFound, "1 file damaged.".to_string()),
             };
             assert_eq!(shown.state(), state, "{e}");
             let text = api::status();
@@ -4946,6 +4946,33 @@ fn check_marked_clean(image: &Path, copy: &Path) {
     );
 }
 
+/// The links image as above: marked as shut down cleanly, what was saved after that not shown. In a folder below the
+/// first are symlinks that lead nowhere. Every read worked, so nothing is said of that folder, only of the disk.
+fn check_cut_off_links(image: &Path, copy: &Path) {
+    std::fs::copy(image, copy).unwrap();
+    write_steps(copy, "use", 7, true);
+    let before = std::fs::read(copy).unwrap();
+    let shown = open_own(copy, Vec::new(), Vec::new());
+    let rows = shown.list(&shown.id("links")).unwrap();
+    assert_eq!(shown.warning(&shown.id("links")), None);
+    shown.close();
+    write_steps(copy, "pulled", 5, false);
+    let mut lost = std::fs::read(copy).unwrap();
+    for (at, sb) in superblocks(&before, |_| ()) {
+        lost[at as usize..][..sb.len()].copy_from_slice(&sb);
+    }
+    std::fs::write(copy, &lost).unwrap();
+    let shown = open_own(copy, Vec::new(), Vec::new());
+    let folder = shown.id("links");
+    assert_eq!(shown.list(&folder).unwrap().len(), rows.len());
+    assert!(shown.cut_off());
+    assert_eq!(shown.warning(&folder).as_deref(), Some(texts::CUT_OFF));
+    let counts = api::snapshot().disks[0].listed.expect("a list").counts;
+    assert_eq!(counts.folders.met, 0);
+    shown.close();
+    println!("damage: cut off, symlinks that lead nowhere: ok: only that changes are lost");
+}
+
 fn superblock_reads(reads: &Mutex<Vec<u64>>) -> usize {
     let reads = reads.lock().unwrap();
     reads.iter().filter(|at| **at == SB_AT as u64).count()
@@ -5722,6 +5749,10 @@ fn parts() -> Vec<Part> {
     }));
     parts.push(part("marked-clean", SHORT, &[], |_| {
         check_marked_clean(&place("smoke").0, &Dir::of_run().0.join("marked-clean.img"));
+        check_cut_off_links(
+            &place("links").0,
+            &Dir::of_run().0.join("cut-off-links.img"),
+        );
     }));
     parts.push(on("torn", SHORT, "unclean", |image, bytes, _| {
         check_torn(image, &journal(bytes));

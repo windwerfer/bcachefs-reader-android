@@ -21,8 +21,6 @@ use acting::{Act, Acting, every, find};
 use disks::{images, named};
 
 const FILE: &str = "large-5m.bin";
-const FOUND: &str = "At least one file is damaged.";
-const WAS_FOUND: &str = "At least one file was damaged.";
 const COUNTED: &str = "1 file damaged.";
 
 /// The default report now: every line below its log is one of the log, and no file is named.
@@ -60,7 +58,7 @@ fn the_report_of_a_damaged_disk() {
     // As the JNI layer does with an error it throws.
     e.log();
     let damaged = report();
-    let state = format!(" on report: open, read-only\n{FOUND}\n{COUNTED}\n");
+    let state = format!(" on report: open, read-only\n{COUNTED}\n");
     assert!(damaged.contains(&state), "{damaged}");
     assert!(damaged.contains("Z E Damaged: "), "{damaged}");
     let (_, log) = damaged.split_once("\nLog\n").expect("a log");
@@ -89,11 +87,11 @@ fn the_report_of_a_damaged_disk() {
     api::read(handle, 1 << 20, 4096).expect_err("gone");
     let gone = report();
     let (_, of_disk) = gone.split_once(" on report: gone: ").expect("gone");
-    let of_disk: Vec<&str> = of_disk.lines().skip(1).take(2).collect();
-    assert_eq!(of_disk, [WAS_FOUND, COUNTED], "{gone}");
+    let of_disk: Vec<&str> = of_disk.lines().skip(1).take(1).collect();
+    assert_eq!(of_disk, [COUNTED], "{gone}");
     api::close(root.clone()).unwrap();
     let closed = report();
-    let state = format!(" on report: closed\n{WAS_FOUND}\n{COUNTED}\n");
+    let state = format!(" on report: closed\n{COUNTED}\n");
     assert!(closed.contains(&state), "{closed}");
     assert!(closed.contains(&format!("Z I root {root}: closed\n")));
     println!("report: gone and closed: ok");

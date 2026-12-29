@@ -237,7 +237,7 @@ impl Notices {
 fn lines(disk: &Disk) -> Vec<String> {
     let mut lines = Vec::new();
     lines.extend(disk.listed.and_then(|listed| listed.counts.line()));
-    lines.extend(disk.state_text(false));
+    lines.extend(disk.state_text(false, false));
     lines.extend(disk.note().map(String::from));
     lines.push(texts::basics(disk.size, &disk.access_text(false)));
     lines
@@ -429,7 +429,6 @@ mod tests {
         snapshot.disks[0].cut_off = true;
         let want = [
             "3 files damaged.",
-            texts::DAMAGE_FOUND,
             texts::CUT_OFF,
             "bcachefs, 15.3 GB, open, read-only",
         ];
