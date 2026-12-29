@@ -162,7 +162,7 @@ adb exec-out run-as io.github.windwerfer.bcachefsreader cat files/report.txt
 
 **The screens over adb** (plan-goal6 S7, `tools/app/rust/src/view/watch.rs`, debug APK only): whenever what is on the screen changes, logcat
 gets one line under the tag `abfs`: the surface's size and the part of it that the bars leave, the density, the size of text, dark or not,
-the option for unverified files, each open root by its id with its state, then every button and box with its name and its edges in pixels.
+each open root by its id with its state, then every button and box with its name and its edges in pixels.
 A second line counts the frames and their times. Neither gets into the report. An example, shortened:
 
 ```

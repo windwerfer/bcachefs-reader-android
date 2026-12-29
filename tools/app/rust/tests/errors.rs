@@ -276,8 +276,8 @@ fn check_open(kind: &str) {
                 };
                 let shown = alone.text();
                 assert!(shown.contains("cannot be opened: "), "{what}: {shown}");
-                let said = shown.contains("Damage found while reading");
-                assert_eq!(said, wrong, "{what}: {shown}");
+                let said = shown.contains("At least one file is damaged");
+                assert!(!said, "{what}: no file was looked at: {shown}");
                 refused += usize::from(wrong);
                 (Some(e), disk.state)
             }
@@ -294,7 +294,7 @@ fn check_open(kind: &str) {
             assert!(!refused, "{what}: {e:?}");
         } else if wrong && let Some(e) = e {
             assert_eq!((e.kind, e.cause), (Kind::Damaged, Cause::Damaged), "{what}");
-            assert_eq!(state, DiskState::DamageFound, "{what}: {e}");
+            assert!(state >= DiskState::DamageFound, "{what}: {state:?}: {e}");
         } else if !wrong {
             assert!(!state.is_damage(), "{what}: {state:?}");
             if let Some(e) = e {
@@ -389,8 +389,12 @@ fn check_folder() {
                 assert!(table.rows.len() < all, "{place}: nothing missing");
                 assert!(!table.rows.is_empty(), "{place}: no error, and no entry");
                 let warning = table.warning.expect("a warning");
-                assert!(warning.ends_with(texts::DISK_DAMAGED), "{warning}");
-                in_part += usize::from(warning.starts_with(&texts::left_out(None, true)));
+                // That files may be missing is said once. The read that failed before was one of the index too.
+                let of_folder = warning.starts_with(&texts::left_out(None, true));
+                let damaged = texts::index_damaged(false, !of_folder);
+                let of_disk = format!("{damaged} {}", texts::part_unread(false));
+                assert!(warning.ends_with(&of_disk), "{warning}");
+                in_part += usize::from(of_folder);
             }
         }
         assert_eq!(case.state(), State::Damaged, "{place}");
@@ -512,7 +516,7 @@ fn check_losses() {
     let not_asked = find(&root, "link-to-hello");
     api::read(large, 0, PIECE).unwrap();
     assert_eq!(of_open().1, Losses::default(), "nothing failed");
-    assert!(!api::status().contains("So far"), "{}", api::status());
+    assert!(!api::status().contains("file damaged"), "{}", api::status());
 
     // Half of it was read; the other handle and the next read meet the same file.
     set(Act::Flip);
@@ -525,7 +529,7 @@ fn check_losses() {
     api::read(random, 0, PIECE).expect_err("a bad sector");
     let bad = ("/random-1m.bin".to_string(), Kind::Io, Cause::Medium);
     assert_eq!(is(&of_open().1), [damaged.clone(), bad.clone()]);
-    let line = "So far: 1 file damaged, 1 file not completely read.";
+    let line = "1 file damaged, 1 file not completely read.";
     assert!(api::status().contains(line), "{}", api::status());
 
     // The stick is pulled: what was being read is listed, not what is asked for then.
@@ -551,7 +555,7 @@ fn check_losses() {
     want.push(gone("/empty"));
     let (_, after) = losses(&api::snapshot().closed[0]);
     assert_eq!(is(&after), want, "a read that fails only after the close");
-    let line = "So far: 1 file damaged, 3 files not completely read.";
+    let line = "1 file damaged, 3 files not completely read.";
     assert!(api::status().contains(line), "{}", api::status());
 
     let (dev, _) = source("smoke", every(Act::Pass));

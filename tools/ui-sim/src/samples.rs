@@ -20,7 +20,7 @@ pub fn disk(name: &str) -> Disk {
         name: name.into(),
         place: texts::place(UUID, DEVICE),
         access: texts::OPEN.into(),
-        lines: vec![line(Weight::Plain, texts::NO_DAMAGE_RECORDED)],
+        lines: Vec::new(),
         counts: Vec::new(),
         root: Some(UUID.into()),
         list: None,
@@ -46,15 +46,15 @@ fn refused(name: &str, access: &str, lines: &[(Weight, &str)]) -> Disk {
 
 /// A disk with damage, and a list.
 pub fn damaged(name: &str) -> Disk {
-    let found = texts::copy_first(texts::DAMAGE_FOUND);
+    let opened = texts::copy_first(&texts::opened_unchecked(false, 30_000, true, true));
+    let lines = [(Weight::Damage, opened.as_str())];
     Disk {
         counts: vec![
             texts::count(3, false, texts::DAMAGED),
-            texts::count(30_000, true, texts::UNVERIFIED),
             texts::count(1, false, texts::FOLDERS),
         ],
         list: Some(7),
-        ..with(name, &[(Weight::Damage, found.as_str())])
+        ..with(name, &lines)
     }
 }
 
@@ -86,9 +86,10 @@ fn shown(disks: Vec<Disk>) -> Shown {
 
 /// Every state of the first screen, by name.
 pub fn states() -> Vec<(&'static str, Shown)> {
-    use Weight::{Attention, Damage, Plain};
+    use Weight::{Attention, Damage};
     let one = |disk| shown(vec![disk]);
-    let recorded = texts::copy_first(texts::DAMAGE_RECORDED);
+    let recorded = format!("{} {}", texts::DAMAGE_RECORDED, texts::NOTHING_FOUND);
+    let unchecked = texts::copy_first(&texts::opened_unchecked(false, 312, false, false));
     let failed = |why: &str| Shown {
         idle: true,
         failure: Some(Failure {
@@ -130,12 +131,12 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             },
         ),
         (
-            "check-due",
+            "cut-off",
             one(with(
                 "Backup",
                 &[
-                    (Attention, texts::CHECK_DUE),
-                    (Attention, texts::NOT_REMOVED_SAFELY),
+                    (Attention, texts::part_unread(false).as_str()),
+                    (Attention, texts::CUT_OFF),
                 ],
             )),
         ),
@@ -145,17 +146,17 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             one(with("Backup", &[(Damage, recorded.as_str())])),
         ),
         ("damage-found", one(damaged("Backup"))),
+        (
+            "opened-unchecked",
+            one(Disk {
+                list: Some(7),
+                ..with("Backup", &[(Damage, unchecked.as_str())])
+            }),
+        ),
         ("rescue-offered", one(rescuable("Backup", 1, None))),
         ("rescue-on", one(rescuable("Backup", 1, Some(false)))),
         ("rescue-of-all", one(rescuable("Backup", 1, Some(true)))),
-        (
-            "encrypted",
-            one(refused(
-                "Private",
-                texts::LOCKED,
-                &[(Plain, texts::NO_DAMAGE_RECORDED)],
-            )),
-        ),
+        ("encrypted", one(refused("Private", texts::LOCKED, &[]))),
         (
             "gone",
             one(refused(
@@ -171,7 +172,7 @@ pub fn states() -> Vec<(&'static str, Shown)> {
                 ..one(refused(
                     "Backup",
                     texts::SUPERSEDED,
-                    &[(Damage, texts::DAMAGE_THEN)],
+                    &[(Damage, texts::index_damaged(true, true).as_str())],
                 ))
             },
         ),
@@ -182,7 +183,7 @@ pub fn states() -> Vec<(&'static str, Shown)> {
                 ..one(refused(
                     "Backup",
                     &texts::cannot_be_opened("reading the superblock: wrong checksum"),
-                    &[(Damage, texts::DAMAGE_FOUND)],
+                    &[],
                 ))
             },
         ),
@@ -215,11 +216,7 @@ pub fn states() -> Vec<(&'static str, Shown)> {
                 stopped: Some(
                     "The engine stopped after an internal error. Start the app again.".into(),
                 ),
-                ..one(refused(
-                    "Holiday photos",
-                    texts::STOPPED,
-                    &[(Plain, texts::NO_DAMAGE_RECORDED)],
-                ))
+                ..one(refused("Holiday photos", texts::STOPPED, &[]))
             },
         ),
     ]
@@ -250,7 +247,6 @@ pub fn with_list(shown: Shown, first: usize, total: usize) -> Shown {
                 Weight::Damage,
                 &texts::missing(texts::IS_DAMAGED, 4096, false),
             ),
-            1 if i.is_multiple_of(2) => line(Weight::Attention, texts::IS_UNCHECKED),
             1 => line(Weight::Attention, texts::IS_UNVERIFIED),
             _ => line(Weight::Attention, texts::IS_NOT_READ),
         },
@@ -261,7 +257,11 @@ pub fn with_list(shown: Shown, first: usize, total: usize) -> Shown {
             place: texts::place(UUID, DEVICE),
             access: texts::OPEN.into(),
             more: true,
-            counts: damaged("").counts,
+            counts: {
+                let mut counts = damaged("").counts;
+                counts.push(texts::count(30_000, true, texts::UNVERIFIED));
+                counts
+            },
             total,
             first,
             entries: (first..total).take(PAGE).map(entry).collect(),

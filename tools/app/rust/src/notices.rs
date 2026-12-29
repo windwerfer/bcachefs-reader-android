@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use abfs_android_glue::one_line;
 use abfs_ui::texts;
 
-use crate::state::{Access, Disk, DiskState, Refusals, Snapshot};
+use crate::state::{Access, Disk, Refusals, Snapshot};
 use crate::stick::{Reader, Stick};
 
 /// The least time between two that are given to Android, which drops what comes too often.
@@ -179,7 +179,7 @@ impl Notices {
         let Some(note) = refusal(snapshot, &self.seen) else {
             return self.stick(&snapshot.sticks, now);
         };
-        let refused = total(&snapshot.refused);
+        let refused = snapshot.refused.damaged;
         if let Some(given) = self.refused.as_ref().filter(|given| given.note == note) {
             let due = given.at + RENEW_AFTER;
             let is_new = given.refused != refused;
@@ -233,17 +233,11 @@ impl Notices {
     }
 }
 
-fn total(refused: &Refusals) -> u64 {
-    refused.unverified + refused.unchecked + refused.damaged
-}
-
 /// What is said of @disk. What asks for attention comes first: folded up, only the first line is seen.
 fn lines(disk: &Disk) -> Vec<String> {
     let mut lines = Vec::new();
     lines.extend(disk.listed.and_then(|listed| listed.counts.line()));
-    if disk.known() != DiskState::NoDamageRecorded {
-        lines.extend(disk.state_text());
-    }
+    lines.extend(disk.state_text(false, false));
     lines.extend(disk.note().map(String::from));
     lines.push(texts::basics(disk.size, &disk.access_text(false)));
     lines
@@ -277,27 +271,17 @@ fn note_of(disks: &[&Disk]) -> Option<Note> {
     })
 }
 
-/// The notification of what was refused since @seen, in the order in which the screen shows its warnings
-/// ([`Screen::frame`](crate::screen::Screen::frame)). None if nothing was, or what was is of no more interest:
-/// its disk is gone, or the option that the warning offers is on.
+/// The notification of what was refused since @seen. None if nothing was, or what was is of no more interest:
+/// its disk is gone.
 fn refusal(snapshot: &Snapshot, seen: &Refusals) -> Option<Note> {
     let now = &snapshot.refused;
     // Of a file whose disk is not known the notification stays until the last disk is gone.
     let is_there = |on: Option<u64>| {
         on.is_none_or(|open| snapshot.rescues.iter().any(|offer| offer.open == open))
     };
-    let (title, text) = if now.unverified > seen.unverified && !snapshot.settings.unverified_too {
-        (texts::NOTICE_UNVERIFIED, texts::NOTICE_UNVERIFIED_IS)
-    } else if now.unchecked > seen.unchecked && is_there(now.unchecked_on) {
-        (texts::NOTICE_UNVERIFIED, texts::NOTICE_UNCHECKED_IS)
-    } else if now.damaged > seen.damaged && is_there(now.damaged_on) {
-        (texts::NOTICE_NOT_WHOLE, texts::NOTICE_NOT_WHOLE_IS)
-    } else {
-        return None;
-    };
-    Some(Note {
-        title: title.into(),
-        text: text.into(),
+    (now.damaged > seen.damaged && is_there(now.damaged_on)).then(|| Note {
+        title: texts::NOTICE_NOT_WHOLE.into(),
+        text: texts::NOTICE_NOT_WHOLE_IS.into(),
         buttons: Vec::new(),
     })
 }
@@ -308,7 +292,7 @@ mod tests {
     use crate::foreign::{Foreign, Found};
     use crate::losses::{Count, Counts, Listed};
     use crate::rescue::Offer;
-    use crate::settings::Settings;
+    use crate::state::DiskState;
     use crate::stick::Known;
 
     fn disk(id: &str, state: DiskState) -> Disk {
@@ -319,7 +303,9 @@ mod tests {
             size: 15_376_318_464,
             access: Access::Open,
             state,
-            not_removed_safely: false,
+            recorded: false,
+            unread: Default::default(),
+            cut_off: false,
             partition: None,
             remarks: Vec::new(),
             listed: None,
@@ -440,15 +426,20 @@ mod tests {
             changed: 0,
             earlier: None,
         });
-        snapshot.disks[0].not_removed_safely = true;
-        let damaged = texts::copy_first(texts::DAMAGE_FOUND);
+        snapshot.disks[0].cut_off = true;
         let want = [
-            "So far: 3 files damaged.",
-            &damaged,
-            texts::NOT_REMOVED_SAFELY,
+            "3 files damaged.",
+            texts::CUT_OFF,
             "bcachefs, 15.3 GB, open, read-only",
         ];
         assert_eq!(note(&snapshot).text, want.join("\n"));
+        // How many could not be checked is not in it: the number may rise with every file that is copied.
+        if let Some(listed) = &mut snapshot.disks[0].listed {
+            listed.counts.unverified = count(9);
+        }
+        let damaged = texts::copy_first(&texts::index_damaged(false, false));
+        let text = note(&snapshot).text;
+        assert_eq!(text.lines().nth(1), Some(damaged.as_str()), "{text}");
         // A newer count takes its place.
         let mut test = Test::new();
         test.given(&snapshot);
@@ -457,7 +448,7 @@ mod tests {
         }
         let given = test.given(&snapshot);
         let text = given[0].note.as_ref().map(|note| note.text.as_str());
-        assert!(text.is_some_and(|text| text.starts_with("So far: 4 files damaged.\n")));
+        assert!(text.is_some_and(|text| text.starts_with("4 files damaged.\n")));
     }
 
     #[test]
@@ -522,27 +513,28 @@ mod tests {
     }
 
     #[test]
-    fn each_kind_of_refusal_has_the_words_of_its_warning() {
-        let mut snapshot = sound();
+    fn a_refused_file_has_a_notification_and_one_that_opened_unchecked_none() {
+        let mut snapshot = with(vec![disk("a", DiskState::IndexDamaged)]);
         let mut test = Test::new();
         test.given(&snapshot);
+        let opened = Counts {
+            unverified: Count {
+                met: 312,
+                more: false,
+            },
+            ..Counts::default()
+        };
+        snapshot.disks[0].listed = Some(Listed {
+            list: 1,
+            counts: opened,
+            changed: 1,
+            earlier: None,
+        });
+        assert!(test.given(&snapshot).is_empty(), "nor another of the disk");
         snapshot.refused.damaged = 1;
         assert_eq!(test.refused(&snapshot), texts::NOTICE_NOT_WHOLE);
-        snapshot.refused.unchecked = 1;
-        assert_eq!(test.refused(&snapshot), texts::NOTICE_UNVERIFIED);
-        let text = |test: &Test| test.notices.refused.as_ref().map(|g| g.note.text.clone());
-        assert_eq!(text(&test).as_deref(), Some(texts::NOTICE_UNCHECKED_IS));
-        // The one that has something to decide comes first, as on the screen.
-        snapshot.refused.unverified = 1;
-        assert_eq!(test.refused(&snapshot), texts::NOTICE_UNVERIFIED);
-        assert_eq!(text(&test).as_deref(), Some(texts::NOTICE_UNVERIFIED_IS));
-        // Allowed meanwhile: nothing is left to decide, but the others are still there.
-        snapshot.settings = Settings {
-            unverified_too: true,
-            ..Settings::default()
-        };
-        assert_eq!(test.refused(&snapshot), texts::NOTICE_UNVERIFIED);
-        assert_eq!(text(&test).as_deref(), Some(texts::NOTICE_UNCHECKED_IS));
+        let given = test.notices.refused.expect("given");
+        assert_eq!(given.note.text, texts::NOTICE_NOT_WHOLE_IS);
     }
 
     #[test]
@@ -619,8 +611,9 @@ mod tests {
         snapshot.rescues.pop();
         assert_eq!(test.refused(&snapshot), "gone", "the other disk is there");
         // Of one that is not known it goes with the last disk, and does not come back with another.
-        snapshot.refused.unverified = 1;
-        assert_eq!(test.refused(&snapshot), texts::NOTICE_UNVERIFIED);
+        snapshot.refused.damaged = 2;
+        snapshot.refused.damaged_on = None;
+        assert_eq!(test.refused(&snapshot), texts::NOTICE_NOT_WHOLE);
         let none = Snapshot {
             refused: snapshot.refused,
             ..Snapshot::default()

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! The warnings about a file that did not open, and the one before a rescue: each a screen of its own, so
+//! The warning about a file that did not open, and the one before a rescue: each a screen of its own, so
 //! that its text has room.
 
 use std::time::Duration;
@@ -31,19 +31,6 @@ pub(crate) fn draw(
 ) -> Option<Answer> {
     let offer = which.open().and_then(|open| offer_of(shown, open));
     match which {
-        Warning::Unverified => {
-            words(ui, texts::WARNING, texts::WARNING_IS);
-            let allow = Action::SetUnverifiedToo(true);
-            guarded(ui, texts::OPEN_ANYWAY, number, age, allow)
-        }
-        Warning::Unchecked(_) => {
-            let is = match offer {
-                Some(_) => texts::UNCHECKED_RESCUE,
-                None => texts::UNCHECKED_IS,
-            };
-            words(ui, texts::WARNING, is);
-            leave(ui, shown, offer, number)
-        }
         Warning::Damaged(_) => {
             let is = match offer {
                 Some(_) => texts::NOT_WHOLE_RESCUE,

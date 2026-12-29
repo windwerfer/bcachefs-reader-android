@@ -1,5 +1,8 @@
 # Plan: telling the user about damage, and rescue
 
+> **Changed by the owner, 2026-12-29** ([decision](decisions.md)): a file that cannot be verified opens under its own name and is said
+> once beside the disk. So the option of D12, its warnings and `STEM.unverified.EXT` (D8) are gone; what is said of them below is history.
+
 > **Status:** plan, D1 built; revised the same day for the strict rule, section 0 wins over the rest · **Written:** 2026-12-23 ·
 > **Pin:** `66f0d49` with patches 0001 to 0019 · **Gaps:** G14, G20, G29, G35, G38 ([gaps](../gaps.md)) ·
 > **Contracts:** [documents-provider](../contracts/documents-provider.md),
@@ -89,7 +92,7 @@ older format version, whose upgrade passes are then skipped, is **not tried**: s
 **Recommended:** skip the passes; at each open of a file ask both; on a difference fail with "damaged".
 
 **What is missed:** damage that leaves both signs as they should be, for example in a name. There the file reads normally and the
-user sees the disk-wide warning: *"This disk is damaged. Some files or folders may be missing or wrong."* We never say
+user sees the disk-wide warning: *"Part of the disk's index is damaged."* (words of 2026-12-29) We never say
 that a file or disk is in order.
 
 **Folders:** no way tells which one lost entries. The number of subfolders in the inode (`posix/check_dirents.rs:78`)

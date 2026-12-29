@@ -150,20 +150,30 @@ fn newer_flush(fs: &Fs, dev: &Reading, bucket: u64, from: u64, end: u64) -> Opti
         return Some(false);
     }
     let bio = read(dev, bucket, from, size - from)?;
-    let bytes = bio.buf();
-    let newer = |at: usize| {
-        let Ok(entry) = Jset::<Unvalidated>::from_bytes(&bytes[at..]) else {
-            return false;
-        };
-        let seq = entry.seq.get();
+    let sound = |entry: &Jset<Unvalidated>| {
         entry.magic.get() == fs.jset_magic()
-            && seq > end
-            && !entry.no_flush()
             && entry.csum_type().valid(fs)
             && entry.checksum(fs) == entry.csum
     };
-    let mut blocks = (0..bytes.len()).step_by(fs.block_bytes() as usize);
-    Some(blocks.any(newer))
+    Some(has_newer_flush(
+        bio.buf(),
+        fs.block_bytes() as usize,
+        end,
+        sound,
+    ))
+}
+
+/// Whether an entry that begins at a block of @bytes is a flush, newer than @end and @sound.
+fn has_newer_flush(
+    bytes: &[u8],
+    block: usize,
+    end: u64,
+    sound: impl Fn(&Jset<Unvalidated>) -> bool,
+) -> bool {
+    let mut entries = (0..bytes.len())
+        .step_by(block)
+        .filter_map(|at| Jset::<Unvalidated>::from_bytes(&bytes[at..]).ok());
+    entries.any(|entry| entry.seq.get() > end && !entry.no_flush() && sound(entry))
 }
 
 /// @len bytes of the journal bucket @bucket of @dev, from its byte @from on; None if they cannot be had.
@@ -293,6 +303,60 @@ impl BlockSource for Watched {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_whole_flush_after_the_end_was_saved_and_is_not_shown() {
+        const BLOCK: usize = 512;
+        const MAGIC: u64 = 7;
+        // An entry without keys, alone in its block; a torn one has not the magic that stands for a right checksum.
+        let block = |(seq, flush, whole): (u64, bool, bool)| {
+            let mut bytes = vec![0; BLOCK];
+            let mut room = [0u64; size_of::<Head<Jset>>().div_ceil(size_of::<u64>())];
+            let head = &mut plain_bytes_mut(&mut room[..])[..size_of::<Head<Jset>>()];
+            let entry = cast_plain_mut::<Head<Jset>>(head).unwrap();
+            entry.magic = (if whole { MAGIC } else { 0 }).into();
+            entry.seq = seq.into();
+            entry.set_no_flush(!flush);
+            bytes[..head.len()].copy_from_slice(head);
+            bytes
+        };
+        let end = 5;
+        for (what, entries, is) in [
+            ("nothing", vec![], false),
+            (
+                "replayed whole",
+                vec![(4, true, true), (5, true, true)],
+                false,
+            ),
+            (
+                "the last never complete",
+                vec![(5, true, true), (6, true, false)],
+                false,
+            ),
+            (
+                "the last never flushed",
+                vec![(5, true, true), (6, false, true)],
+                false,
+            ),
+            (
+                "some missing before the end",
+                vec![(2, true, true), (5, true, true)],
+                false,
+            ),
+            ("a newer one", vec![(5, true, true), (6, true, true)], true),
+            (
+                "a newer one after a torn one",
+                vec![(6, true, false), (7, true, true)],
+                true,
+            ),
+        ] {
+            let bytes: Vec<u8> = entries.into_iter().flat_map(block).collect();
+            let sound = |entry: &Jset<Unvalidated>| entry.magic.get() == MAGIC;
+            assert_eq!(has_newer_flush(&bytes, BLOCK, end, sound), is, "{what}");
+        }
+        let hole = [vec![0; BLOCK], block((7, true, true))].concat();
+        assert!(has_newer_flush(&hole, BLOCK, end, |e| e.magic.get() == MAGIC));
+    }
 
     #[test]
     fn the_buckets_after_the_end_are_looked_at_in_the_order_of_the_ring() {

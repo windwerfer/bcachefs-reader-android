@@ -74,14 +74,9 @@ pub(super) fn screen(
 ) -> String {
     let scale = output.pixels_per_point;
     let [night, dark] = [window.night, ctx.theme() == Theme::Dark].map(u8::from);
-    let unverified = if snapshot.settings.unverified_too {
-        "on"
-    } else {
-        "off"
-    };
     let mut line = format!(
         "ui-smoke: screen size={}x{} area={} density={:.2} text={:.2} night={night} dark={dark} \
-         unverified={unverified} opening={} failed={} stopped={} disks=",
+         opening={} failed={} stopped={} disks=",
         size[0],
         size[1],
         pixels(window.area(size), scale),

@@ -6,6 +6,52 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-29: up to 100 more lines of Java for the partitions
+
+Owner decision (Thomas, 2026-12-29): the Java part must not get bloated, but as long as the partition work, the quiet app at a plug-in (G41) included, adds no more than 100 lines to the 1072 of today,
+nobody has to ask first. It replaces "about 6 lines" for P5. Beyond that: ask. The keyboard for the log's search box is not part of it.
+
+## 2026-12-29: a log in the app, after the partitions
+
+Owner decision (Thomas, 2026-12-29). On Linux the user finds bcachefs's own messages in the system's log; on Android nobody gets there without adb. So the app shows its log, which it keeps in memory already
+for the full report. No priority: the partitions come first.
+
+- A "Log" button; a drop-down for the mount (last, the one before, all) and one for the kind of message; sharing.
+- A search box. The app has no text input yet, so this needs Java: tell the owner the number of lines first.
+- Later, in the settings: save log files, off by default, for a number of days.
+
+Proposed to the owner, not confirmed one by one: a search for all words typed instead of a fuzzy one; 1, 7 or 30 days to choose from; a limit on the size; a button to delete the files.
+
+## 2026-12-29: the messages assume a healthy disk
+
+Owner decision (Thomas, 2026-12-29); it replaces the second sentence of message 6 in the entry below. No message may suggest that the filesystem is not to be trusted. We stay as close to bcachefs on Linux as
+possible: no warnings of our own about what might be wrong; what bcachefs itself warns about has to be there, and what can go wrong on Android only. New words:
+
+- "Damage was recorded on this disk earlier. It is reading normally."
+- "Something could not be read. Check the cable, then plug the disk in again."
+- "At least one file is damaged." instead of "Damage found while reading."
+- "3 files damaged." without "So far:"
+- "This list is empty." instead of "Nothing so far."
+- "1 folder not completely read" instead of "1 folder may miss entries"
+- "Part of this folder could not be read, and files may be missing." instead of "Entries of this folder may be missing: a part of it could not be read."
+
+## 2026-12-29: nine messages say what happened, and only when it matters
+
+Owner decision (Thomas, 2026-12-29), after a look at all messages of the app. "Index" is the disk's index of files.
+
+1. A damaged index: "Part of the disk's index is damaged." It ends "..., and files may be missing." if a folder's list or the list of files is affected.
+2. An unread part: "Part of this disk could not be read.", with the same ending in the same case.
+3. A folder with a damaged list: "Part of this folder's list is damaged, and files may be missing."
+4. "This stick was not removed safely." is no longer said by itself; only if something was really lost: "The last changes were cut off and are lost."
+5. The advice to copy the files first comes only if the index is damaged.
+6. Damage recorded earlier: "Damage was recorded on this disk earlier. Nothing wrong was found so far."
+7. No damage recorded: nothing is said.
+8. "A check is due" is left out, unless something really cannot be read.
+9. A partition table newer than the bcachefs: "This stick was partitioned after this bcachefs was made. Parts of it may have been overwritten."
+
+With it: "Rescue damaged files" is offered only when there are damaged or unread files, and about an earlier state of a disk the app says "was damaged".
+Not done: guessing from a file's contents whether it is damaged. Healthy files can look the same, and it would be a suspicion, not something that happened.
+
 ## 2026-12-29: files that cannot be verified open, and it is said once
 
 Owner decision (Thomas, 2026-12-29), for all three readers; it replaces "An option 'Open unverified files too'" (2026-12-23) and "unverified files open only when the user has allowed it" (2026-12-24).

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The files and folders of each disk that were refused or not completely read (docs/agents/plan-damage.md,
-//! section 6), or opened though they cannot be verified (its step D12), kept until the process ends. Never the whole truth: what no app asked for is not in it.
+//! section 6), or opened though they cannot be verified (decision of 2026-12-29), kept until the process ends. Never the
+//! whole truth: what no app asked for is not in it.
 //! What it holds is bounded, as the names and their number are the disk's; the bounds and what is
 //! counted beyond them: docs/agents/choices.md, 2026-12-24 (damage-d4).
 
@@ -46,9 +47,8 @@ pub struct Entry {
     /// Why, the worst met: of it [`Entry::doubt`] says what it is counted as.
     pub kind: Kind,
     pub cause: Cause,
-    /// The option "Open unverified files too" does not open it ([`AppError::unchecked`]), as far as the last
-    /// failure of @kind says.
-    pub unchecked: bool,
+    /// What is known of its disk by it: files may be missing ([`AppError::names`]).
+    pub names: bool,
     /// What a rescue read did not get of it; None: not known.
     pub missing: Option<Missing>,
 }
@@ -83,7 +83,7 @@ impl Entry {
             path,
             kind: e.kind,
             cause: e.cause,
-            unchecked: e.unchecked,
+            names: e.names,
             missing: None,
         }
     }
@@ -97,8 +97,13 @@ impl Entry {
         }
     }
 
+    /// Whether a folder's list or the list of files is damaged, as far as this one says.
+    fn says_names(&self) -> bool {
+        self.names || self.what == What::Folder && self.doubt() != DoubtKind::Unread
+    }
+
     fn serious(&self) -> bool {
-        self.what == What::Folder || self.doubt() == DoubtKind::Damaged
+        self.what == What::Folder || self.doubt() != DoubtKind::Unverified
     }
 
     fn path_len(&self) -> usize {
@@ -115,7 +120,7 @@ pub struct Count {
 }
 
 impl Count {
-    fn any(self) -> bool {
+    pub(crate) fn any(self) -> bool {
         self.met != 0 || self.more
     }
 
@@ -135,10 +140,15 @@ impl Count {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
     pub damaged: Count,
+    /// Files that were opened though they cannot be verified.
     pub unverified: Count,
     /// Files that could not be read for a reason that is no damage.
     pub unread: Count,
     pub folders: Count,
+    /// A folder's list or the list of files is damaged, so files may be missing.
+    pub names: bool,
+    /// The same of a folder's list that could not be read.
+    pub names_unread: bool,
 }
 
 impl Counts {
@@ -146,6 +156,11 @@ impl Counts {
         [self.damaged, self.unverified, self.unread, self.folders]
             .into_iter()
             .any(Count::any)
+    }
+
+    /// Whether files are damaged or were not read, so that there is something to rescue.
+    pub(crate) fn has_rescuable(&self) -> bool {
+        self.damaged.any() || self.unread.any()
     }
 
     /// Whether there were others, not counted and not in the list.
@@ -164,11 +179,17 @@ impl Counts {
         }
     }
 
-    /// Those met, each kind for itself.
+    /// Those met, each kind for itself, in the order of the list.
     pub fn parts(&self) -> Vec<String> {
+        let mut parts = self.lost();
+        parts.extend(self.unverified.text(texts::UNVERIFIED));
+        parts
+    }
+
+    /// The same without the files that were opened, of which [`Self::opened`] tells.
+    pub fn lost(&self) -> Vec<String> {
         [
             self.damaged.text(texts::DAMAGED),
-            self.unverified.text(texts::UNVERIFIED),
             self.unread.text(texts::NOT_READ),
             self.folders.text(texts::FOLDERS),
         ]
@@ -177,10 +198,17 @@ impl Counts {
         .collect()
     }
 
-    /// All in one line; None if nothing was met, which says nothing of the disk.
+    /// That files were opened that could not be checked, if some were; @was: of a disk that is not there any more.
+    pub fn opened(&self, was: bool) -> Option<String> {
+        let Count { more, .. } = self.unverified;
+        let opened = || texts::opened_unchecked(was, self.unverified.least(), more, self.names);
+        self.unverified.any().then(opened)
+    }
+
+    /// [`Self::lost`] in one line; None if there is nothing, which says nothing of the disk.
     pub fn line(&self) -> Option<String> {
-        let parts = self.parts();
-        (!parts.is_empty()).then(|| texts::so_far(&parts))
+        let parts = self.lost();
+        (!parts.is_empty()).then(|| texts::counted(&parts))
     }
 }
 
@@ -268,8 +296,19 @@ impl List {
         used + more <= if serious { max } else { max - reserved }
     }
 
+    /// A folder's list or the list of files is known to be damaged, by what is no loss itself.
+    fn files_may_be_missing(&mut self) {
+        self.changed += u64::from(!self.counts.names);
+        self.counts.names = true;
+    }
+
     /// @found noted: once for each file and folder, by the worst that was met.
     fn add(&mut self, mut found: Entry) {
+        let names = (self.counts.names, self.counts.names_unread);
+        self.counts.names |= found.says_names();
+        self.counts.names_unread |=
+            found.what == What::Folder && found.doubt() == DoubtKind::Unread;
+        self.changed += u64::from(names != (self.counts.names, self.counts.names_unread));
         let old = self.entries.get(&found.inum);
         let mut old_path = None;
         if old.is_none()
@@ -293,10 +332,8 @@ impl List {
             self.path_bytes -= old.path_len();
             old_path = old.path.clone();
             found.missing = Missing::known(old.missing, found.missing);
+            found.names |= old.names;
             if old.doubt() >= found.doubt() {
-                if old.kind != found.kind {
-                    found.unchecked = old.unchecked;
-                }
                 (found.kind, found.cause) = (old.kind, old.cause);
             }
         }
@@ -429,14 +466,18 @@ impl Lists {
         }
     }
 
+    /// [`List::files_may_be_missing`] of the list @id.
+    pub(crate) fn files_may_be_missing(&mut self, id: u64) {
+        if let Some(list) = self.lists.iter_mut().find(|l| l.id == id) {
+            list.files_may_be_missing();
+        }
+    }
+
     /// What the list @id says of the file @inum; None if nothing, or only that its disk was gone.
     pub(crate) fn met(&self, id: u64, inum: SubvolInum) -> Option<Doubt> {
         let (_, entry) = self.get(id)?.entries.get(&inum)?;
         let of_file = entry.what == What::File && entry.kind != Kind::Gone;
-        of_file.then(|| Doubt {
-            unchecked: entry.unchecked,
-            ..Doubt::new(entry.doubt(), "it is in the list")
-        })
+        of_file.then(|| Doubt::new(entry.doubt(), "it is in the list"))
     }
 
     pub(crate) fn listed(&self, id: u64) -> Option<Listed> {
@@ -525,7 +566,9 @@ mod tests {
             size: 0,
             access: Access::Closed,
             state,
-            not_removed_safely: false,
+            recorded: false,
+            unread: Default::default(),
+            cut_off: false,
             partition: None,
             remarks: Vec::new(),
             listed: None,
@@ -581,9 +624,12 @@ mod tests {
         assert_eq!(met(&losses.counts), [1, 1, 6, 1], "a folder is no file");
         assert_eq!(
             losses.counts.line().unwrap(),
-            "So far: 1 file damaged, 1 file cannot be verified, 6 files not completely read, \
-             1 folder may miss entries."
+            "1 file damaged, 6 files not completely read, 1 folder not completely read."
         );
+        // The list has the files that opened too, after what was lost.
+        let parts = losses.counts.parts();
+        assert_eq!(parts[..3], losses.counts.lost());
+        assert_eq!(parts[3..], ["1 file could not be checked"]);
         assert!(losses.entries.iter().all(|e| e.missing.is_none()));
     }
 
@@ -602,7 +648,7 @@ mod tests {
         }
         let entries = lists.losses(id).unwrap().entries;
         let order: Vec<u64> = entries.iter().map(|e| e.inum.inum).collect();
-        assert_eq!(order, [6, 4, 3, 5, 2, 1]);
+        assert_eq!(order, [6, 4, 3, 5, 1, 2]);
     }
 
     #[test]
@@ -675,15 +721,6 @@ mod tests {
         }
         lists.add(id, folder(5, Kind::Damaged));
         assert_eq!(lists.met(id, SubvolInum { subvol: 1, inum: 5 }), None);
-        for unchecked in [false, true] {
-            let found = Entry {
-                unchecked,
-                ..entry(6, Kind::Unverified)
-            };
-            lists.add(id, found);
-            let met = lists.met(id, SubvolInum { subvol: 1, inum: 6 });
-            assert_eq!(met.map(|d| d.unchecked), Some(unchecked));
-        }
     }
 
     #[test]
@@ -719,17 +756,12 @@ mod tests {
             path: None,
             ..entry(1, Kind::Unverified)
         };
-        let unchecked = Entry {
-            unchecked: true,
-            ..entry(1, Kind::Unverified)
-        };
         for (found, changes) in [
             (without_path.clone(), true),
             (without_path.clone(), false),
-            // The counts stay as they are: its path becomes known, and that it was not all checked.
+            // The counts stay as they are: its path becomes known.
             (entry(1, Kind::Unverified), true),
             (without_path, false),
-            (unchecked, true),
             (entry(1, Kind::Damaged), true),
             (entry(1, Kind::Damaged), false),
             (entry(2, Kind::Damaged), true),
@@ -746,9 +778,11 @@ mod tests {
     fn a_file_met_again_is_one_entry_and_the_worse_stays() {
         let (mut lists, id) = one();
         for (kind, stays, counts) in [
+            (Kind::Unverified, Kind::Unverified, [0, 1, 0, 0]),
+            (Kind::Unverified, Kind::Unverified, [0, 1, 0, 0]),
             (Kind::Timeout, Kind::Timeout, [0, 0, 1, 0]),
             (Kind::Io, Kind::Timeout, [0, 0, 1, 0]),
-            (Kind::Unverified, Kind::Unverified, [0, 1, 0, 0]),
+            (Kind::Unverified, Kind::Timeout, [0, 0, 1, 0]),
             (Kind::Damaged, Kind::Damaged, [1, 0, 0, 0]),
             (Kind::Unverified, Kind::Damaged, [1, 0, 0, 0]),
             (Kind::Gone, Kind::Damaged, [1, 0, 0, 0]),
@@ -767,31 +801,98 @@ mod tests {
     }
 
     #[test]
-    fn whether_all_was_checked_goes_with_the_kind_and_is_the_last_known_of_it() {
-        let (mut lists, id) = one();
-        for (kind, unchecked, stays) in [
-            (Kind::Unread, true, (Kind::Unread, true)),
-            (Kind::Unverified, false, (Kind::Unverified, false)),
-            (Kind::Unread, true, (Kind::Unverified, false)),
-            (Kind::Unverified, true, (Kind::Unverified, true)),
-            (Kind::Io, false, (Kind::Unverified, true)),
-            (Kind::Unverified, false, (Kind::Unverified, false)),
+    fn only_a_folder_that_was_not_read_lets_files_be_missing_for_that() {
+        for (found, names) in [
+            (entry(2, Kind::Unread), (false, false)),
+            (entry(2, Kind::Damaged), (false, false)),
+            (folder(2, Kind::Unread), (false, true)),
+            (folder(2, Kind::Damaged), (true, false)),
+            (folder(2, Kind::Unverified), (true, false)),
         ] {
-            let found = Entry {
-                unchecked,
-                ..entry(1, kind)
-            };
+            let what = format!("{found:?}");
+            let (mut lists, id) = one();
             lists.add(id, found);
-            let is = lists.losses(id).unwrap().entries.remove(0);
-            assert_eq!((is.kind, is.unchecked), stays, "{kind:?}, {unchecked}");
+            // Whatever else is found does not take it back.
+            lists.add(id, entry(3, Kind::Unread));
+            let is = lists.listed(id).unwrap().counts;
+            assert_eq!((is.names, is.names_unread), names, "{what}");
+        }
+    }
+
+    #[test]
+    fn there_is_something_to_rescue_once_a_file_is_damaged_or_was_not_read() {
+        for (found, is) in [
+            (entry(1, Kind::Damaged), true),
+            (entry(1, Kind::Unread), true),
+            (entry(1, Kind::Unverified), false),
+            (folder(9, Kind::Damaged), false),
+            (folder(9, Kind::Unread), false),
+        ] {
+            let what = format!("{found:?}");
+            let (mut lists, id) = one();
+            assert!(!lists.listed(id).unwrap().counts.has_rescuable());
+            lists.add(id, found);
+            assert_eq!(
+                lists.listed(id).unwrap().counts.has_rescuable(),
+                is,
+                "{what}"
+            );
+            // What was found stays.
+            lists.add(id, entry(1, Kind::Unverified));
+            assert_eq!(
+                lists.listed(id).unwrap().counts.has_rescuable(),
+                is,
+                "{what}"
+            );
+        }
+    }
+
+    #[test]
+    fn files_may_be_missing_once_a_list_of_names_or_files_is_known_to_be_damaged() {
+        const OPENED: &str =
+            "Part of the disk's index is damaged. 1 file was opened that could not be checked";
+        let of_names = |inum, kind| Entry {
+            names: true,
+            ..entry(inum, kind)
+        };
+        for (found, may_be) in [
+            (entry(2, Kind::Damaged), false),
+            (folder(2, Kind::Unread), false),
+            (folder(2, Kind::Timeout), false),
+            (folder(2, Kind::Damaged), true),
+            (folder(2, Kind::Unverified), true),
+            (of_names(2, Kind::Damaged), true),
+            // The one that was opened itself, by another way.
+            (of_names(1, Kind::Unverified), true),
+        ] {
+            let what = format!("{found:?}");
+            let (mut lists, id) = one();
+            let opened = |lists: &Lists| lists.listed(id).unwrap().counts.opened(false);
+            assert_eq!(opened(&lists), None);
+            lists.add(id, entry(1, Kind::Unverified));
+            assert_eq!(opened(&lists), Some(format!("{OPENED}.")));
+            let before = lists.listed(id).unwrap().changed;
+            lists.add(id, found);
+            assert_ne!(lists.listed(id).unwrap().changed, before, "{what}");
+            let end = if may_be {
+                ", and files may be missing."
+            } else {
+                "."
+            };
+            assert_eq!(opened(&lists), Some(format!("{OPENED}{end}")), "{what}");
+            // Known from then on, and another file of the same kind is one more.
+            lists.add(id, entry(3, Kind::Unverified));
+            lists.add(id, entry(3, Kind::Unverified));
+            let two = OPENED.replace("1 file was", "2 files were");
+            assert_eq!(opened(&lists), Some(format!("{two}{end}")), "{what}");
         }
         let doubt = Doubt {
-            unchecked: true,
+            names: true,
             ..Doubt::new(DoubtKind::Unverified, "failed")
         };
         let e = AppError::of_doubt(&doubt, "failed");
         let of = Entry::new(What::File, SubvolInum { subvol: 1, inum: 2 }, None, &e);
-        assert!(of.unchecked);
+        assert!(of.names);
     }
 
     #[test]
@@ -832,9 +933,12 @@ mod tests {
         let is = counts(&lists);
         assert_eq!((is.unverified.met, is.unverified.more), (common, true));
         assert_eq!(
-            is.line().unwrap(),
-            format!("So far: at least {common} files cannot be verified.")
+            is.opened(false).unwrap(),
+            format!(
+                "Part of the disk's index is damaged. At least {common} files were opened that could not be checked."
+            )
         );
+        assert_eq!(is.line(), None, "nothing else");
         // One that is in it already is still told when it turns out worse.
         lists.add(id, entry(0, Kind::Damaged));
         for inum in 0..ENTRIES_RESERVED as u64 {
@@ -850,6 +954,46 @@ mod tests {
     }
 
     #[test]
+    fn an_unread_file_has_room_in_a_list_full_of_unverified_ones() {
+        let (mut lists, id) = one();
+        let common = (ENTRIES_MAX - ENTRIES_RESERVED) as u64;
+        for inum in 0..common {
+            lists.add(id, entry(inum, Kind::Unverified));
+        }
+        for (nr, found) in [
+            entry(common, Kind::Unread),
+            entry(common + 1, Kind::Io),
+            folder(common + 2, Kind::Unread),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            lists.add(id, found);
+            let entries = lists.losses(id).unwrap().entries;
+            assert_eq!(entries.len() as u64, common + 1 + nr as u64);
+        }
+        lists.add(id, entry(common + 3, Kind::Unverified));
+        let counts = lists.listed(id).unwrap().counts;
+        assert_eq!((counts.unread.met, counts.unread.more), (2, false));
+        assert_eq!(
+            (counts.unverified.met, counts.unverified.more),
+            (common, true)
+        );
+    }
+
+    #[test]
+    fn that_files_may_be_missing_is_known_without_an_entry() {
+        let (mut lists, id) = one();
+        let before = lists.listed(id).unwrap();
+        lists.files_may_be_missing(id);
+        let is = lists.listed(id).unwrap();
+        assert!(is.counts.names && !is.counts.any());
+        assert_ne!(is.changed, before.changed);
+        lists.files_may_be_missing(id);
+        assert_eq!(lists.listed(id).unwrap().changed, is.changed);
+    }
+
+    #[test]
     fn some_that_were_not_counted_are_never_none() {
         let (mut lists, id) = one();
         for inum in 0..ENTRIES_MAX as u64 {
@@ -857,8 +1001,8 @@ mod tests {
         }
         lists.add(id, entry(u64::MAX, Kind::Damaged));
         let line = lists.listed(id).unwrap().counts.line().unwrap();
-        let folders = format!("{ENTRIES_MAX} folders may miss entries");
-        assert_eq!(line, format!("So far: at least 1 file damaged, {folders}."));
+        let folders = format!("{ENTRIES_MAX} folders not completely read");
+        assert_eq!(line, format!("At least 1 file damaged, {folders}."));
     }
 
     #[test]
@@ -868,13 +1012,13 @@ mod tests {
             path: Some(path.into()),
             ..entry(inum, kind)
         };
-        lists.add(id, long(1, Kind::Io, "/a/f"));
-        lists.add(id, long(2, Kind::Io, "a/g"));
+        lists.add(id, long(1, Kind::Unverified, "/a/f"));
+        lists.add(id, long(2, Kind::Unverified, "a/g"));
         // Room only for what is serious, then none.
         for (inum, bytes) in [(3, PATHS_MAX - PATHS_RESERVED), (4, PATHS_RESERVED - 7)] {
             lists.add(id, long(inum, Kind::Damaged, &"/".repeat(bytes)));
             for (inum, path) in [(1, "/a/f"), (2, "/x/a/g")] {
-                lists.add(id, long(inum, Kind::Io, path));
+                lists.add(id, long(inum, Kind::Unverified, path));
             }
             let entries = lists.losses(id).unwrap().entries;
             let path = |inum| {

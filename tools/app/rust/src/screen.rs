@@ -107,13 +107,6 @@ impl Screen {
         self.open = open;
         let now = snapshot.refused;
         let told = std::mem::replace(&mut self.told, now);
-        // Once the option is on there is nothing left to allow.
-        if now.unverified > told.unverified && !snapshot.settings.unverified_too {
-            self.warn(Warning::Unverified);
-        }
-        if now.unchecked > told.unchecked {
-            self.warn(Warning::Unchecked(now.unchecked_on));
-        }
         if now.damaged > told.damaged {
             self.warn(Warning::Damaged(now.damaged_on));
         }
@@ -162,7 +155,6 @@ impl Screen {
                 .iter()
                 .map(|disk| shown_disk(disk, snapshot))
                 .collect(),
-            unverified_too: snapshot.settings.unverified_too,
             unsaved: snapshot.unsaved,
             appearance: snapshot.settings.appearance,
             text_scale,
@@ -189,7 +181,6 @@ impl Screen {
             Some(Action::EndRescue(open)) => {
                 api::set_rescue(*open, None);
             }
-            Some(Action::SetUnverifiedToo(on)) => api::set_unverified_too(*on),
             Some(Action::SetAppearance(appearance)) => api::set_appearance(*appearance),
             Some(Action::Read(form)) => {
                 let text = api::report_to_share((*form).into());
@@ -281,8 +272,8 @@ fn shown_stick(stick: &Stick) -> abfs_ui::Stick {
 fn weight(state: DiskState) -> Weight {
     match state {
         DiskState::NoDamageRecorded => Weight::Plain,
-        DiskState::CheckDue | DiskState::Unread => Weight::Attention,
-        DiskState::DamageRecorded | DiskState::DamageFound => Weight::Damage,
+        DiskState::Unread => Weight::Attention,
+        _ => Weight::Damage,
     }
 }
 
@@ -297,8 +288,8 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
     let is_read = disk.access == Access::Open && !stopped;
     let mut offers = snapshot.rescues.iter();
     let offer = offers.find(|offer| is_read && offer.root_id == disk.root_id);
-    let state = disk.state_text().map(|text| Line {
-        weight: weight(disk.known()),
+    let state = disk.state_text(true, stopped).map(|text| Line {
+        weight: weight(disk.weight()),
         text,
     });
     let note = disk.note().map(|text| Line {
@@ -320,7 +311,7 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
         place: place(disk),
         access: one_line(&disk.access_text(stopped)),
         lines: state.into_iter().chain(note).chain(remarks).collect(),
-        counts: listed.map(|l| l.counts.parts()).unwrap_or_default(),
+        counts: listed.map(|l| l.counts.lost()).unwrap_or_default(),
         root: is_read.then(|| disk.root_id.clone()),
         list: listed.map(|l| l.list),
         rescue: offer.map(shown_rescue),
@@ -342,10 +333,6 @@ fn shown_entry(entry: &Entry) -> abfs_ui::Entry {
     let (what, unnamed) = match (entry.what, entry.doubt()) {
         (What::Folder, _) => (texts::MAY_MISS_ENTRIES, texts::FOLDER),
         (What::File, DoubtKind::Damaged) => (texts::IS_DAMAGED, texts::FILE),
-        // Once it was rescued it is said what is known of the parts.
-        (What::File, DoubtKind::Unverified) if entry.unchecked && entry.missing.is_none() => {
-            (texts::IS_UNCHECKED, texts::FILE)
-        }
         (What::File, DoubtKind::Unverified) => (texts::IS_UNVERIFIED, texts::FILE),
         (What::File, DoubtKind::Unread) => (texts::IS_NOT_READ, texts::FILE),
     };

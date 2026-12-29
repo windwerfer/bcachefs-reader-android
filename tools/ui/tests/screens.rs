@@ -249,7 +249,7 @@ fn the_gear_opens_the_settings_and_the_arrow_closes_them() {
     on_every_device(&state("damage-found"), false, |mut test, at| {
         assert_eq!(test.press(texts::SETTINGS), [], "{at}");
         let frame = test.settle();
-        assert!(frame.control(texts::UNVERIFIED_TOO).is_some(), "{at}");
+        assert!(frame.control(texts::DARK).is_some(), "{at}");
         assert!(frame.control(texts::OPEN_FILES).is_none(), "{at}");
         assert_eq!(test.press(texts::BACK), [], "{at}");
         assert!(test.settle().control(texts::OPEN_FILES).is_some(), "{at}");
@@ -279,8 +279,8 @@ fn back_closes_what_is_over_the_first_screen_and_no_more() {
     let first = names(&test.settle()).join(", ");
     assert!(!test.screens.back(), "nothing to go back from");
     test.press(texts::SETTINGS);
-    test.screens.warn(Warning::Unverified);
-    assert!(test.settle().has_text(texts::WARNING));
+    test.screens.warn(Warning::Damaged(None));
+    assert!(test.settle().has_text(texts::NOT_WHOLE));
     assert!(test.screens.back(), "the warning");
     assert!(test.settle().has_text(texts::APPEARANCE), "behind it");
     assert!(test.screens.back(), "the settings");
@@ -309,7 +309,6 @@ fn the_settings_are_drawn_whole_on_every_device() {
             let frame = test.settle();
             check_layout(&frame, test.device.ctx.content_rect().width(), at);
             for text in [
-                texts::ABOUT_UNVERIFIED_TOO,
                 texts::ABOUT_REPORT,
                 warning,
                 texts::ONLY_READS,
@@ -331,18 +330,6 @@ fn the_settings_are_drawn_whole_on_every_device() {
 fn every_setting_is_asked_for_once_and_shown_as_the_app_has_it() {
     on_every_device(&state("no-disk"), false, |mut test, at| {
         test.press(texts::SETTINGS);
-        for on in [true, false] {
-            let asked = test.press(texts::UNVERIFIED_TOO);
-            assert_eq!(asked, [Action::SetUnverifiedToo(on)], "{at}");
-            let switch = |frame: Frame| frame.control(texts::UNVERIFIED_TOO).and_then(|c| c.on);
-            assert_eq!(
-                switch(test.settle()),
-                Some(!on),
-                "{at}: not before the app did it"
-            );
-            test.shown.unverified_too = on;
-            assert_eq!(switch(test.settle()), Some(on), "{at}");
-        }
         for (name, to) in [
             (texts::DARK, ThemePreference::Dark),
             (texts::LIGHT, ThemePreference::Light),
@@ -474,8 +461,8 @@ fn back_from_the_report_leads_to_where_it_was_opened() {
         assert!(!begins_with(&frame, texts::ABOUT_FULL), "it scrolled");
         // A warning comes over it and goes.
         test.screens.resumed();
-        test.screens.warn(Warning::Unverified);
-        assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
+        test.screens.warn(Warning::Damaged(None));
+        assert_eq!(test.press(texts::CLOSE), [Action::CloseWarning]);
         assert_eq!(lines_of(&test.settle()), lines_of(&frame));
         if by_arrow {
             assert_eq!(test.press(texts::BACK), []);
@@ -487,52 +474,6 @@ fn back_from_the_report_leads_to_where_it_was_opened() {
     }
     assert!(test.screens.back(), "the settings");
     assert!(!test.screens.back());
-}
-
-#[test]
-fn the_warning_has_the_approved_words_and_two_buttons() {
-    const APPROVED: &str = "This file could not be fully verified. Part of the disk's index is damaged, so \
-        bcachefs can't confirm that this file is right. It is probably fine, but it may be wrong or out of \
-        date. Many file systems, NTFS for example, don't check file contents and would usually open it \
-        without telling you.";
-    assert_eq!(
-        format!("{} {}", texts::WARNING, texts::WARNING_IS),
-        APPROVED
-    );
-    on_every_device(&state("damage-found"), true, |mut test, at| {
-        test.device
-            .ctx
-            .set_missing_glyph_policy(MissingGlyphPolicy::Panic);
-        test.screens.warn(Warning::Unverified);
-        let frame = test.settle();
-        check_layout(&frame, test.device.ctx.content_rect().width(), at);
-        assert!(
-            frame.has_text(texts::WARNING) && frame.has_text(texts::WARNING_IS),
-            "{at}"
-        );
-        assert_eq!(names(&frame), ["Open such files anyway", "Cancel"], "{at}");
-    });
-}
-
-#[test]
-fn the_warning_is_answered_once_and_gives_the_screen_back() {
-    for (button, answer) in [
-        (texts::OPEN_ANYWAY, Action::SetUnverifiedToo(true)),
-        (texts::CANCEL, Action::CloseWarning),
-    ] {
-        on_every_device(&state("damage-found"), false, |mut test, at| {
-            test.press(texts::SETTINGS);
-            test.screens.warn(Warning::Unverified);
-            test.wait(1.0);
-            assert_eq!(test.press(button), std::slice::from_ref(&answer), "{at}");
-            let frame = test.settle();
-            assert!(
-                frame.control(texts::UNVERIFIED_TOO).is_some(),
-                "{at}: the settings again"
-            );
-            assert!(frame.control(texts::CANCEL).is_none(), "{at}");
-        });
-    }
 }
 
 #[test]
@@ -570,7 +511,7 @@ fn a_list_is_turned_page_by_page() {
 fn a_screen_opened_again_begins_at_its_top() {
     let shown = samples::with_list(state("damage-found"), 0, 2 * PAGE);
     for (open, top, below) in [
-        (texts::SETTINGS, texts::FILES, texts::SHARE),
+        (texts::SETTINGS, texts::APPEARANCE, texts::SHARE),
         (texts::SHOW_LIST, "Backup", texts::LATER),
     ] {
         let mut test = Test::new(SMALL, Theme::Light, shown.clone());
@@ -587,17 +528,18 @@ fn a_screen_opened_again_begins_at_its_top() {
 
 #[test]
 fn each_warning_begins_at_its_top_and_the_screen_behind_it_keeps_its_place() {
-    let mut test = Test::new(SMALL, Theme::Light, state("damage-found"));
+    let mut test = Test::new(SMALL, Theme::Light, state("rescue-offered"));
     test.shown.text_scale = 2.0;
     test.press(texts::SETTINGS);
     let place = test.scroll_to(texts::SHARE);
+    let title = texts::rescue_of("Backup");
     for _ in 0..2 {
         test.screens.resumed();
-        test.screens.warn(Warning::Unverified);
+        test.screens.warn(Warning::Rescue(1));
         let frame = test.settle();
-        assert!(begins_with(&frame, texts::WARNING), "{}", frame.text());
+        assert!(begins_with(&frame, &title), "{}", frame.text());
         test.scroll_to(texts::CANCEL);
-        assert!(!begins_with(&test.settle(), texts::WARNING), "it scrolled");
+        assert!(!begins_with(&test.settle(), &title), "it scrolled");
         assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
         let share = test.settle().control(texts::SHARE).map(|c| c.rect.center());
         assert_eq!(share, Some(place));
@@ -924,19 +866,13 @@ fn a_button_held_that_stays_at_its_place_is_pressed() {
 }
 
 #[test]
-fn a_file_that_never_opens_has_a_warning_with_one_button() {
-    // With the title, to the letter as it was written with the owner's warning (plan-damage D12).
-    const WRITTEN: &str = "This file could not be fully verified. Part of the disk's index is \
-        damaged or could not be read. Parts of this file may be missing, and bcachefs can't tell whether \
-        they are. That is why it does not open, even if files that can't be verified are allowed.";
-    let whole = format!("{} {}", texts::WARNING, texts::UNCHECKED_IS);
-    assert_eq!(whole, WRITTEN);
+fn a_refused_file_has_a_warning_with_one_button() {
     on_every_device(&state("damage-found"), true, |mut test, at| {
-        test.screens.warn(Warning::Unchecked(None));
+        test.screens.warn(Warning::Damaged(None));
         let frame = test.settle();
         check_layout(&frame, test.device.ctx.content_rect().width(), at);
         assert!(
-            frame.has_text(texts::UNCHECKED_IS),
+            frame.has_text(texts::NOT_WHOLE_IS),
             "{at}: {}",
             frame.text()
         );
@@ -967,11 +903,7 @@ fn a_disk_that_cannot_have_the_rescue_shows_nothing_of_it() {
             continue;
         }
         let mut test = on_a_high_screen(&state);
-        for which in [
-            None,
-            Some(Warning::Unchecked(Some(1))),
-            Some(Warning::Damaged(Some(1))),
-        ] {
+        for which in [None, Some(Warning::Damaged(Some(1)))] {
             if let Some(which) = which {
                 test.screens.warn(which);
             }
@@ -1020,8 +952,8 @@ fn the_warning_before_the_rescue_is_cancelled_with_nothing_left_of_it() {
         }
         assert_eq!(names(&test.settle()).join(", "), first);
         // It was no warning about a file: the next one of those still comes over the screen.
-        test.screens.warn(Warning::Unverified);
-        assert!(test.settle().has_text(texts::WARNING_IS));
+        test.screens.warn(Warning::Damaged(None));
+        assert!(test.settle().has_text(texts::NOT_WHOLE_IS));
     }
 }
 
@@ -1030,11 +962,10 @@ fn a_refused_file_does_not_take_the_place_of_the_warning_before_the_rescue() {
     let mut test = Test::new(PHONE, Theme::Light, state("rescue-offered"));
     test.press(texts::RESCUE);
     test.screens.warn(Warning::Damaged(Some(1)));
-    test.screens.warn(Warning::Unverified);
     assert!(test.settle().has_text(texts::RESCUE_IS));
     assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
     assert_eq!(test.press(texts::ABOUT_REFUSED), []);
-    assert!(test.settle().has_text(texts::WARNING_IS));
+    assert!(test.settle().has_text(texts::NOT_WHOLE_RESCUE));
 }
 
 #[test]
@@ -1061,51 +992,37 @@ fn a_disk_that_goes_while_its_rescue_is_asked_for_is_told_and_nothing_begins() {
 
 #[test]
 fn a_file_that_is_not_given_out_leads_to_the_rescue_if_a_disk_can_have_it() {
-    for (which, title, alone, offered, told) in [
-        (
-            Warning::Unchecked(Some(1)),
-            texts::WARNING,
-            texts::UNCHECKED_IS,
-            texts::UNCHECKED_RESCUE,
-            texts::REFUSED,
-        ),
-        (
-            Warning::Damaged(Some(1)),
-            texts::NOT_WHOLE,
-            texts::NOT_WHOLE_IS,
-            texts::NOT_WHOLE_RESCUE,
-            texts::REFUSED_NOT_WHOLE,
-        ),
-    ] {
-        on_every_device(&state("rescue-offered"), true, |mut test, at| {
-            test.screens.warn(which);
-            let frame = test.settle();
-            check_layout(&frame, test.device.ctx.content_rect().width(), at);
-            assert!(frame.has_text(title) && frame.has_text(offered), "{at}");
-            assert!(!frame.has_text(alone), "{at}");
-            assert_eq!(names(&frame), [texts::RESCUE, texts::CLOSE], "{at}");
-            assert_eq!(test.press(texts::RESCUE), [], "{at}");
-            assert!(test.settle().has_text(texts::RESCUE_IS), "{at}");
-            test.wait(1.0);
-            let asked = test.press(texts::SHOW_RESCUED);
-            assert_eq!(asked, [start("Backup", 1)], "{at}");
-            assert!(!test.settle().has_text(told), "{at}: the way was taken");
-        });
-        // No disk can have it: what is said is true without it.
-        let mut test = Test::new(PHONE, Theme::Light, state("damage-found"));
+    let which = Warning::Damaged(Some(1));
+    let told = texts::REFUSED_NOT_WHOLE;
+    on_every_device(&state("rescue-offered"), true, |mut test, at| {
         test.screens.warn(which);
         let frame = test.settle();
-        assert!(frame.has_text(alone), "{}", frame.text());
-        assert_eq!(names(&frame), [texts::CLOSE]);
-        assert_eq!(test.press(texts::CLOSE), [Action::CloseWarning]);
-        assert!(test.settle().has_text(told));
-        // It is on already: no second warning.
-        test.shown = state("rescue-on");
-        test.press(texts::ABOUT_REFUSED);
-        let files = [Action::OpenFiles("Backup:zeroes".into())];
-        assert_eq!(test.press(texts::SHOW_RESCUED), files);
-        assert!(!test.settle().has_text(told));
-    }
+        check_layout(&frame, test.device.ctx.content_rect().width(), at);
+        assert!(frame.has_text(texts::NOT_WHOLE), "{at}");
+        assert!(frame.has_text(texts::NOT_WHOLE_RESCUE), "{at}");
+        assert!(!frame.has_text(texts::NOT_WHOLE_IS), "{at}");
+        assert_eq!(names(&frame), [texts::RESCUE, texts::CLOSE], "{at}");
+        assert_eq!(test.press(texts::RESCUE), [], "{at}");
+        assert!(test.settle().has_text(texts::RESCUE_IS), "{at}");
+        test.wait(1.0);
+        let asked = test.press(texts::SHOW_RESCUED);
+        assert_eq!(asked, [start("Backup", 1)], "{at}");
+        assert!(!test.settle().has_text(told), "{at}: the way was taken");
+    });
+    // No disk can have it: what is said is true without it.
+    let mut test = Test::new(PHONE, Theme::Light, state("damage-found"));
+    test.screens.warn(which);
+    let frame = test.settle();
+    assert!(frame.has_text(texts::NOT_WHOLE_IS), "{}", frame.text());
+    assert_eq!(names(&frame), [texts::CLOSE]);
+    assert_eq!(test.press(texts::CLOSE), [Action::CloseWarning]);
+    assert!(test.settle().has_text(told));
+    // It is on already: no second warning.
+    test.shown = state("rescue-on");
+    test.press(texts::ABOUT_REFUSED);
+    let files = [Action::OpenFiles("Backup:zeroes".into())];
+    assert_eq!(test.press(texts::SHOW_RESCUED), files);
+    assert!(!test.settle().has_text(told));
 }
 
 #[test]
@@ -1123,18 +1040,16 @@ fn of_several_disks_only_the_one_of_the_file_is_offered_by_its_name() {
     let b = texts::of_disk(texts::SHOW_RESCUED, "B");
     let far = texts::with_place("C", &far.place);
     let c = texts::of_disk(texts::RESCUE, &far);
-    for of in [Warning::Damaged, Warning::Unchecked] {
-        for (open, button) in [(1, &a), (2, &b), (4, &c)] {
-            let mut test = on_a_high_screen(&disks);
-            test.screens.warn(of(Some(open)));
-            assert_eq!(names(&test.settle()), [button.as_str(), texts::CLOSE]);
-        }
-        // Its disk is gone, or it is in no rescue place: nothing of the others.
-        for open in [Some(9), None] {
-            let mut test = on_a_high_screen(&disks);
-            test.screens.warn(of(open));
-            assert_eq!(names(&test.settle()), [texts::CLOSE], "{open:?}");
-        }
+    for (open, button) in [(1, &a), (2, &b), (4, &c)] {
+        let mut test = on_a_high_screen(&disks);
+        test.screens.warn(Warning::Damaged(Some(open)));
+        assert_eq!(names(&test.settle()), [button.as_str(), texts::CLOSE]);
+    }
+    // Its disk is gone, or it is in no rescue place: nothing of the others.
+    for open in [Some(9), None] {
+        let mut test = on_a_high_screen(&disks);
+        test.screens.warn(Warning::Damaged(open));
+        assert_eq!(names(&test.settle()), [texts::CLOSE], "{open:?}");
     }
     let mut test = on_a_high_screen(&disks);
     test.screens.warn(Warning::Damaged(Some(4)));
@@ -1145,41 +1060,22 @@ fn of_several_disks_only_the_one_of_the_file_is_offered_by_its_name() {
 }
 
 #[test]
-fn a_refusal_while_the_warning_of_another_file_is_open_waits_one_of_each_kind() {
+fn a_refusal_while_the_warning_of_another_file_is_open_waits_and_the_newest_stays() {
     let [first, second] = [1, 2].map(|open| Warning::Damaged(Some(open)));
-    let unchecked = Warning::Unchecked(None);
     let disks = with_disks(vec![
         samples::rescuable("A", 1, None),
         samples::rescuable("B", 2, None),
     ]);
-    // The lines that lead to a warning, by which of the two texts they have.
-    let lines = |test: &mut Test| {
-        let frame = test.settle();
-        [texts::REFUSED, texts::REFUSED_NOT_WHOLE].map(|line| frame.has_text(line))
-    };
+    let waits = |test: &mut Test| test.settle().has_text(texts::REFUSED_NOT_WHOLE);
 
-    // The one with something to decide comes first, and the open one is not lost.
-    let mut test = on_a_high_screen(&disks);
-    test.screens.warn(first);
-    test.screens.warn(unchecked);
-    test.screens.warn(Warning::Unverified);
-    assert!(test.settle().has_text(texts::WARNING_IS));
-    assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
-    assert_eq!(lines(&mut test), [true, true]);
-    // Once such files are allowed the line leads to those that do not open then either.
-    test.shown.unverified_too = true;
-    assert_eq!(lines(&mut test), [true, true]);
-    test.press(texts::ABOUT_REFUSED);
-    assert!(test.settle().has_text(texts::UNCHECKED_IS));
-
-    // Of two damaged files the newer one stays, also when the older one's warning is closed after it.
+    // Also when the older one's warning is closed after it.
     let mut test = on_a_high_screen(&disks);
     test.screens.warn(first);
     test.screens.warn(second);
     let [a, b] = ["A", "B"].map(|name| texts::of_disk(texts::RESCUE, name));
     assert_eq!(names(&test.settle()), [a.as_str(), texts::CLOSE]);
     assert_eq!(test.press(texts::CLOSE), [Action::CloseWarning]);
-    assert_eq!(lines(&mut test), [false, true]);
+    assert!(waits(&mut test));
     test.press(texts::ABOUT_REFUSED);
     assert_eq!(names(&test.settle()), [b.as_str(), texts::CLOSE]);
 
@@ -1190,7 +1086,7 @@ fn a_refusal_while_the_warning_of_another_file_is_open_waits_one_of_each_kind() 
     test.press(&a);
     test.wait(1.0);
     assert_eq!(test.press(texts::SHOW_RESCUED), [start("A", 1)]);
-    assert_eq!(lines(&mut test), [false, true]);
+    assert!(waits(&mut test));
 }
 
 #[test]
@@ -1231,104 +1127,42 @@ fn what_is_held_of_a_rescue_is_not_that_of_another_disk() {
 }
 
 #[test]
-fn a_warning_that_takes_the_place_of_another_is_not_answered_by_a_press_on_that() {
-    let mut test = on_a_high_screen(&state("open"));
-    test.screens.warn(Warning::Unchecked(None));
-    let at = test.scroll_to(texts::CLOSE);
-    test.frame(vec![Event::PointerMoved(at), finger(at, true)]);
-    test.screens.warn(Warning::Unverified);
-    assert_eq!(test.frame(vec![finger(at, false)]).action, None);
-    let frame = test.settle();
-    assert_eq!(names(&frame), [texts::OPEN_ANYWAY, texts::CANCEL]);
-}
-
-#[test]
-fn the_warning_with_the_button_stays_when_the_other_one_comes() {
-    let mut test = Test::new(PHONE, Theme::Light, state("open"));
-    test.screens.warn(Warning::Unverified);
-    test.screens.warn(Warning::Unchecked(None));
-    let frame = test.settle();
-    assert_eq!(names(&frame), [texts::OPEN_ANYWAY, texts::CANCEL]);
-    assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
-    assert!(test.settle().control(texts::CLOSE).is_none());
-}
-
-#[test]
-fn what_allows_such_files_cannot_be_pressed_before_the_warning_was_there_for_a_second() {
-    let mut test = Test::new(PHONE, Theme::Light, state("open"));
-    test.screens.warn(Warning::Unverified);
-    assert_eq!(test.press(texts::OPEN_ANYWAY), [], "at once");
-    // A finger put down too early and lifted late.
-    let at = test.scroll_to(texts::OPEN_ANYWAY);
+fn the_rescue_cannot_begin_by_a_finger_put_down_too_early() {
+    let mut test = Test::new(PHONE, Theme::Light, state("rescue-offered"));
+    test.press(texts::RESCUE);
+    // Lifted late.
+    let at = test.scroll_to(texts::SHOW_RESCUED);
     test.frame(vec![Event::PointerMoved(at), finger(at, true)]);
     test.wait(1.0);
     assert_eq!(test.frame(vec![finger(at, false)]).action, None);
     test.frame(vec![Event::PointerGone]);
-    // It is not on the screen any more, and then it is again.
-    test.screens.not_seen();
-    assert_eq!(test.press(texts::OPEN_ANYWAY), [], "seen anew");
-    test.wait(1.0);
-    let asked = test.press(texts::OPEN_ANYWAY);
-    assert_eq!(asked, [Action::SetUnverifiedToo(true)]);
     // What changes nothing can be pressed at once.
-    test.screens.warn(Warning::Unverified);
+    test.screens.not_seen();
     assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
 }
 
 #[test]
 fn a_later_warning_has_to_be_looked_at_as_the_first_one() {
-    const OPEN: Option<u64> = Some(1);
     type Step = fn(&mut Test);
-    fn warn(test: &mut Test, which: Warning) {
-        // Not back in the app, which would begin anew by itself.
-        test.screens.disk_opened();
-        test.screens.warn(which);
-    }
-    let press = |test: &mut Test, name: &str| assert!(test.press(name).len() <= 1);
-    // Each warning, and the button that leaves it.
-    let firsts: [(Step, &str); 4] = [
-        (|test| warn(test, Warning::Unverified), texts::CANCEL),
-        (|test| warn(test, Warning::Unchecked(OPEN)), texts::CLOSE),
-        (|test| warn(test, Warning::Damaged(OPEN)), texts::CLOSE),
-        (|test| drop(test.press(texts::RESCUE)), texts::CANCEL),
-    ];
-    let allow = Action::SetUnverifiedToo(true);
-    let seconds: [(Step, &str, Action); 2] = [
-        (firsts[0].0, texts::OPEN_ANYWAY, allow.clone()),
-        (firsts[3].0, texts::SHOW_RESCUED, start("Backup", 1)),
-    ];
-    let guarded = |test: &mut Test, button: &str, does: &Action, at: &str| {
-        assert_eq!(test.press(button), [], "{at}: at once");
-        test.wait(1.0);
-        assert_eq!(
-            test.press(button),
-            std::slice::from_ref(does),
-            "{at}: after a second"
-        );
-    };
-    for (i, (first, leave)) in firsts.iter().enumerate() {
-        for (second, button, does) in &seconds {
-            let mut test = on_a_high_screen(&state("rescue-offered"));
-            first(&mut test);
-            test.wait(2.0);
-            press(&mut test, leave);
-            second(&mut test);
-            guarded(&mut test, button, does, &format!("{i}, {button}"));
+    // Each warning, and the button that leaves it: the last one leads straight to the next.
+    let refuse: Step = |test| test.screens.warn(Warning::Damaged(Some(1)));
+    let ask: Step = |test| drop(test.press(texts::RESCUE));
+    for (first, leave) in [
+        (refuse, Some(texts::CLOSE)),
+        (ask, Some(texts::CANCEL)),
+        (refuse, None),
+    ] {
+        let mut test = on_a_high_screen(&state("rescue-offered"));
+        first(&mut test);
+        test.wait(2.0);
+        if let Some(leave) = leave {
+            assert_eq!(test.press(leave), [Action::CloseWarning]);
         }
-    }
-    // Without the first screen between them.
-    for which in [Warning::Unchecked(OPEN), Warning::Damaged(OPEN)] {
-        let at = format!("{which:?}");
-        let mut test = on_a_high_screen(&state("rescue-offered"));
-        warn(&mut test, which);
-        test.wait(2.0);
-        press(&mut test, texts::RESCUE);
-        guarded(&mut test, texts::SHOW_RESCUED, &start("Backup", 1), &at);
-        let mut test = on_a_high_screen(&state("rescue-offered"));
-        warn(&mut test, which);
-        test.wait(2.0);
-        test.screens.warn(Warning::Unverified);
-        guarded(&mut test, texts::OPEN_ANYWAY, &allow, &at);
+        ask(&mut test);
+        let button = texts::SHOW_RESCUED;
+        assert_eq!(test.press(button), [], "{leave:?}: at once");
+        test.wait(1.0);
+        assert_eq!(test.press(button), [start("Backup", 1)], "{leave:?}");
     }
 }
 
@@ -1337,13 +1171,14 @@ fn a_frame_comes_when_the_warning_can_be_answered() {
     let ctx = Context::default();
     look::set_font(&ctx, FONT.to_vec());
     let mut screens = Screens::default();
-    screens.warn(Warning::Unverified);
+    let shown = state("rescue-offered");
+    screens.warn(Warning::Rescue(1));
     let mut after = |time: f64| {
         let input = RawInput {
             time: Some(time),
             ..RawInput::default()
         };
-        let (output, _) = screens.frame(&ctx, input, &Shown::default());
+        let (output, _) = screens.frame(&ctx, input, &shown);
         let delays = output.viewport_output.values().map(|v| v.repaint_delay);
         let delay = delays.min().expect("a window");
         output.drop_without_applying_deltas();
@@ -1363,37 +1198,25 @@ fn a_frame_comes_when_the_warning_can_be_answered() {
 fn once_a_warning_was_closed_a_line_leads_to_the_next() {
     for by_button in [true, false] {
         let mut test = Test::new(PHONE, Theme::Light, state("open"));
-        test.screens.warn(Warning::Unverified);
+        test.screens.warn(Warning::Damaged(None));
         if by_button {
-            assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
+            assert_eq!(test.press(texts::CLOSE), [Action::CloseWarning]);
         } else {
             test.settle();
             assert!(test.screens.back());
         }
-        for which in [Warning::Unverified, Warning::Unchecked(None)] {
-            test.screens.warn(which);
-            let frame = test.settle();
-            assert!(!frame.has_text(texts::WARNING), "{}", frame.text());
-            assert!(frame.has_text(texts::REFUSED), "{}", frame.text());
-            assert!(frame.control(texts::OPEN_ANYWAY).is_none());
-        }
-        // To the warning, not to what it allows, and that has to be looked at again.
+        test.screens.warn(Warning::Damaged(Some(3)));
+        let frame = test.settle();
+        assert!(!frame.has_text(texts::NOT_WHOLE), "{}", frame.text());
+        assert!(frame.has_text(texts::REFUSED_NOT_WHOLE), "{}", frame.text());
         assert_eq!(test.press(texts::ABOUT_REFUSED), []);
-        assert!(test.settle().has_text(texts::WARNING_IS));
-        assert_eq!(test.press(texts::OPEN_ANYWAY), []);
-        assert_eq!(test.press(texts::CANCEL), [Action::CloseWarning]);
-        assert!(test.settle().has_text(texts::REFUSED));
-        // Once such files open, the line leads to the one that does not open then either.
-        test.shown.unverified_too = true;
-        assert!(test.settle().has_text(texts::REFUSED));
-        assert_eq!(test.press(texts::ABOUT_REFUSED), []);
-        assert!(test.settle().has_text(texts::UNCHECKED_IS));
+        assert!(test.settle().has_text(texts::NOT_WHOLE_IS));
         assert_eq!(test.press(texts::CLOSE), [Action::CloseWarning]);
-        test.shown.unverified_too = false;
+        assert!(test.settle().has_text(texts::REFUSED_NOT_WHOLE));
         for anew in [Screens::resumed, Screens::disk_opened] {
             anew(&mut test.screens);
-            test.screens.warn(Warning::Unchecked(None));
-            assert!(test.settle().has_text(texts::UNCHECKED_IS));
+            test.screens.warn(Warning::Damaged(None));
+            assert!(test.settle().has_text(texts::NOT_WHOLE_IS));
             assert_eq!(test.press(texts::CLOSE), [Action::CloseWarning]);
         }
     }
@@ -1402,11 +1225,11 @@ fn once_a_warning_was_closed_a_line_leads_to_the_next() {
 #[test]
 fn the_line_that_leads_to_a_warning_is_drawn_whole_on_every_device() {
     on_every_device(&state("damage-found"), true, |mut test, at| {
-        test.screens.warn(Warning::Unverified);
+        test.screens.warn(Warning::Damaged(None));
         assert!(test.screens.back());
         let frame = test.settle();
         check_layout(&frame, test.device.ctx.content_rect().width(), at);
-        assert!(frame.has_text(texts::REFUSED), "{at}");
+        assert!(frame.has_text(texts::REFUSED_NOT_WHOLE), "{at}");
         assert!(frame.control(texts::ABOUT_REFUSED).is_some(), "{at}");
     });
 }
@@ -1418,11 +1241,11 @@ fn settings_that_are_not_saved_are_told_beside_them_until_they_are() {
         let frame = test.settle();
         check_layout(&frame, test.device.ctx.content_rect().width(), at);
         assert!(frame.has_text(texts::NOT_SAVED), "{at}");
-        let place = frame.control(texts::UNVERIFIED_TOO).map(|c| c.rect);
+        let place = frame.control(texts::DARK).map(|c| c.rect);
         test.shown.unsaved = false;
         let frame = test.settle();
         assert!(!frame.has_text(texts::NOT_SAVED), "{at}");
-        let now = frame.control(texts::UNVERIFIED_TOO).map(|c| c.rect);
+        let now = frame.control(texts::DARK).map(|c| c.rect);
         assert_eq!(now, place, "{at}: it does not move");
     });
 }
@@ -1437,22 +1260,8 @@ fn another_app_is_told_the_name_under_the_apps_icon() {
 }
 
 #[test]
-fn the_option_is_explained_without_a_promise_or_a_number() {
-    let text = texts::ABOUT_UNVERIFIED_TOO;
-    for part in [
-        "index",
-        "probably fine",
-        "a few may be wrong",
-        "damaged still",
-    ] {
-        assert!(text.contains(part), "{part}: {text}");
-    }
-    assert!(!text.contains(|c: char| c.is_ascii_digit()), "{text}");
+fn no_text_of_a_warning_is_broken() {
     for text in [
-        text,
-        texts::WARNING_IS,
-        texts::UNCHECKED_IS,
-        texts::UNCHECKED_RESCUE,
         texts::NOT_WHOLE_IS,
         texts::NOT_WHOLE_RESCUE,
         texts::RESCUE_IS,

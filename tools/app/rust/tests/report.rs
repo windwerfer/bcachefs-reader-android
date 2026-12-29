@@ -21,9 +21,7 @@ use acting::{Act, Acting, every, find};
 use disks::{images, named};
 
 const FILE: &str = "large-5m.bin";
-const FOUND: &str = "Damage found while reading. Copy your files to another disk before you try to repair \
-    this one.";
-const COUNTED: &str = "So far: 1 file damaged.";
+const COUNTED: &str = "1 file damaged.";
 
 /// The default report now: every line below its log is one of the log, and no file is named.
 fn report() -> String {
@@ -48,8 +46,9 @@ fn the_report_of_a_damaged_disk() {
     let root = api::open_source(named(Arc::new(source)), "report".into()).unwrap();
     let handle = api::open(find(&root, FILE), "r").unwrap().handle;
     let sound = report();
-    assert!(sound.contains(" on report: open, read-only\nNo damage recorded."));
-    assert!(!sound.contains("So far: "), "{sound}");
+    // Nothing is said of it, and no gap is left: the empty line is the one before the next part.
+    assert!(sound.contains(" on report: open, read-only\n\n"), "{sound}");
+    assert!(!sound.contains(COUNTED), "{sound}");
     assert!(sound.contains(&format!("Z I report: opened, root {root}\n")));
     println!("report: sound: ok");
 
@@ -59,7 +58,7 @@ fn the_report_of_a_damaged_disk() {
     // As the JNI layer does with an error it throws.
     e.log();
     let damaged = report();
-    let state = format!(" on report: open, read-only\n{FOUND}\n{COUNTED}\n");
+    let state = format!(" on report: open, read-only\n{COUNTED}\n");
     assert!(damaged.contains(&state), "{damaged}");
     assert!(damaged.contains("Z E Damaged: "), "{damaged}");
     let (_, log) = damaged.split_once("\nLog\n").expect("a log");
@@ -88,11 +87,11 @@ fn the_report_of_a_damaged_disk() {
     api::read(handle, 1 << 20, 4096).expect_err("gone");
     let gone = report();
     let (_, of_disk) = gone.split_once(" on report: gone: ").expect("gone");
-    let of_disk: Vec<&str> = of_disk.lines().skip(1).take(2).collect();
-    assert_eq!(of_disk, [FOUND, COUNTED], "{gone}");
+    let of_disk: Vec<&str> = of_disk.lines().skip(1).take(1).collect();
+    assert_eq!(of_disk, [COUNTED], "{gone}");
     api::close(root.clone()).unwrap();
     let closed = report();
-    let state = format!(" on report: closed\n{FOUND}\n{COUNTED}\n");
+    let state = format!(" on report: closed\n{COUNTED}\n");
     assert!(closed.contains(&state), "{closed}");
     assert!(closed.contains(&format!("Z I root {root}: closed\n")));
     println!("report: gone and closed: ok");

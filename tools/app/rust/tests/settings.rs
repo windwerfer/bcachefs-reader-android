@@ -34,19 +34,18 @@ fn the_kept_settings_hold_before_the_first_open_and_a_change_is_kept() {
     api::start(&dir);
     let snapshot = api::snapshot();
     let settings = Settings {
-        unverified_too: true,
         appearance: ThemePreference::Dark,
         notices_asked: Asked::No,
     };
     assert_eq!((snapshot.settings, snapshot.unsaved), (settings, false));
 
-    api::set_unverified_too(false);
-    assert!(!api::snapshot().settings.unverified_too, "at once");
-    wait_for(&dir, "too: off\nappearance: dark\n");
+    // The line of an option that there is no more is gone with the first change, and nothing else.
     api::set_appearance(ThemePreference::Light);
-    wait_for(&dir, "too: off\nappearance: light\n");
+    let now = api::snapshot().settings.appearance;
+    assert_eq!(now, ThemePreference::Light, "at once");
+    let asked = "\nappearance: light\n";
+    wait_for(&dir, &format!("notifications: no{asked}"));
     api::notices_asked();
-    let asked = "\nopen unverified files too: off\nappearance: light\n";
     wait_for(&dir, &format!("notifications: once{asked}"));
     api::notices_answered();
     wait_for(&dir, &format!("notifications: yes{asked}"));
@@ -57,9 +56,9 @@ fn the_kept_settings_hold_before_the_first_open_and_a_change_is_kept() {
     wait_for(&dir, &format!("notifications: yes{asked}"));
     // Many in a row: the last one stays.
     for n in 0..=20 {
-        api::set_unverified_too(n % 2 == 0);
+        api::set_appearance([ThemePreference::Dark, ThemePreference::Light][n % 2]);
     }
-    wait_for(&dir, "too: on\nappearance: light\n");
+    wait_for(&dir, "\nappearance: dark\n");
     assert!(!api::snapshot().unsaved);
     // A thread that writes the same once more may still be in it.
     let end = Instant::now() + Duration::from_secs(60);

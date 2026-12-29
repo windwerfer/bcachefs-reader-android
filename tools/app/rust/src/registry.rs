@@ -23,17 +23,16 @@ use crate::id::{DocId, ROOT, RescueId, inode_of, uuid_text};
 use crate::losses::{Entry as Loss, Key, Lists, What, locked as lists_of};
 use crate::mime;
 use crate::partitions::{Layout, Place};
-use crate::rescue::{
-    Named, Offer, Rescue, Rescued, Switches, alike, locked as switches_of, only_unverified,
-};
+use crate::rescue::{Named, Offer, Rescue, Rescued, Switches, alike, locked as switches_of, opens};
 use crate::resolve::{self, Tree};
 use crate::rows::{DocRow, RootRow, millis};
-use crate::state::{Access, Disk, DiskState};
+use crate::state::{Access, Disk, DiskState, Unread};
 
-/// Whether @disk, @folders being known of its index, can have the rescue place: its files can be reached, and it
-/// is known to be damaged or not everything could be read.
-fn offers_rescue(disk: &Disk, folders: State) -> bool {
-    disk.access == Access::Open && Said::of(disk, folders).root != State::NothingMet
+/// Whether @disk, with its list, can have the rescue place: its files can be reached, and some of them are damaged or
+/// were not read (decision of 2026-12-29).
+fn offers_rescue(disk: &Disk) -> bool {
+    let counts = disk.listed.map(|listed| listed.counts);
+    disk.access == Access::Open && counts.is_some_and(|counts| counts.has_rescuable())
 }
 
 /// Why a disk is gone, for beside the word that it is: without the source's own word for it.
@@ -191,15 +190,6 @@ fn is_loss(kind: Kind) -> bool {
     )
 }
 
-/// Whether the handle @h still reads its file, now that @doubt speaks against it: only if the option was on at
-/// its open, whatever it is now. One of the rescue place reads on for what its name says.
-fn still_reads_on(h: &Handle, doubt: &Doubt) -> bool {
-    match h.named {
-        None => h.unverified_too && only_unverified(doubt),
-        Some(named) => named.admits(doubt),
-    }
-}
-
 /// What a read of a file puts it in the list for: its failure, or what speaks against it if the bytes are given
 /// out all the same.
 fn to_list(read: &Result<(Vec<u8>, Option<AppError>)>) -> Option<&AppError> {
@@ -219,26 +209,21 @@ struct Given {
 }
 
 /// @file (its inode and size) as an open gives it out, @doubted being what speaks against it: that is why
-/// it is refused, also if there is no such file, unless the option @admits it and is @on.
+/// it is refused, also if there is no such file, unless a file with it is @admitted. One that cannot be verified
+/// is refused only for its own failure: as such it is listed as opened.
 fn given(
     file: Result<(SubvolInum, u64)>,
     doubted: Option<AppError>,
-    admits: bool,
-    on: bool,
+    admitted: bool,
 ) -> Result<Given> {
     match (file, doubted) {
-        (Ok((file, size)), None) => Ok(Given {
+        (Ok(_), Some(e)) if !admitted => Err(e),
+        (Err(_), Some(e)) if e.kind != Kind::Unverified => Err(e),
+        (file, doubted) => file.map(|(file, size)| Given {
             file,
             size,
-            doubted: None,
+            doubted,
         }),
-        (Ok((file, size)), Some(e)) if admits && on => Ok(Given {
-            file,
-            size,
-            doubted: Some(e),
-        }),
-        (Ok(_), Some(e)) => Err(e.with_liftable(admits)),
-        (Err(_), Some(e)) | (Err(e), None) => Err(e),
     }
 }
 
@@ -263,6 +248,73 @@ struct LeftOut {
     doubt: Doubt,
 }
 
+/// What a listing of a folder leaves out, as it is met.
+struct Leaving {
+    /// The entries that failed, and whether each of them would be shown.
+    failed: u64,
+    all_count: bool,
+    /// Why, the worst of all; None: nothing failed.
+    worst: Option<Doubt>,
+    /// How many entries got no row without a failure, though the way to them is in doubt, and the worst doubt.
+    unshown: u64,
+    doubted: Option<Doubt>,
+}
+
+impl Leaving {
+    fn new() -> Leaving {
+        Leaving {
+            failed: 0,
+            all_count: true,
+            worst: None,
+            unshown: 0,
+            doubted: None,
+        }
+    }
+
+    /// A part of the folder, with nobody knows how many entries.
+    fn part(&mut self, doubt: Doubt) {
+        self.all_count = false;
+        self.worst = Doubt::worst(self.worst.take(), Some(doubt));
+    }
+
+    /// An entry of the folder that could not be had.
+    fn entry(&mut self, doubt: Doubt) {
+        self.failed += 1;
+        self.worst = Doubt::worst(self.worst.take(), Some(doubt));
+    }
+
+    /// An entry that got no row, as making it @failed, or without a failure: such a one, a device node or a
+    /// symlink that leads nowhere, is left out of a sound folder too, so nothing is wrong with this one for it.
+    fn row(&mut self, failed: bool, doubt: Doubt) {
+        if failed {
+            self.all_count &= doubt.kind != DoubtKind::Unverified;
+            self.entry(doubt);
+        } else {
+            self.unshown += 1;
+            self.doubted = Doubt::worst(self.doubted.take(), Some(doubt));
+        }
+    }
+
+    fn is_nothing(&self) -> bool {
+        self.worst.is_none() && self.doubted.is_none()
+    }
+
+    /// What is said of the folder, and what only the log and the disk's list get.
+    fn end(self) -> (Option<LeftOut>, Option<Doubt>) {
+        let entries = self.all_count.then_some(self.failed);
+        let left_out = self.worst.map(|doubt| LeftOut { entries, doubt });
+        let number = self.unshown;
+        let unshown = self.doubted.map(|doubt| Doubt {
+            why: format!(
+                "{number} of its entries not shown, perhaps rightly: {}",
+                doubt.why
+            ),
+            ..doubt
+        });
+        (left_out, unshown)
+    }
+}
+
 /// What is said of a disk in other apps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Said {
@@ -270,20 +322,29 @@ struct Said {
     folders: State,
     /// Beside the disk's name: of all of it.
     root: State,
+    /// Whether it is said there that files may be missing: for damage, and as something was not read.
+    names: (bool, bool),
 }
 
 impl Said {
-    /// Of @disk, with @folders known of its index. Beside its name also the damage that was known when it was
+    /// Of @disk, with its list. Beside its name also the damage that was known when it was
     /// closed before, as on the screen ([`Disk::known`]).
-    fn of(disk: &Disk, folders: State) -> Said {
+    fn of(disk: &Disk) -> Said {
+        let counts = disk.listed.map(|l| l.counts).unwrap_or_default();
+        let folders = disk.index();
         Said {
             folders,
             root: folders.max(disk.known().met()),
+            names: (counts.names, counts.names_unread),
         }
     }
 
     fn is_worse_than(self, before: Said) -> bool {
-        self.folders > before.folders || self.root > before.root
+        let news = |now: bool, before: bool| now && !before;
+        self.folders > before.folders
+            || self.root > before.root
+            || self.folders != State::NothingMet
+                && (news(self.names.0, before.names.0) || news(self.names.1, before.names.1))
     }
 }
 
@@ -314,6 +375,8 @@ struct Open {
     leading: HashMap<SubvolInum, Vec<SubvolInum>>,
     /// The directories whose last listing left entries out. It says nothing against the entries listed.
     incomplete: HashMap<SubvolInum, LeftOut>,
+    /// Of each folder what its last listing left out without a failure ([`Leaving::end`]).
+    unshown: HashMap<SubvolInum, Doubt>,
     /// The files of which a read failed. Not all are listed as such: a worse doubt of a file hides it there.
     unreadable: HashSet<SubvolInum>,
     /// The files that have their number in their name in the rescue place ([`alike`]), from the first listing on
@@ -406,8 +469,10 @@ fn disk(said: &Super, (place, size): (&Place, u64), access: Access, damage: &Dam
         partition: place.partition,
         size,
         access,
-        state: DiskState::of(damage, said.check_due),
-        not_removed_safely: said.not_shut_down,
+        state: DiskState::of(damage),
+        recorded: damage.has(Origin::Recorded),
+        unread: Unread::of(damage),
+        cut_off: damage.is_cut_off(),
         remarks: place.remarks.clone(),
         listed: None,
     }
@@ -505,17 +570,6 @@ fn doubt_of(vol: &Volume, e: &AppError) -> Doubt {
     }
 }
 
-/// Whether an entry left out for @doubt, whose row @failed or not, is one that would be shown. What gets no
-/// row without a failure may be a device node or a symlink that leads nowhere: those are left out of a sound
-/// folder too, and a doubt that touches many files touches them as well.
-fn counts(doubt: DoubtKind, failed: bool) -> bool {
-    match doubt {
-        DoubtKind::Damaged => true,
-        DoubtKind::Unread => failed,
-        DoubtKind::Unverified => false,
-    }
-}
-
 /// The inode @inum. `NotFound` only if nothing refers to it ([`refers_to`]).
 fn stat(vol: &Volume, known: &HashMap<SubvolInum, Known>, inum: SubvolInum) -> Result<Stat> {
     vol.stat(inum).map_err(|e| {
@@ -528,6 +582,18 @@ fn stat(vol: &Volume, known: &HashMap<SubvolInum, Known>, inum: SubvolInum) -> R
     })
 }
 
+/// What is told above the entries of a folder of @disk whose listing has @left out.
+fn above(left: Option<&LeftOut>, disk: &Disk) -> Option<String> {
+    let left_out = left.map(|left| {
+        let damage = left.doubt.kind != DoubtKind::Unread;
+        texts::left_out(left.entries, damage)
+    });
+    // Without a number the folder's sentence says that files may be missing: that is said once.
+    let said = left.is_some_and(|left| left.entries.is_none());
+    let parts: Vec<String> = left_out.into_iter().chain(disk.index_text(!said)).collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 impl Open {
     /// What is known of its damage: of a locked one what its superblock says.
     fn damage(&self) -> Damage {
@@ -535,44 +601,26 @@ impl Open {
         vol.map_or_else(|| self.said.damage.clone(), Volume::damage)
     }
 
-    /// What @damage, its own, says of its index, on which its folders depend ([`Volume::index`]).
-    fn index(&self, damage: &Damage) -> State {
-        let vol = self.vol.as_ref();
-        vol.map_or_else(|| damage.index(), |vol| vol.index(damage))
-    }
-
-    /// What is told above the entries of the folder @dir, after its listing. A locked disk shows none,
-    /// damaged or not, so nothing is said of them.
-    fn warning(&self, dir: SubvolInum) -> Option<String> {
+    /// What is told above the entries of the folder @dir, after its listing, @disk being the disk with its list. A
+    /// locked disk shows none, damaged or not, so nothing is said of them.
+    fn warning(&self, dir: SubvolInum, disk: &Disk) -> Option<String> {
         self.vol.as_ref()?;
-        let left_out = self.incomplete.get(&dir).map(|left| {
-            let damage = left.doubt.kind != DoubtKind::Unread;
-            texts::left_out(left.entries, damage)
-        });
-        let disk = match self.index(&self.damage()) {
-            State::NothingMet => None,
-            State::Unread => Some(texts::DISK_UNREAD.to_string()),
-            State::Damaged => Some(texts::DISK_DAMAGED.to_string()),
-        };
-        let parts: Vec<String> = left_out.into_iter().chain(disk).collect();
-        (!parts.is_empty()).then(|| parts.join(" "))
+        above(self.incomplete.get(&dir), disk)
     }
 
-    /// As it is now, without its list; and what is known of its index.
-    fn disk(&self) -> (Disk, State) {
+    /// As it is now, without its list.
+    fn disk(&self) -> Disk {
         let access = match (&self.gone, &self.vol) {
             (Some(why), _) => Access::Gone(gone_reason(why)),
             (None, Some(_)) => Access::Open,
             (None, None) => Access::Locked,
         };
-        let damage = self.damage();
-        let disk = disk(
+        disk(
             &self.said,
             (&self.place, self.source.size()),
             access,
-            &damage,
-        );
-        (disk, self.index(&damage))
+            &self.damage(),
+        )
     }
 
     fn log_damage(&mut self) {
@@ -585,6 +633,7 @@ impl Open {
             Origin::Recorded,
             Origin::Found,
             Origin::Unread,
+            Origin::CutOff,
             Origin::Passing,
         ] {
             if damage.has(origin) && self.logged.insert(origin) {
@@ -744,12 +793,13 @@ impl Open {
         // The directory is there: what is not is something it names.
         let failed = |e: &abfs_fs_read::Error| missing(vol, AppError::fs(e, Kind::Io));
         let listing = vol.list_dir(dir).map_err(|e| failed(&e))?;
-        let mut worst = None;
-        for e in listing.gaps.iter().chain(&listing.lost) {
-            worst = Doubt::worst(worst, Some(doubt_of(vol, &own(failed(e))?)));
+        let mut leaving = Leaving::new();
+        for e in &listing.gaps {
+            leaving.part(doubt_of(vol, &own(failed(e))?));
         }
-        let mut lost = listing.lost.len() as u64;
-        let mut all_count = listing.gaps.is_empty();
+        for e in &listing.lost {
+            leaving.entry(doubt_of(vol, &own(failed(e))?));
+        }
         let mut rows = Vec::with_capacity(listing.entries.len());
         for e in listing.entries {
             let name = e.name.into_encoded_bytes();
@@ -764,12 +814,10 @@ impl Open {
             };
             let row_failed = failed.is_some();
             if let Some(doubt) = self.doubt_left_out(e.inum, failed)? {
-                lost += 1;
-                all_count &= counts(doubt.kind, row_failed);
-                worst = Doubt::worst(worst, Some(doubt));
+                leaving.row(row_failed, doubt);
             }
         }
-        if worst.is_some()
+        if !leaving.is_nothing()
             && let Err(e) = self.still_reads(begin)
         {
             return Err(AppError::new(
@@ -777,9 +825,9 @@ impl Open {
                 format!("{}: {e}", self.place.text()),
             ));
         }
-        let entries = all_count.then_some(lost);
-        let left_out = worst.map(|doubt| LeftOut { entries, doubt });
+        let (left_out, unshown) = leaving.end();
         self.note_incomplete(dir, left_out);
+        self.note_unshown(dir, unshown);
         Ok(rows)
     }
 
@@ -818,6 +866,22 @@ impl Open {
                 &format!("{title}: {id}: {:?}: {}", doubt.kind, doubt.why),
             );
             self.incomplete.insert(dir, left_out);
+        }
+    }
+
+    /// The same of what it left out without a failure.
+    fn note_unshown(&mut self, dir: SubvolInum, unshown: Option<Doubt>) {
+        let Some(doubt) = unshown else {
+            self.unshown.remove(&dir);
+            return;
+        };
+        if self.unshown.get(&dir) != Some(&doubt) {
+            let (title, id) = (&self.title, self.doc_id(dir));
+            log(
+                Priority::Warn,
+                &format!("{title}: {id}: {:?}: {}", doubt.kind, doubt.why),
+            );
+            self.unshown.insert(dir, doubt);
         }
     }
 
@@ -942,7 +1006,7 @@ impl Open {
                 Named::Folder => mime::DIR,
                 // By its type an app would add an ending that hides the word.
                 Named::Incomplete => mime::UNKNOWN,
-                Named::Whole | Named::Unverified => mime::of_name(&name),
+                Named::Whole => mime::of_name(&name),
             },
             name,
             ..row
@@ -1021,7 +1085,7 @@ impl Open {
         };
         let admitted = doubt.as_ref().is_some_and(|d| named.admits(d));
         let doubted = doubt.map(|d| AppError::doubted(&self.doc_id(inum), &d));
-        given(file, doubted, admitted, true).map_err(|e| e.with_liftable(false))
+        given(file, doubted, admitted)
     }
 
     /// The bytes that are gone from @file without a trace of where; None if that cannot be told.
@@ -1030,20 +1094,18 @@ impl Open {
         or_not_told(gone.map_err(|e| AppError::fs(&e, Kind::Io)))
     }
 
-    /// As [`Self::file`], @shown being its [`Self::shown`], refused if it cannot be trusted, or with
-    /// @unverified_too if it is not [`only_unverified`] either; that comes first, as damage may be why it is
-    /// not a file.
+    /// As [`Self::file`], @shown being its [`Self::shown`], refused if it is damaged or was not read, so that
+    /// it does not open ([`opens`]); that comes first, as damage may be why it is not a file.
     fn trusted_file(
         &mut self,
         inum: SubvolInum,
         shown: Result<Option<(SubvolInum, Stat)>>,
-        unverified_too: bool,
     ) -> Result<Given> {
         let file = shown.and_then(|shown| self.regular(inum, shown));
         let doubt = self.doubt(inum)?;
-        let admitted = doubt.as_ref().is_some_and(only_unverified);
+        let admitted = doubt.as_ref().is_some_and(opens);
         let doubted = doubt.map(|d| AppError::doubted(&self.doc_id(inum), &d));
-        given(file, doubted, admitted, unverified_too)
+        given(file, doubted, admitted)
     }
 
     /// The regular file @inum names (itself or a symlink's target) and its size.
@@ -1128,8 +1190,6 @@ struct Handle {
     path: Option<String>,
     /// [`Volume::errors`] just before the file was last judged.
     judged: u64,
-    /// The option "Open unverified files too" as it was at the open: it stays that of the handle.
-    unverified_too: bool,
     /// What the file is called in the rescue place; None: it was opened in the normal one.
     named: Option<Named>,
 }
@@ -1237,6 +1297,7 @@ impl Registry {
                 disk.state = DiskState::DamageFound;
             } else if e.device_error().is_some() {
                 disk.state = disk.state.max(DiskState::Unread);
+                disk.unread = Unread::Data;
             }
             disk.listed = lists_of(lists).refused(Key::of(&sb));
             Refused {
@@ -1268,6 +1329,7 @@ impl Registry {
             links: HashMap::new(),
             leading: HashMap::new(),
             incomplete: HashMap::new(),
+            unshown: HashMap::new(),
             unreadable: HashSet::new(),
             numbered: HashSet::new(),
             unjudged: HashSet::new(),
@@ -1317,11 +1379,11 @@ impl Registry {
         Ok(())
     }
 
-    /// The rescue place of @open, if it is on.
+    /// The rescue place of @open, if it is on. Whether the disk can have it is asked when it is switched on: from then on
+    /// it stays, as an app may have a file of it open.
     fn rescue(&self, open: &Open) -> Option<Rescue> {
         let on = switches_of(&self.switches).get(&open.serial).copied()?;
-        let (disk, folders) = self.disk(open);
-        offers_rescue(&disk, folders).then_some(on)
+        (open.gone.is_none() && open.vol.is_some()).then_some(on)
     }
 
     /// The disks that can have the rescue place; whether it is on is not in it ([`Offer::on`]).
@@ -1353,8 +1415,7 @@ impl Registry {
             .iter()
             .filter(|v| v.gone.is_none())
             .flat_map(|v| {
-                let (disk, folders) = self.disk(v);
-                let damage = match Said::of(&disk, folders).root {
+                let damage = match Said::of(&self.disk(v)).root {
                     State::NothingMet => None,
                     State::Unread => Some(texts::ROOT_UNREAD),
                     State::Damaged => Some(texts::ROOT_DAMAGED),
@@ -1380,28 +1441,28 @@ impl Registry {
     pub(crate) fn look(&mut self) -> (Vec<Disk>, bool) {
         let now: Vec<_> = self.volumes.iter().map(|open| self.disk(open)).collect();
         let mut worse = false;
-        for (open, (disk, folders)) in self.volumes.iter_mut().zip(&now) {
-            let said = Said::of(disk, *folders);
+        for (open, disk) in self.volumes.iter_mut().zip(&now) {
+            let said = Said::of(disk);
             let before = open.told.replace(said);
             worse |= open.gone.is_none() && before.is_some_and(|before| said.is_worse_than(before));
         }
         let open = self.volumes.iter().zip(&now);
-        let offers = open.filter(|(_, (disk, folders))| offers_rescue(disk, *folders));
+        let offers = open.filter(|(_, disk)| offers_rescue(disk));
         self.offers = offers
-            .map(|(open, (disk, _))| Offer {
+            .map(|(open, disk)| Offer {
                 root_id: disk.root_id.clone(),
                 open: open.serial,
                 on: None,
             })
             .collect();
-        (now.into_iter().map(|(disk, _)| disk).collect(), worse)
+        (now, worse)
     }
 
     /// What is told above the entries of the folder @id, after [`Self::children`] gave them.
     pub(crate) fn warning(&self, id: &str) -> Option<String> {
         let (uuid, dir) = inode_of(id)?;
         let open = self.volumes.iter().find(|v| v.uuid == uuid)?;
-        let mut parts: Vec<String> = open.warning(dir).into_iter().collect();
+        let mut parts: Vec<String> = open.warning(dir, &self.disk(open)).into_iter().collect();
         if RescueId::parse(id).is_some() {
             // It may have been switched off since the listing: what is said of the disk stays.
             if self.rescue(open).is_some_and(|rescue| !rescue.all) {
@@ -1500,9 +1561,15 @@ impl Registry {
         };
         if let Some((uuid, dir)) = inode_of(id)
             && let Ok(i) = self.index(&uuid)
-            && let Some(loss) = self.volumes[i].lost_folder(dir, rows.as_ref().err())
         {
-            lists_of(&self.lists).add(self.volumes[i].list, loss);
+            let open = &self.volumes[i];
+            let mut lists = lists_of(&self.lists);
+            if let Some(loss) = open.lost_folder(dir, rows.as_ref().err()) {
+                lists.add(open.list, loss);
+            }
+            if open.unshown.get(&dir).is_some_and(|doubt| doubt.names) {
+                lists.files_may_be_missing(open.list);
+            }
         }
         rows
     }
@@ -1537,11 +1604,10 @@ impl Registry {
         self.on(id, Open::doubt)
     }
 
-    /// The regular file @id opened, if it can be trusted, or with @unverified_too also if it only cannot
-    /// be verified ([`only_unverified`]): a new handle, bound to this open of its volume, and its size. In the list
-    /// it is either way. In the rescue place @unverified_too does not count, but what @id says of the file
-    /// ([`Named::admits`]).
-    pub fn open_document(&mut self, id: &str, unverified_too: bool) -> Result<Opened> {
+    /// The regular file @id opened, if nothing of it is known to be damaged and all was read ([`opens`]): a new
+    /// handle, bound to this open of its volume, and its size. One that cannot be verified is in the list all the
+    /// same. In the rescue place what @id says of the file counts ([`Named::admits`]).
+    pub fn open_document(&mut self, id: &str) -> Result<Opened> {
         let named = RescueId::parse(id).map(|id| id.named);
         let mut asked = None;
         let mut place = None;
@@ -1557,7 +1623,7 @@ impl Registry {
                 place = Some(open.serial);
             }
             let opened = match named {
-                None => open.trusted_file(inum, shown, unverified_too),
+                None => open.trusted_file(inum, shown),
                 Some(named) => open.rescued_file(inum, shown, named),
             };
             let doubted = match &opened {
@@ -1588,7 +1654,6 @@ impl Registry {
                     file,
                     path: path(&open.known, file),
                     judged,
-                    unverified_too,
                     named,
                 },
                 rescued,
@@ -1628,9 +1693,9 @@ impl Registry {
     /// `NotFound` for a handle not open; `Gone` once the volume it was opened on has closed,
     /// whatever has been opened since. If the engine met an error since the file was judged, in this
     /// read too, it is judged again before the bytes are given out: what was sound in memory may have
-    /// been read again, and badly. While it cannot be trusted every read is refused, but for one that the
-    /// option its handle was opened with lifts. A file of which a read failed, whatever the reason, is
-    /// in the list: it was not completely read. So is one found doubtful and given out. One called
+    /// been read again, and badly. While it is damaged or was not read every read is refused. A file of which a
+    /// read failed, whatever the reason, is in the list: it was not completely read. So is one that cannot be
+    /// verified and is given out. One called
     /// [`Named::Incomplete`] has zeroes for what cannot be had, and the list says how many bytes that are.
     pub fn read(&mut self, handle: u64, offset: u64, len: usize) -> Result<Vec<u8>> {
         let h = self.handles.get(&handle).cloned();
@@ -1732,8 +1797,8 @@ impl Registry {
                 && let Some(doubt) = vol.doubt(file).map_err(|e| AppError::fs(&e, Kind::Io))?
             {
                 let e = AppError::doubted(&open.doc_id(inum), &doubt);
-                if !still_reads_on(h, &doubt) {
-                    return Err(e.with_liftable(h.named.is_none() && only_unverified(&doubt)));
+                if !opens(&doubt) {
+                    return Err(e);
                 }
                 doubted = Some(e);
             }
@@ -1746,10 +1811,12 @@ impl Registry {
     }
 
     /// [`Open::disk`] of @open, with its list.
-    fn disk(&self, open: &Open) -> (Disk, State) {
-        let (disk, folders) = open.disk();
+    fn disk(&self, open: &Open) -> Disk {
         let listed = lists_of(&self.lists).listed(open.list);
-        (Disk { listed, ..disk }, folders)
+        Disk {
+            listed,
+            ..open.disk()
+        }
     }
 
     /// Every disk closed and not opened again.
@@ -1765,6 +1832,7 @@ mod tests {
     use bcachefs_kernel::os::block_source::{check_geometry, check_range};
 
     use super::*;
+    use crate::losses::{Counts, Listed};
 
     fn ino(inum: u64) -> SubvolInum {
         SubvolInum { subvol: 1, inum }
@@ -1886,18 +1954,104 @@ mod tests {
     }
 
     #[test]
-    fn what_a_sound_folder_leaves_out_too_is_not_counted() {
-        use DoubtKind as D;
-        for (doubt, failed, is) in [
-            (D::Damaged, true, true),
-            (D::Damaged, false, true),
-            (D::Unread, true, true),
-            (D::Unread, false, false),
-            (D::Unverified, true, false),
-            (D::Unverified, false, false),
+    fn above_a_folder_it_is_said_once_that_files_may_be_missing() {
+        let mut disk = one_volume(false).0.volumes[0].disk();
+        disk.access = Access::Open;
+        assert_eq!(above(None, &disk), None);
+        let counts = Counts {
+            names: true,
+            names_unread: true,
+            ..Counts::default()
+        };
+        disk.listed = Some(Listed {
+            list: 1,
+            counts,
+            changed: 1,
+            earlier: None,
+        });
+        let index = "Part of the disk's index is damaged";
+        let unread = "Part of this disk could not be read";
+        for (state, of_index, of_disk) in [
+            (DiskState::IndexDamaged, Unread::Nothing, index),
+            (DiskState::Unread, Unread::Index, unread),
         ] {
-            assert_eq!(counts(doubt, failed), is, "{doubt:?}, {failed}");
+            (disk.state, disk.unread) = (state, of_index);
+            let missing = format!("{of_disk}, and files may be missing.");
+            assert_eq!(above(None, &disk), Some(missing.clone()));
+            for (entries, kind, folder, ends) in [
+                (
+                    None,
+                    DoubtKind::Damaged,
+                    "Part of this folder's list is damaged, and files may be missing.",
+                    format!("{of_disk}."),
+                ),
+                (
+                    None,
+                    DoubtKind::Unread,
+                    "Part of this folder could not be read, and files may be missing.",
+                    format!("{of_disk}."),
+                ),
+                (
+                    Some(1),
+                    DoubtKind::Damaged,
+                    "1 entry of this folder is not shown because of damage.",
+                    missing,
+                ),
+            ] {
+                let is = above(Some(&left_out(entries, kind)), &disk);
+                assert_eq!(is, Some(format!("{folder} {ends}")));
+            }
         }
+    }
+
+    #[test]
+    fn what_a_sound_folder_leaves_out_too_says_nothing_of_the_folder() {
+        use DoubtKind as D;
+        let doubt = |kind| Doubt {
+            names: true,
+            ..Doubt::new(kind, "lost")
+        };
+        for (kind, counted) in [
+            (D::Damaged, Some(1)),
+            (D::Unread, Some(1)),
+            (D::Unverified, None),
+        ] {
+            let mut leaving = Leaving::new();
+            assert!(leaving.is_nothing());
+            leaving.row(false, doubt(kind));
+            assert!(!leaving.is_nothing(), "the device is asked");
+            let (left_out, unshown) = leaving.end();
+            assert_eq!(left_out, None, "{kind:?}");
+            let unshown = unshown.expect("for the log and the list");
+            let why = "1 of its entries not shown, perhaps rightly: lost";
+            assert_eq!((unshown.why.as_str(), unshown.names), (why, true));
+
+            let mut leaving = Leaving::new();
+            leaving.row(true, doubt(kind));
+            leaving.row(false, doubt(D::Damaged));
+            let left_out = leaving.end().0.expect("a failure");
+            let is = (left_out.entries, left_out.doubt.kind);
+            assert_eq!(is, (counted, kind), "only what failed");
+        }
+        let mut leaving = Leaving::new();
+        leaving.entry(doubt(D::Unverified));
+        leaving.row(true, doubt(D::Damaged));
+        assert_eq!(leaving.end().0.expect("two").entries, Some(2));
+        let mut leaving = Leaving::new();
+        leaving.entry(doubt(D::Damaged));
+        leaving.part(doubt(D::Unread));
+        assert_eq!(leaving.end().0.expect("a part").entries, None);
+        assert_eq!(Leaving::new().end(), (None, None));
+    }
+
+    #[test]
+    fn what_is_not_shown_without_a_failure_is_no_loss_of_the_folder() {
+        let mut open = one_volume(false).0.volumes.remove(0);
+        open.note_unshown(ino(2), Some(Doubt::new(DoubtKind::Unread, "z")));
+        assert_eq!(open.unshown.len(), 1);
+        assert_eq!(open.lost_folder(ino(2), None), None);
+        open.note_unshown(ino(2), None);
+        assert!(open.unshown.is_empty());
     }
 
     #[test]
@@ -1930,7 +2084,11 @@ mod tests {
     #[test]
     fn only_a_worse_state_of_a_disk_that_is_there_is_news() {
         use State as S;
-        let said = |folders, root| Said { folders, root };
+        let said = |folders, root| Said {
+            folders,
+            root,
+            names: (false, false),
+        };
         let none = said(S::NothingMet, S::NothingMet);
         for (before, now, worse) in [
             (none, none, false),
@@ -1949,6 +2107,19 @@ mod tests {
             (said(S::Damaged, S::Damaged), none, false),
         ] {
             assert_eq!(now.is_worse_than(before), worse, "{before:?}, {now:?}");
+        }
+        // That files may be missing is news where it is said.
+        for names in [(true, false), (false, true)] {
+            for (folders, news) in [
+                (S::NothingMet, false),
+                (S::Unread, true),
+                (S::Damaged, true),
+            ] {
+                let before = said(folders, S::Damaged);
+                let now = Said { names, ..before };
+                assert_eq!(now.is_worse_than(before), news, "{now:?}");
+                assert!(!now.is_worse_than(now) && !before.is_worse_than(now));
+            }
         }
     }
 
@@ -2000,8 +2171,6 @@ mod tests {
             internal_uuid: [8; 16],
             seq: 1,
             needs_passphrase: true,
-            not_shut_down: true,
-            check_due: false,
             damage: Damage::default(),
         };
         let mut lists = Lists::default();
@@ -2023,6 +2192,7 @@ mod tests {
             links: HashMap::new(),
             leading: HashMap::new(),
             incomplete: HashMap::new(),
+            unshown: HashMap::new(),
             unreadable: HashSet::new(),
             numbered: HashSet::new(),
             unjudged: HashSet::new(),
@@ -2102,7 +2272,6 @@ mod tests {
         let disk = r.look().0.remove(0);
         assert_eq!((disk.title.as_str(), disk.device.as_str()), ("t", "d"));
         assert_eq!(disk.access, Access::Locked);
-        assert!(disk.not_removed_safely);
         assert_eq!(disk.state, DiskState::NoDamageRecorded);
         let (_, _, mut r, _) = after(true, Kind::Io);
         let disk = r.look().0.remove(0);
@@ -2115,43 +2284,45 @@ mod tests {
         let (mut r, source, id) = one_volume(false);
         let inside = id.replace(":4096", ":4097");
         assert_eq!(r.document(&inside).unwrap_err().kind, Kind::KeyNeeded);
-        for unverified_too in [false, true] {
-            let e = r.open_document(&inside, unverified_too).unwrap_err();
-            assert_eq!(e.kind, Kind::KeyNeeded);
-        }
+        let e = r.open_document(&inside).unwrap_err();
+        assert_eq!(e.kind, Kind::KeyNeeded);
         assert!(r.handles.is_empty(), "no handle for a failed open");
         assert!(r.children(&id).unwrap().is_empty());
         assert_eq!(source.reads.load(Ordering::Relaxed), 0, "not probed");
     }
 
     #[test]
-    fn only_an_open_disk_with_damage_or_failed_reads_can_have_the_rescue_place() {
-        let sound = |access| {
-            disk(
-                &one_volume(false).0.volumes[0].said,
-                (&Place::default(), 0),
-                access,
-                &Damage::default(),
-            )
+    fn only_an_open_disk_with_files_that_are_damaged_or_were_not_read_can_have_the_rescue_place() {
+        let of = |access, kind: Option<Kind>| {
+            let said = &one_volume(false).0.volumes[0].said;
+            let mut lists = Lists::default();
+            let list = lists.begin(Key::of(said));
+            if let Some(kind) = kind {
+                let e = AppError::new(kind, "failed");
+                lists.add(list, Loss::new(What::File, ino(4), None, &e));
+            }
+            Disk {
+                state: DiskState::IndexDamaged,
+                listed: lists.listed(list),
+                ..disk(said, (&Place::default(), 0), access, &said.damage)
+            }
         };
-        assert!(!offers_rescue(&sound(Access::Open), State::NothingMet));
-        for folders in [State::Unread, State::Damaged] {
-            assert!(offers_rescue(&sound(Access::Open), folders), "{folders:?}");
-            assert!(
-                !offers_rescue(&sound(Access::Locked), folders),
-                "{folders:?}"
-            );
-            assert!(
-                !offers_rescue(&sound(Access::Closed), folders),
-                "{folders:?}"
-            );
+        for (kind, is) in [
+            (None, false),
+            (Some(Kind::Unverified), false),
+            (Some(Kind::Damaged), true),
+            (Some(Kind::Unread), true),
+        ] {
+            assert_eq!(offers_rescue(&of(Access::Open, kind)), is, "{kind:?}");
+            for access in [Access::Locked, Access::Closed, Access::Gone("why".into())] {
+                assert!(!offers_rescue(&of(access, kind)), "{kind:?}");
+            }
         }
-        let mut found = sound(Access::Open);
-        found.state = DiskState::DamageFound;
-        assert!(
-            offers_rescue(&found, State::NothingMet),
-            "only its files' data"
-        );
+        let unlisted = Disk {
+            listed: None,
+            ..of(Access::Open, None)
+        };
+        assert!(!offers_rescue(&unlisted));
     }
 
     #[test]
@@ -2173,7 +2344,7 @@ mod tests {
             r.document(&id).unwrap_err().kind,
             r.children(&id).unwrap_err().kind,
             r.doubt(&id).unwrap_err().kind,
-            r.open_document(&id, true).unwrap_err().kind,
+            r.open_document(&id).unwrap_err().kind,
         ] {
             assert_eq!(kind, Kind::NotFound);
         }
@@ -2211,7 +2382,6 @@ mod tests {
                 file: ino(4097),
                 path: Some("/f".into()),
                 judged: 0,
-                unverified_too: false,
                 named: None,
             },
         );
@@ -2288,58 +2458,29 @@ mod tests {
         refuse(6, Kind::Unverified);
         refuse(7, Kind::Timeout);
         let kinds: Vec<Kind> = losses(&r).entries.iter().map(|e| e.kind).collect();
-        assert_eq!(kinds, [Kind::Damaged, Kind::Unverified, Kind::Timeout]);
+        assert_eq!(kinds, [Kind::Damaged, Kind::Timeout, Kind::Unverified]);
         let listed = r.look().0.remove(0).listed.unwrap();
         assert_eq!(listed.counts, losses(&r).counts);
     }
 
     #[test]
-    fn the_option_admits_only_unverified_files_whose_whole_way_was_checked() {
-        for (kind, admitted) in [
+    fn a_file_opens_with_its_way_unverified_but_not_unread_or_damaged() {
+        for (kind, is) in [
             (DoubtKind::Damaged, false),
             (DoubtKind::Unverified, true),
             (DoubtKind::Unread, false),
         ] {
-            let doubt = Doubt::new(kind, "doubted");
-            assert_eq!(only_unverified(&doubt), admitted, "{kind:?}");
-            let unread = Some(Doubt::new(DoubtKind::Unread, "unread"));
-            let both = Doubt::worst(unread, Some(doubt)).unwrap();
-            assert!(!only_unverified(&both), "{kind:?}, and something unread");
-        }
-    }
-
-    #[test]
-    fn a_handle_keeps_the_option_of_its_open_when_its_file_becomes_doubtful() {
-        let handle = |unverified_too| Handle {
-            serial: 1,
-            inum: ino(4097),
-            list: 1,
-            file: ino(4097),
-            path: None,
-            judged: 0,
-            unverified_too,
-            named: None,
-        };
-        let unverified = Doubt::new(DoubtKind::Unverified, "doubted");
-        let unchecked = Doubt {
-            unchecked: true,
-            ..unverified.clone()
-        };
-        let damaged = Doubt::new(DoubtKind::Damaged, "doubted");
-        assert!(still_reads_on(&handle(true), &unverified));
-        assert!(!still_reads_on(&handle(false), &unverified));
-        for doubt in [&unchecked, &damaged] {
-            for on in [false, true] {
-                assert!(!still_reads_on(&handle(on), doubt), "{doubt:?}, {on}");
+            // Whether a loss in it could go unnoticed makes no difference.
+            for unchecked in [false, true] {
+                let doubt = Doubt {
+                    unchecked,
+                    ..Doubt::new(kind, "doubted")
+                };
+                assert_eq!(opens(&doubt), is, "{kind:?}, {unchecked}");
+                let unread = Some(Doubt::new(DoubtKind::Unread, "unread"));
+                let both = Doubt::worst(unread, Some(doubt)).unwrap();
+                assert!(!opens(&both), "{kind:?}, and something unread");
             }
-        }
-        let there = Handle {
-            named: Some(Named::Unverified),
-            ..handle(false)
-        };
-        assert!(still_reads_on(&there, &unverified));
-        for doubt in [&unchecked, &damaged] {
-            assert!(!still_reads_on(&there, doubt), "{doubt:?}");
         }
     }
 
@@ -2473,21 +2614,23 @@ mod tests {
             ..Link::default()
         };
         open.links.insert(link, to_file);
-        let doubt = || Some(Doubt::new(DoubtKind::Unverified, "listed"));
+        let doubt = || Some(Doubt::new(DoubtKind::Damaged, "listed"));
         let none = |_: SubvolInum| None::<Doubt>;
         for inum in [link, file] {
             assert_eq!(open.named_by(inum, None, &none), Named::Whole);
-            assert_eq!(open.named_by(inum, doubt(), &none), Named::Unverified);
+            assert_eq!(open.named_by(inum, doubt(), &none), Named::Incomplete);
             let of_file = |at: SubvolInum| if at == file { doubt() } else { None };
-            assert_eq!(open.named_by(inum, None, &of_file), Named::Unverified);
+            assert_eq!(open.named_by(inum, None, &of_file), Named::Incomplete);
         }
         let of_link = |at: SubvolInum| if at == link { doubt() } else { None };
-        assert_eq!(open.named_by(link, None, &of_link), Named::Unverified);
+        assert_eq!(open.named_by(link, None, &of_link), Named::Incomplete);
         assert_eq!(open.named_by(file, None, &of_link), Named::Whole);
         // A read of it failed: nothing milder that is known of it hides that.
+        let unverified = || Some(Doubt::new(DoubtKind::Unverified, "listed"));
+        assert_eq!(open.named_by(file, unverified(), &none), Named::Whole);
         open.unreadable.insert(file);
         for inum in [link, file] {
-            for now in [None, doubt()] {
+            for now in [None, unverified()] {
                 assert_eq!(open.named_by(inum, now, &none), Named::Incomplete);
             }
         }
@@ -2523,26 +2666,24 @@ mod tests {
     #[test]
     fn a_doubt_refuses_a_file_unless_it_is_admitted_and_then_stays_known() {
         let file = (ino(4), 5);
-        let doubted = AppError::new(Kind::Unverified, "doubted");
+        let [unverified, damaged] =
+            [Kind::Unverified, Kind::Damaged].map(|kind| AppError::new(kind, "doubted"));
         let none = AppError::new(Kind::NotFound, "none");
-        let sound = given(Ok(file), None, false, false).unwrap();
+        let sound = given(Ok(file), None, false).unwrap();
         assert_eq!((sound.file, sound.size), file);
         assert_eq!(sound.doubted, None);
-        for on in [false, true] {
-            let refused = given(Ok(file), Some(doubted.clone()), false, on);
-            assert_eq!(refused, Err(doubted.clone()), "the option does not help");
-        }
-        let refused = given(Ok(file), Some(doubted.clone()), true, false).unwrap_err();
-        assert!(refused.liftable, "the option would");
-        let admitted = given(Ok(file), Some(doubted.clone()), true, true).unwrap();
+        let refused = given(Ok(file), Some(damaged.clone()), false);
+        assert_eq!(refused, Err(damaged.clone()));
+        let admitted = given(Ok(file), Some(unverified.clone()), true).unwrap();
         assert_eq!((admitted.file, admitted.size), file);
-        assert_eq!(admitted.doubted, Some(doubted.clone()));
-        // No file: refused for the same reason with the option and without.
-        for on in [false, true] {
-            let e = given(Err(none.clone()), Some(doubted.clone()), true, on).unwrap_err();
-            assert_eq!(e, doubted);
-            assert!(!e.liftable, "nor would there be one with it");
-            assert_eq!(given(Err(none.clone()), None, true, on), Err(none.clone()));
+        assert_eq!(admitted.doubted, Some(unverified.clone()));
+        // No file: damage is why, but one that could only not be verified is not told as opened.
+        for admitted in [false, true] {
+            let e = given(Err(none.clone()), Some(damaged.clone()), admitted);
+            assert_eq!(e, Err(damaged.clone()));
+            let e = given(Err(none.clone()), Some(unverified.clone()), admitted);
+            assert_eq!(e, Err(none.clone()));
+            assert_eq!(given(Err(none.clone()), None, admitted), Err(none.clone()));
         }
     }
 

@@ -48,11 +48,10 @@ pub struct AppError {
     /// Of a failed read, finer than @kind: a bad sector is `Io`, as is what is not known. For Rust
     /// only, it does not cross the boundary.
     pub cause: Cause,
-    /// It is the refusal of a file of which not all could be checked ([`Doubt::unchecked`]): the option "Open
-    /// unverified files too" does not open it, also if it is `Unverified`. For Rust only, as @cause.
+    /// Not all of the file could be checked ([`Doubt::unchecked`]). For Rust only, as @cause.
     pub unchecked: bool,
-    /// It is the refusal of a file that the option would have opened. For Rust only, as @cause.
-    pub liftable: bool,
+    /// Files may be missing on its disk ([`Doubt::names`]). For Rust only, as @cause.
+    pub names: bool,
     /// The number of the open of its disk, if the rescue place there has the file and reads it in another way.
     /// For Rust only, as @cause.
     pub place: Option<u64>,
@@ -71,7 +70,7 @@ impl AppError {
                 _ => Cause::Other,
             },
             unchecked: kind == Kind::Unread,
-            liftable: false,
+            names: false,
             place: None,
             msg: msg.into(),
             unnamed: None,
@@ -97,6 +96,7 @@ impl AppError {
         AppError {
             unnamed: self.unnamed,
             unchecked: self.unchecked || told.unchecked,
+            names: self.names,
             ..told
         }
     }
@@ -113,11 +113,6 @@ impl AppError {
             unnamed: self.unnamed.as_ref().map(|u| format!("{u}. {more}")),
             ..self
         }
-    }
-
-    /// The same refusal, with @liftable for whether the option would have opened the file.
-    pub fn with_liftable(self, liftable: bool) -> AppError {
-        AppError { liftable, ..self }
     }
 
     /// The same failure of a file, with its [`Self::place`].
@@ -163,7 +158,7 @@ impl AppError {
         log_apart(Priority::Error, &of(self.logged()), &of(self.to_report()));
     }
 
-    /// The refusal of the document @id for @doubt.
+    /// What speaks against the document @id, by @doubt.
     pub fn doubted(id: &str, doubt: &Doubt) -> AppError {
         AppError::of_doubt(doubt, format!("{id}: {}", doubt.why))
     }
@@ -172,6 +167,7 @@ impl AppError {
     pub fn of_doubt(doubt: &Doubt, msg: impl Into<String>) -> AppError {
         AppError {
             unchecked: doubt.unchecked,
+            names: doubt.names,
             ..AppError::new(doubt.kind.into(), msg)
         }
     }
@@ -312,19 +308,22 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_says_whether_all_was_checked_and_reads_the_same() {
+    fn a_failure_says_whether_all_was_checked_and_files_may_be_missing_and_reads_the_same() {
         for kind in [DoubtKind::Unread, DoubtKind::Unverified, DoubtKind::Damaged] {
             let [checked, unchecked] = [false, true].map(|unchecked| {
                 let doubt = Doubt {
                     unchecked,
+                    names: unchecked,
                     ..Doubt::new(kind, "why")
                 };
                 AppError::doubted("id", &doubt)
             });
             assert!(!checked.unchecked && unchecked.unchecked, "{kind:?}");
+            assert!(!checked.names && unchecked.names, "{kind:?}");
             assert_eq!(checked.kind, unchecked.kind);
             assert_eq!(checked.to_string(), unchecked.to_string());
-            assert!(unchecked.told_as(Kind::Damaged).unchecked, "{kind:?}");
+            let told = unchecked.told_as(Kind::Damaged);
+            assert!(told.unchecked && told.names, "{kind:?}");
         }
     }
 

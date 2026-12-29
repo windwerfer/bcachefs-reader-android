@@ -5,6 +5,61 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-29: the messages assume a healthy disk (session verify, after the owner's decision of the day)
+
+It replaces what the section below says of the same messages.
+
+- **Forms the decision does not give:** "At least one file was damaged." of a disk that is closed or unplugged; "At least 3 files damaged." with a
+  capital letter, as it begins the line now; "3 folders not completely read".
+- **A disk whose last changes are lost is not one that could not be read:** its state stays, nothing stands beside its name, and above its
+  folders in other apps "The last changes were cut off and are lost." stands for that. Its files are held back as before (G38).
+- **"It is reading normally."** is not said beside lost changes, nor once the engine stopped.
+- **"At least one file is damaged."** is said only if the number is not known: not beside "3 files damaged.", nor of a disk that does not open,
+  as no file of it was looked at. If the disk said before that it is damaged, that is said there.
+- **What a folder leaves out without a failure** (a device node, a symlink that leads nowhere) says nothing of the folder and is no loss of it,
+  also if the way to it is in doubt: a sound folder leaves it out too. If it is lost to the user after all, he has the disk's sentence that the
+  index is damaged, with "files may be missing" if a list of names or files is concerned, and the log has how many and why. The doubt of the
+  folder itself is no longer raised for it. A failure on the way to an entry counts as before.
+- **A part of the index that was not read is told beside damage of the index too,** before the advice; "files may be missing" once.
+- **Unread files keep their place** in a list full of files that could not be checked, as damaged ones do.
+- **A wrong part of the journal is told beside lost last changes,** as damage of the index.
+- **The report says "Counted are the files and folders that apps have opened.":** folders that were listed are among the numbers.
+- **"Files may be missing"** is left out of the disk's sentence if the folder's says it. After "1 entry of this folder is not shown ..." it stays.
+
+## 2026-12-29: nine messages (session verify, after the owner's decision of the day)
+
+- **"Part of the disk's index is damaged" on the first screen, in the text and in the notification takes the place of "Damage found while
+  reading.",** which stays for damage in the data of files alone. In the same way
+  "Something could not be read: the cable, ..." stays for the data of files.
+- **Said once:** with files that could not be checked it is one sentence with their number, then the advice. The notification has no number.
+- **"Files may be missing" for a part not read** is said if a folder was listed in part, or not at all, for that.
+- **"Nothing wrong was found so far."** is said only of an open disk of which nothing was damaged, unread or not checked since. Else "Damage
+  was recorded on this disk earlier." stands alone or before what could not be read; if damage was found, that is said in its place. Above the
+  folders in other apps the same words stand, as nothing says that the index is damaged now. No advice to copy: that is for a damaged index.
+- **"The last changes were cut off and are lost."** only if the journal was read and has a whole flush newer than what is shown
+  (`journal_goes_on`). An entry that is torn or was never flushed, a journal that could not be read whole, and a disk that only was not shut
+  down say nothing of it. "Part of this disk could not be read." stands before it, as the files are held back for that.
+- **What is no longer used is gone:** `CheckDue`, and that a disk was not shut down or asks for a check (`Super`).
+- **Closed, unplugged and earlier states of a disk** say "was damaged". The advice to copy stays for the first two: the stick can be plugged in again.
+- **The rescue place stays once it is on:** whether a disk can have it is asked only when it is switched on, so no app loses a file of it that
+  is open. What is damaged or unread in a list never gets less either.
+- **A folder open in another app is told anew** if it turns out that files may be missing.
+
+## 2026-12-29: files that cannot be verified open (session verify, G38)
+
+- **A file with something unread and something unverified on its way counts as unread,** and is refused. Before, "unverified" was the worse
+  of the two; now that it opens, that order would have opened a file of which a part could not be read.
+- **"Files may be missing" is said** if a node of the entries or of the inodes failed its checks or makes no sense, or if a folder was
+  listed in part because of damage. Not for the journal, the snapshots, the subvolumes or a failed read: there the damaged part is no list of
+  names or files. Once said it stays for that disk's list, as its counts do.
+- **The worst that was met of a file counts.** One that was opened unverified and whose read then failed is counted as not completely read or
+  damaged, and leaves the number in the sentence: each file is in one count.
+- **The sentence is on the screen, in the plain text and in the report, not in the notification,** which has room for the counts only and
+  would have to be given anew for each file. On the page of the list the same files are one more count, after the others.
+- **A file that cannot be verified and turns out to be no file, or not there, gives its own error** and is not counted: it was not opened.
+- **An older settings file is known by its whole text,** with the line of the option on or off, as every other one: no reader that skips
+  lines it does not know. It keeps "version 1"; the line goes with the next change of a setting.
+
 ## 2026-12-28: partitions-p2, after a review (G27)
 
 - **An older bcachefs on the whole disk below a newer table without bcachefs opens, always with a warning:** it is read-only, and may be what

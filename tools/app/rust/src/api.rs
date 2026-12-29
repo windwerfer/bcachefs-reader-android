@@ -763,8 +763,8 @@ pub fn damage(root_id: String) -> Result<Damage> {
 }
 
 /// What speaks against the document @id, a file or a folder, without opening it: None if it can be
-/// trusted as far as is known without reading its data. A file with a doubt does not [`open`], unless
-/// [`set_unverified_too`] lets it; a folder still lists. For Rust only, as [`damage`].
+/// trusted as far as is known without reading its data. A file with a doubt does not [`open`], unless it can
+/// only not be verified; a folder still lists. For Rust only, as [`damage`].
 pub fn doubt(id: String) -> Result<Option<Doubt>> {
     on_engine(move |r| r.doubt(&id))
 }
@@ -906,25 +906,6 @@ pub fn set_appearance(appearance: ThemePreference) {
     settings::change(|settings| settings.appearance = appearance);
 }
 
-/// The option "Open unverified files too" (plan-damage D12), off unless the kept settings have it on. While it is @on,
-/// a file that would be refused as `Unverified` opens under its own name, unless not all of the way to it
-/// could be checked ([`Doubt::unchecked`]); one that is `Damaged` or `Unread` never does. [`doubt`],
-/// the counts and [`losses`] are the same with it. An [`open`] goes by what it is when the open begins on
-/// the engine thread, and its handle stays with that until its release, also if its file becomes doubtful only
-/// after the option was switched off. Waits for no engine call; any thread may call it. For Rust only, as
-/// [`damage`]; its text is
-/// [`ABOUT_UNVERIFIED_TOO`](abfs_ui::texts::ABOUT_UNVERIFIED_TOO).
-pub fn set_unverified_too(on: bool) {
-    if settings::change(|settings| settings.unverified_too = on) {
-        NOTICES_NEWS.tell();
-        let is = if on { "on" } else { "off" };
-        log(
-            Priority::Info,
-            &format!("the option to open unverified files too: {is}"),
-        );
-    }
-}
-
 /// The rescue place of the disk open as @open, an [`Offer`](crate::rescue::Offer) of the [`snapshot`]: as
 /// @rescue has it, or None: off. While it is on, other apps have a second root for the disk ([`roots`]), with
 /// ids that the disk's own root does not take, and the other way round. There a damaged file is given out with
@@ -956,13 +937,13 @@ pub fn set_rescue(open: u64, rescue: Option<Rescue>) -> bool {
 }
 
 /// The regular file @id opened in @mode: a handle bound to this open of its volume, for [`read`]
-/// and [`release`], and its size. One that cannot be trusted ([`doubt`]) is refused as `Damaged`,
-/// `Unverified` or `Unread`: no handle, no byte. [`set_unverified_too`] changes that for `Unverified`. If there
-/// is a warning about it on the app's screen, the error's message, which the other app may show, names the app.
+/// and [`release`], and its size. One that cannot be trusted ([`doubt`]) is refused as `Damaged`
+/// or `Unread`: no handle, no byte. One that can only not be verified opens, and is in the [`losses`]. If there
+/// is a warning about a refusal on the app's screen, the error's message, which the other app may show, names the app.
 /// One of the rescue place ([`set_rescue`]) is given out as its name there says.
 pub fn open(id: String, mode: &str) -> Result<Opened> {
     check_mode(mode)?;
-    let opened = on_engine(move |r| r.open_document(&id, settings::now().0.unverified_too));
+    let opened = on_engine(move |r| r.open_document(&id));
     opened.map_err(|e| {
         if refused(&e) {
             e.and(texts::APP_TELLS_MORE)
@@ -972,23 +953,12 @@ pub fn open(id: String, mode: &str) -> Result<Opened> {
     })
 }
 
-/// The refusal @e of a read. A handle stays with the option it was opened with: the file must be opened
-/// again, and if the option is @on by now, that is all it takes.
-fn of_open_file(e: AppError, on: bool) -> AppError {
-    if !e.liftable {
-        return e;
-    }
-    e.and(texts::OPEN_AGAIN).with_liftable(!on)
-}
-
 /// Up to @len bytes from @offset of the document open as @handle; fewer only at its end. `Gone`
 /// once the volume it was opened on has closed, also after the same filesystem opens again.
 pub fn read(handle: u64, offset: u64, len: usize) -> Result<Vec<u8>> {
     let read = on_engine(move |r| r.read(handle, offset, len));
-    read.map_err(|e| {
-        let e = of_open_file(e, settings::now().0.unverified_too);
-        refused(&e);
-        e
+    read.inspect_err(|e| {
+        refused(e);
     })
 }
 
@@ -1085,36 +1055,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_option_is_off_until_it_is_set_and_shown_as_it_is() {
-        assert!(
-            !snapshot().settings.unverified_too,
-            "off when the process starts"
-        );
-        for on in [true, true, false] {
-            std::thread::spawn(move || set_unverified_too(on))
-                .join()
-                .expect("set by another thread");
-            assert_eq!(snapshot().settings.unverified_too, on);
-            assert!(snapshot().unsaved, "no directory was given");
-        }
-    }
-
-    #[test]
-    fn a_file_open_from_before_the_option_is_to_be_opened_again() {
-        let refused = AppError::new(Kind::Unverified, "why").with_liftable(true);
-        let mut counted = Refusals::default();
-        for (on, warns) in [(false, true), (true, false)] {
-            let e = of_open_file(refused.clone(), on);
-            assert_eq!(e.msg, format!("why. {}", texts::OPEN_AGAIN));
-            assert_eq!(counted.count(&e), warns, "on: {on}");
-        }
-        assert_eq!((counted.unverified, counted.unchecked), (1, 0));
-        // Opening it again would not help.
-        let other = AppError::new(Kind::Unverified, "why");
-        assert_eq!(of_open_file(other.clone(), true), other);
-    }
-
     /// @f wakes the thread that waits for the next notification, each time. Another test may tell news at the
     /// same moment, but not at that of every round; only here is it taken, by one test at a time.
     fn assert_wakes_the_notices(f: impl Fn()) {
@@ -1136,7 +1076,9 @@ mod tests {
             size: 4096,
             access: Access::Open,
             state: DiskState::NoDamageRecorded,
-            not_removed_safely: false,
+            recorded: false,
+            unread: Default::default(),
+            cut_off: false,
             partition: None,
             remarks: Vec::new(),
             listed: None,
@@ -1156,7 +1098,7 @@ mod tests {
 
     #[test]
     fn a_refusal_wakes_the_notices() {
-        let e = AppError::new(Kind::Unverified, "why").with_liftable(true);
+        let e = AppError::new(Kind::Damaged, "why").with_place(Some(1));
         assert_wakes_the_notices(|| assert!(refused(&e)));
     }
 

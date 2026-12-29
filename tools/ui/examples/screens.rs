@@ -41,7 +41,7 @@ fn main() -> std::io::Result<()> {
         .collect();
     let list = samples::with_list(damaged.clone(), 0, 120);
     // One of each kind, for the other looks and sizes.
-    let each: [Screen; 11] = [
+    let each: [Screen; 8] = [
         ("damaged-disk", damaged.clone(), first),
         ("list", list, Way::Press(&[texts::SHOW_LIST])),
         ("settings", damaged.clone(), Way::Press(&[texts::SETTINGS])),
@@ -52,19 +52,8 @@ fn main() -> std::io::Result<()> {
         ),
         (
             "report",
-            damaged.clone(),
-            Way::Press(&[texts::SETTINGS, texts::REPORT_FULL, texts::READ]),
-        ),
-        ("warning", damaged.clone(), Way::Warn(Warning::Unverified)),
-        (
-            "warning-unchecked",
             damaged,
-            Way::Warn(Warning::Unchecked(None)),
-        ),
-        (
-            "warning-unchecked-rescue",
-            rescue.clone(),
-            Way::Warn(Warning::Unchecked(Some(1))),
+            Way::Press(&[texts::SETTINGS, texts::REPORT_FULL, texts::READ]),
         ),
         (
             "warning-damaged",

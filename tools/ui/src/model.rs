@@ -29,7 +29,6 @@ pub struct Shown {
     /// After which time to draw again though nothing else changes, as what is shown is not the
     /// newest.
     pub again_in: Option<Duration>,
-    pub unverified_too: bool,
     /// Whether the last change of a setting could not be saved.
     pub unsaved: bool,
     pub appearance: ThemePreference,
@@ -81,7 +80,7 @@ pub struct Disk {
     pub access: String,
     /// What is known of its state.
     pub lines: Vec<Line>,
-    /// How many files of each kind were met, a line each.
+    /// How many files of each kind were met, a line each; not those that opened, which are in @lines.
     pub counts: Vec<String>,
     /// Its root's id, if the file browser can open it.
     pub root: Option<String>,
@@ -102,7 +101,7 @@ pub struct Rescue {
     pub on: Option<bool>,
 }
 
-/// A part of the list of files and folders that were refused or not completely read.
+/// A part of the list of files and folders that were refused, not completely read or not checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct List {
     /// The disk's name, place and access, as in [`Disk`].
@@ -138,15 +137,12 @@ pub enum Form {
     Full,
 }
 
-/// Which warning: about a file that did not open, or before something the user asked for.
+/// Which warning: about a file that did not open, or before something the user asked for. None is about a file
+/// that opened and could not be checked: that is said beside the disk (decision of 2026-12-29).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warning {
-    /// It cannot be verified, and opens if the user allows such files.
-    Unverified,
-    /// Not all of it could be checked, so that it does not open then either. With the [`Rescue::open`] of its
-    /// disk, if the rescue there may have it.
-    Unchecked(Option<u64>),
-    /// It is damaged or could not be read whole. With the same number.
+    /// It is damaged or could not be read whole. With the [`Rescue::open`] of its disk, if the rescue there may
+    /// have it.
     Damaged(Option<u64>),
     /// What a rescued file is, before the rescue of the disk with this [`Rescue::open`] is on.
     Rescue(u64),
@@ -156,8 +152,7 @@ impl Warning {
     /// The number of the disk that it leads to.
     pub(crate) fn open(self) -> Option<u64> {
         match self {
-            Warning::Unverified => None,
-            Warning::Unchecked(open) | Warning::Damaged(open) => open,
+            Warning::Damaged(open) => open,
             Warning::Rescue(open) => Some(open),
         }
     }
@@ -174,9 +169,6 @@ pub enum Action {
     Share(Form),
     /// This text, the report that is shown, given to another app.
     ShareText(Arc<str>),
-    /// The setting "Open unverified files too" changed, in the settings or from the warning, which
-    /// is closed then.
-    SetUnverifiedToo(bool),
     SetAppearance(ThemePreference),
     /// The rescue of the disk with this [`Rescue::open`] on, and then @root opened as by
     /// [`Action::OpenFiles`]; [`crate::Screens::not_rescued`] if it could not be.

@@ -98,8 +98,7 @@ the boundary.
   thrown by Rust, its message starting with the error's kind (the smoke app's calls return their error as text; `isChild` returns false and
   logs the error, as `isChildDocument` declares no exception and false is the safe answer); the kinds are those of
   [block-source](block-source.md#error-model) plus `NotFound`, `NotADirectory`, `KeyNeeded`, `Unsupported` (an on-disk feature, a device or
-  a request this version does not read), `Damaged`, `Unverified` and `Unread` (a file refused at its open or at a later read,
-  [documents-provider](documents-provider.md#failure)) and `Internal`.
+  a request this version does not read), `Damaged` and `Unread` ([a refused file](documents-provider.md#failure)) and `Internal`.
 - **No panics across the boundary.** Rust code reachable from the boundary does not panic on any input; a panic is a bug. The app's library
   is built with `panic = "unwind"` (upstream's release profile sets `panic = "abort"`, `bcachefs-tools/Cargo.toml` at 66f0d49; it does not
   apply to our own workspace). The boundary catches a panic (`catch_unwind`, `tools/android-glue`), on the calling thread and on the engine
@@ -129,6 +128,7 @@ check the screen's calls below JNI, without OpenGL. The JNI layer itself runs on
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-29 | files that cannot be verified open (owner, 2026-12-29) | *Errors*: `Unverified` is no kind of a refused file any more |
 | 2026-12-28 | the app's package name (owner, 2026-12-28) | factual: *The calls*: the Java classes are in `io.github.windwerfer.bcachefsreader`; no call changed |
 | 2026-12-28 | the Java and the contracts for the rule about sticks (owner, 2026-12-28) | *What crosses*: `open`, and what Rust asks Android of USB disks; *The calls*: `UsbVolumes.open`, `DiskService.notice` |
 | 2026-12-25 | a notification for the connected stick and its service (owner, 2026-12-22, Q6), and one that leads to the warning (owner, 2026-12-24; plan-damage D9) | *What crosses*, *The calls*, *Threading*: `DiskService.notice`, `front`, `answered`; the question for a permission |

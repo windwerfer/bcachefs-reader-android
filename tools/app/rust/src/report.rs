@@ -111,10 +111,7 @@ fn holds(form: Form, log: &Kept) -> Vec<String> {
                 .to_string(),
         ],
     };
-    lines.push(
-        "The numbers of damaged files are those the app has met so far, not all there may be."
-            .to_string(),
-    );
+    lines.push("Counted are the files and folders that apps have opened.".to_string());
     lines
 }
 
@@ -247,7 +244,9 @@ mod tests {
                 size: 0,
                 access: Access::Open,
                 state: DiskState::DamageFound,
-                not_removed_safely: true,
+                recorded: false,
+                unread: Default::default(),
+                cut_off: true,
                 partition: None,
                 remarks: Vec::new(),
                 listed: Some(Listed {
@@ -269,7 +268,7 @@ mod tests {
                 &log(&[(Source::App, "first"), (Source::App, "second")]),
             );
             assert_eq!(section(&report, "Disks"), shown.lines());
-            assert!(report.contains("\nSo far: 2 files damaged.\n"), "{report}");
+            assert!(report.contains("\n2 files damaged.\n"), "{report}");
             let log = section(&report, "Log");
             assert_eq!(log.len(), 3, "{report}");
             assert!(log[0].starts_with("2 lines, "), "{report}");
