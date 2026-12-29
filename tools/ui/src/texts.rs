@@ -295,8 +295,8 @@ pub const TABLE_MAYBE_OLD: &str = "The start of this stick's partition table is 
 pub const TABLE_START_DAMAGED: &str = "The start of this stick's partition table is damaged.";
 /// Of a disk on all of which there is a bcachefs that is opened, though there is a table: making one empties the table's
 /// place.
-pub const TABLE_IS_NEWER: &str = "This stick was given a partition table after this bcachefs was made. What you see \
-    may be old or incomplete.";
+pub const TABLE_IS_NEWER: &str = "This stick was partitioned after this bcachefs was made. Parts of it may have been \
+    overwritten.";
 /// The same of one that is not opened.
 pub const OLDER_NOT_OPENED: &str =
     "It also has the mark of a bcachefs that is older than its partition table.";
