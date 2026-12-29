@@ -26,12 +26,13 @@ use crate::partitions::{Layout, Place};
 use crate::rescue::{Named, Offer, Rescue, Rescued, Switches, alike, locked as switches_of, opens};
 use crate::resolve::{self, Tree};
 use crate::rows::{DocRow, RootRow, millis};
-use crate::state::{Access, Disk, DiskState};
+use crate::state::{Access, Disk, DiskState, Unread};
 
-/// Whether @disk, @folders being known of its index, can have the rescue place: its files can be reached, and it
-/// is known to be damaged or not everything could be read.
-fn offers_rescue(disk: &Disk, folders: State) -> bool {
-    disk.access == Access::Open && Said::of(disk, folders).root != State::NothingMet
+/// Whether @disk, with its list, can have the rescue place: its files can be reached, and some of them are damaged or
+/// were not read (decision of 2026-12-29).
+fn offers_rescue(disk: &Disk) -> bool {
+    let counts = disk.listed.map(|listed| listed.counts);
+    disk.access == Access::Open && counts.is_some_and(|counts| counts.has_rescuable())
 }
 
 /// Why a disk is gone, for beside the word that it is: without the source's own word for it.
@@ -254,20 +255,29 @@ struct Said {
     folders: State,
     /// Beside the disk's name: of all of it.
     root: State,
+    /// Whether it is said there that files may be missing: for damage, and as something was not read.
+    names: (bool, bool),
 }
 
 impl Said {
-    /// Of @disk, with @folders known of its index. Beside its name also the damage that was known when it was
+    /// Of @disk, with its list. Beside its name also the damage that was known when it was
     /// closed before, as on the screen ([`Disk::known`]).
-    fn of(disk: &Disk, folders: State) -> Said {
+    fn of(disk: &Disk) -> Said {
+        let counts = disk.listed.map(|l| l.counts).unwrap_or_default();
+        let folders = disk.index();
         Said {
             folders,
             root: folders.max(disk.known().met()),
+            names: (counts.names, counts.names_unread),
         }
     }
 
     fn is_worse_than(self, before: Said) -> bool {
-        self.folders > before.folders || self.root > before.root
+        let news = |now: bool, before: bool| now && !before;
+        self.folders > before.folders
+            || self.root > before.root
+            || self.folders != State::NothingMet
+                && (news(self.names.0, before.names.0) || news(self.names.1, before.names.1))
     }
 }
 
@@ -390,8 +400,10 @@ fn disk(said: &Super, (place, size): (&Place, u64), access: Access, damage: &Dam
         partition: place.partition,
         size,
         access,
-        state: DiskState::of(damage, said.check_due),
-        not_removed_safely: said.not_shut_down,
+        state: DiskState::of(damage),
+        recorded: damage.has(Origin::Recorded),
+        unread: Unread::of(damage),
+        cut_off: damage.is_cut_off(),
         remarks: place.remarks.clone(),
         listed: None,
     }
@@ -519,44 +531,31 @@ impl Open {
         vol.map_or_else(|| self.said.damage.clone(), Volume::damage)
     }
 
-    /// What @damage, its own, says of its index, on which its folders depend ([`Volume::index`]).
-    fn index(&self, damage: &Damage) -> State {
-        let vol = self.vol.as_ref();
-        vol.map_or_else(|| damage.index(), |vol| vol.index(damage))
-    }
-
-    /// What is told above the entries of the folder @dir, after its listing. A locked disk shows none,
-    /// damaged or not, so nothing is said of them.
-    fn warning(&self, dir: SubvolInum) -> Option<String> {
+    /// What is told above the entries of the folder @dir, after its listing, @disk being the disk with its list. A
+    /// locked disk shows none, damaged or not, so nothing is said of them.
+    fn warning(&self, dir: SubvolInum, disk: &Disk) -> Option<String> {
         self.vol.as_ref()?;
         let left_out = self.incomplete.get(&dir).map(|left| {
             let damage = left.doubt.kind != DoubtKind::Unread;
             texts::left_out(left.entries, damage)
         });
-        let disk = match self.index(&self.damage()) {
-            State::NothingMet => None,
-            State::Unread => Some(texts::DISK_UNREAD.to_string()),
-            State::Damaged => Some(texts::DISK_DAMAGED.to_string()),
-        };
-        let parts: Vec<String> = left_out.into_iter().chain(disk).collect();
+        let parts: Vec<String> = left_out.into_iter().chain(disk.index_text()).collect();
         (!parts.is_empty()).then(|| parts.join(" "))
     }
 
-    /// As it is now, without its list; and what is known of its index.
-    fn disk(&self) -> (Disk, State) {
+    /// As it is now, without its list.
+    fn disk(&self) -> Disk {
         let access = match (&self.gone, &self.vol) {
             (Some(why), _) => Access::Gone(gone_reason(why)),
             (None, Some(_)) => Access::Open,
             (None, None) => Access::Locked,
         };
-        let damage = self.damage();
-        let disk = disk(
+        disk(
             &self.said,
             (&self.place, self.source.size()),
             access,
-            &damage,
-        );
-        (disk, self.index(&damage))
+            &self.damage(),
+        )
     }
 
     fn log_damage(&mut self) {
@@ -1217,6 +1216,7 @@ impl Registry {
                 disk.state = DiskState::DamageFound;
             } else if e.device_error().is_some() {
                 disk.state = disk.state.max(DiskState::Unread);
+                disk.unread = Unread::Data;
             }
             disk.listed = lists_of(lists).refused(Key::of(&sb));
             Refused {
@@ -1297,11 +1297,11 @@ impl Registry {
         Ok(())
     }
 
-    /// The rescue place of @open, if it is on.
+    /// The rescue place of @open, if it is on. Whether the disk can have it is asked when it is switched on: from then on
+    /// it stays, as an app may have a file of it open.
     fn rescue(&self, open: &Open) -> Option<Rescue> {
         let on = switches_of(&self.switches).get(&open.serial).copied()?;
-        let (disk, folders) = self.disk(open);
-        offers_rescue(&disk, folders).then_some(on)
+        (open.gone.is_none() && open.vol.is_some()).then_some(on)
     }
 
     /// The disks that can have the rescue place; whether it is on is not in it ([`Offer::on`]).
@@ -1333,8 +1333,7 @@ impl Registry {
             .iter()
             .filter(|v| v.gone.is_none())
             .flat_map(|v| {
-                let (disk, folders) = self.disk(v);
-                let damage = match Said::of(&disk, folders).root {
+                let damage = match Said::of(&self.disk(v)).root {
                     State::NothingMet => None,
                     State::Unread => Some(texts::ROOT_UNREAD),
                     State::Damaged => Some(texts::ROOT_DAMAGED),
@@ -1360,28 +1359,28 @@ impl Registry {
     pub(crate) fn look(&mut self) -> (Vec<Disk>, bool) {
         let now: Vec<_> = self.volumes.iter().map(|open| self.disk(open)).collect();
         let mut worse = false;
-        for (open, (disk, folders)) in self.volumes.iter_mut().zip(&now) {
-            let said = Said::of(disk, *folders);
+        for (open, disk) in self.volumes.iter_mut().zip(&now) {
+            let said = Said::of(disk);
             let before = open.told.replace(said);
             worse |= open.gone.is_none() && before.is_some_and(|before| said.is_worse_than(before));
         }
         let open = self.volumes.iter().zip(&now);
-        let offers = open.filter(|(_, (disk, folders))| offers_rescue(disk, *folders));
+        let offers = open.filter(|(_, disk)| offers_rescue(disk));
         self.offers = offers
-            .map(|(open, (disk, _))| Offer {
+            .map(|(open, disk)| Offer {
                 root_id: disk.root_id.clone(),
                 open: open.serial,
                 on: None,
             })
             .collect();
-        (now.into_iter().map(|(disk, _)| disk).collect(), worse)
+        (now, worse)
     }
 
     /// What is told above the entries of the folder @id, after [`Self::children`] gave them.
     pub(crate) fn warning(&self, id: &str) -> Option<String> {
         let (uuid, dir) = inode_of(id)?;
         let open = self.volumes.iter().find(|v| v.uuid == uuid)?;
-        let mut parts: Vec<String> = open.warning(dir).into_iter().collect();
+        let mut parts: Vec<String> = open.warning(dir, &self.disk(open)).into_iter().collect();
         if RescueId::parse(id).is_some() {
             // It may have been switched off since the listing: what is said of the disk stays.
             if self.rescue(open).is_some_and(|rescue| !rescue.all) {
@@ -1724,10 +1723,12 @@ impl Registry {
     }
 
     /// [`Open::disk`] of @open, with its list.
-    fn disk(&self, open: &Open) -> (Disk, State) {
-        let (disk, folders) = open.disk();
+    fn disk(&self, open: &Open) -> Disk {
         let listed = lists_of(&self.lists).listed(open.list);
-        (Disk { listed, ..disk }, folders)
+        Disk {
+            listed,
+            ..open.disk()
+        }
     }
 
     /// Every disk closed and not opened again.
@@ -1908,7 +1909,11 @@ mod tests {
     #[test]
     fn only_a_worse_state_of_a_disk_that_is_there_is_news() {
         use State as S;
-        let said = |folders, root| Said { folders, root };
+        let said = |folders, root| Said {
+            folders,
+            root,
+            names: (false, false),
+        };
         let none = said(S::NothingMet, S::NothingMet);
         for (before, now, worse) in [
             (none, none, false),
@@ -1927,6 +1932,19 @@ mod tests {
             (said(S::Damaged, S::Damaged), none, false),
         ] {
             assert_eq!(now.is_worse_than(before), worse, "{before:?}, {now:?}");
+        }
+        // That files may be missing is news where it is said.
+        for names in [(true, false), (false, true)] {
+            for (folders, news) in [
+                (S::NothingMet, false),
+                (S::Unread, true),
+                (S::Damaged, true),
+            ] {
+                let before = said(folders, S::Damaged);
+                let now = Said { names, ..before };
+                assert_eq!(now.is_worse_than(before), news, "{now:?}");
+                assert!(!now.is_worse_than(now) && !before.is_worse_than(now));
+            }
         }
     }
 
@@ -1978,8 +1996,6 @@ mod tests {
             internal_uuid: [8; 16],
             seq: 1,
             needs_passphrase: true,
-            not_shut_down: true,
-            check_due: false,
             damage: Damage::default(),
         };
         let mut lists = Lists::default();
@@ -2080,7 +2096,6 @@ mod tests {
         let disk = r.look().0.remove(0);
         assert_eq!((disk.title.as_str(), disk.device.as_str()), ("t", "d"));
         assert_eq!(disk.access, Access::Locked);
-        assert!(disk.not_removed_safely);
         assert_eq!(disk.state, DiskState::NoDamageRecorded);
         let (_, _, mut r, _) = after(true, Kind::Io);
         let disk = r.look().0.remove(0);
@@ -2101,33 +2116,37 @@ mod tests {
     }
 
     #[test]
-    fn only_an_open_disk_with_damage_or_failed_reads_can_have_the_rescue_place() {
-        let sound = |access| {
-            disk(
-                &one_volume(false).0.volumes[0].said,
-                (&Place::default(), 0),
-                access,
-                &Damage::default(),
-            )
+    fn only_an_open_disk_with_files_that_are_damaged_or_were_not_read_can_have_the_rescue_place() {
+        let of = |access, kind: Option<Kind>| {
+            let said = &one_volume(false).0.volumes[0].said;
+            let mut lists = Lists::default();
+            let list = lists.begin(Key::of(said));
+            if let Some(kind) = kind {
+                let e = AppError::new(kind, "failed");
+                lists.add(list, Loss::new(What::File, ino(4), None, &e));
+            }
+            Disk {
+                state: DiskState::IndexDamaged,
+                listed: lists.listed(list),
+                ..disk(said, (&Place::default(), 0), access, &said.damage)
+            }
         };
-        assert!(!offers_rescue(&sound(Access::Open), State::NothingMet));
-        for folders in [State::Unread, State::Damaged] {
-            assert!(offers_rescue(&sound(Access::Open), folders), "{folders:?}");
-            assert!(
-                !offers_rescue(&sound(Access::Locked), folders),
-                "{folders:?}"
-            );
-            assert!(
-                !offers_rescue(&sound(Access::Closed), folders),
-                "{folders:?}"
-            );
+        for (kind, is) in [
+            (None, false),
+            (Some(Kind::Unverified), false),
+            (Some(Kind::Damaged), true),
+            (Some(Kind::Unread), true),
+        ] {
+            assert_eq!(offers_rescue(&of(Access::Open, kind)), is, "{kind:?}");
+            for access in [Access::Locked, Access::Closed, Access::Gone("why".into())] {
+                assert!(!offers_rescue(&of(access, kind)), "{kind:?}");
+            }
         }
-        let mut found = sound(Access::Open);
-        found.state = DiskState::DamageFound;
-        assert!(
-            offers_rescue(&found, State::NothingMet),
-            "only its files' data"
-        );
+        let unlisted = Disk {
+            listed: None,
+            ..of(Access::Open, None)
+        };
+        assert!(!offers_rescue(&unlisted));
     }
 
     #[test]

@@ -5,6 +5,25 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-29: nine messages (session verify, after the owner's decision of the day)
+
+- **"Part of the disk's index is damaged" on the first screen, in the text and in the notification takes the place of "Damage found while
+  reading.",** which stays for damage in the data of files alone, or where the place is not known, as of a disk that does not open. In the same way
+  "Something could not be read: the cable, ..." stays for the data of files.
+- **Said once:** with files that could not be checked it is one sentence with their number, then the advice. The notification has no number.
+- **"Files may be missing" for a part not read** is said if a folder was listed in part, or not at all, for that.
+- **"Nothing wrong was found so far."** is said only of an open disk of which nothing was damaged, unread or not checked since. Else "Damage
+  was recorded on this disk earlier." stands alone or before what could not be read; if damage was found, that is said in its place. Above the
+  folders in other apps the same words stand, as nothing says that the index is damaged now. No advice to copy: that is for a damaged index.
+- **"The last changes were cut off and are lost."** only if the journal was read and has a whole flush newer than what is shown
+  (`journal_goes_on`). An entry that is torn or was never flushed, a journal that could not be read whole, and a disk that only was not shut
+  down say nothing of it. "Part of this disk could not be read." stands before it, as the files are held back for that.
+- **What is no longer used is gone:** `CheckDue`, and that a disk was not shut down or asks for a check (`Super`).
+- **Closed, unplugged and earlier states of a disk** say "was damaged". The advice to copy stays for the first two: the stick can be plugged in again.
+- **The rescue place stays once it is on:** whether a disk can have it is asked only when it is switched on, so no app loses a file of it that
+  is open. What is damaged or unread in a list never gets less either.
+- **A folder open in another app is told anew** if it turns out that files may be missing.
+
 ## 2026-12-29: files that cannot be verified open (session verify, G38)
 
 - **A file with something unread and something unverified on its way counts as unread,** and is refused. Before, "unverified" was the worse

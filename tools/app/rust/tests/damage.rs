@@ -514,7 +514,7 @@ impl Walk<'_> {
         // No image has as many files as a list has room for.
         let counted = listed.counts.unverified;
         assert_eq!((counted.met, counted.more), (opened.len() as u64, false));
-        let told = listed.counts.opened();
+        let told = listed.counts.opened(false);
         assert_eq!(told.is_some(), !opened.is_empty(), "{told:?}");
     }
 }
@@ -1892,6 +1892,7 @@ fn check_journal_hole(image: &Path, journal: &[Entry]) {
         let saved = flush && !torn;
         let state = [DiskState::NoDamageRecorded, DiskState::Unread][usize::from(saved)];
         assert_eq!(shown.state(), state, "flushed {flush}, torn {torn}");
+        assert_eq!(shown.cut_off(), saved, "flushed {flush}, torn {torn}");
         shown.close();
     }
     println!("damage: unclean, a hole in the newest bucket: ok: unread if a flush is after it");
@@ -1920,7 +1921,7 @@ fn check_journal_wrong(image: &Path, journal: &[Entry]) {
         (vec![more, flipped], Some(DoubtKind::Unverified)),
     ] {
         let shown = open_own(image, patches, Vec::new());
-        let state = kind.map_or(DiskState::NoDamageRecorded, |_| DiskState::DamageFound);
+        let state = kind.map_or(DiskState::NoDamageRecorded, |_| DiskState::IndexDamaged);
         assert_eq!(shown.state(), state, "at the open");
         let top = shown.top();
         let rows = shown.list(&top).unwrap();
@@ -2132,6 +2133,15 @@ impl Shown {
             .collect())
     }
 
+    /// Whether it is said that the last changes are lost, in the text too.
+    fn cut_off(&self) -> bool {
+        let is = api::snapshot().disks[0].cut_off;
+        let status = api::status();
+        let said = status.contains("The last changes were cut off and are lost.");
+        assert_eq!(said, is, "{status}");
+        is
+    }
+
     /// What is told above the entries of the folder @id, listed for it.
     fn warning(&self, id: &str) -> Option<String> {
         let table = api::children(id.to_string(), None);
@@ -2230,7 +2240,8 @@ fn check_left_out(image: &Path, bytes: &[u8], nodes: &[Node]) {
         ),
     ];
     // The index is what is wrong in these, so every folder of the disk may be.
-    let whole = Some(texts::DISK_DAMAGED);
+    let whole = texts::index_damaged(false, true);
+    let whole = Some(whole.as_str());
     let what = "an entry whose inode is gone, checksum right";
     cases.push((what, NO_INODE, patched(no_inode), DoubtKind::Damaged, whole));
     // Its bset may end with a block's end: the damage of one key is then no single damage.
@@ -2337,7 +2348,11 @@ fn check_never_shown(image: &Path, reads: &[u64]) {
     let marks = Marks::all(&bytes, &nodes(&bytes, reads), Btree::inodes);
     let shown = marks.open(image, Vec::new(), Vec::new());
     let warning = shown.warning(&shown.id("links"));
-    let want = format!("{} {}", texts::left_out(None, true), texts::DISK_DAMAGED);
+    let want = format!(
+        "{} {}",
+        texts::left_out(None, true),
+        texts::index_damaged(false, true)
+    );
     assert_eq!(warning, Some(want));
     marks.assert_met(&shown);
     shown.close();
@@ -2389,7 +2404,12 @@ fn check_data_alone(image: &Path, bytes: &[u8], nodes: &[Node]) {
         let shown = open_own(image, patches, Vec::new());
         for folder in [shown.top(), shown.id("nested")] {
             let warning = shown.warning(&folder).expect("a warning");
-            assert!(warning.ends_with(texts::DISK_DAMAGED), "{what}: {warning}");
+            let want = if what == "recorded" {
+                "Damage was recorded on this disk earlier. Nothing wrong was found so far."
+            } else {
+                "Part of the disk's index is damaged"
+            };
+            assert!(warning.contains(want), "{what}: {warning}");
         }
         assert_eq!(summary(), Some(format!("{}; shown", texts::ROOT_DAMAGED)));
         shown.close();
@@ -2465,6 +2485,7 @@ fn check_bad_entry(image: &Path, bytes: &[u8], nodes: &[Node]) {
     let entries = entries_of(bytes, nodes, ROOT);
     assert!(entries.len() >= base.len(), "{} entries", entries.len());
     let (link, target) = (&LINK[1..], &LINKED[1..]);
+    let of_disk = texts::index_damaged(false, true);
     for (nr, entry) in entries.values().enumerate() {
         let name = entry_name(bytes, *entry);
         for bad in [Bad::NameAnother, Bad::SubvolumeNotThere] {
@@ -2478,10 +2499,10 @@ fn check_bad_entry(image: &Path, bytes: &[u8], nodes: &[Node]) {
             assert_eq!(rows.iter().collect::<Vec<_>>(), want, "{what}");
             let warning = shown.warning(&top).expect("a warning");
             if name == target {
-                assert!(warning.ends_with(texts::DISK_DAMAGED), "{what}: {warning}");
+                assert!(warning.ends_with(&of_disk), "{what}: {warning}");
             } else {
                 let of_folder = texts::left_out(Some(1), true);
-                assert_eq!(warning, format!("{of_folder} {}", texts::DISK_DAMAGED));
+                assert_eq!(warning, format!("{of_folder} {of_disk}"));
             }
             assert_eq!(shown.doubt(&top), Some(DoubtKind::Damaged), "{what}");
             shown.close();
@@ -2523,10 +2544,10 @@ fn check_kept_id(image: &Path, bytes: &[u8], nodes: &[Node]) {
         let rows = shown.list(&id).unwrap_or_else(|e| panic!("{bad:?}: {e}"));
         assert_eq!(rows.iter().collect::<Vec<_>>(), files, "{bad:?}");
         let left_out = texts::left_out(Some(links as u64), true);
-        let want = format!("{left_out} {}", texts::DISK_DAMAGED);
+        let want = format!("{left_out} {}", texts::index_damaged(false, true));
         assert_eq!(shown.warning(&id), Some(want), "{bad:?}");
         assert_eq!(shown.doubt(&id), Some(DoubtKind::Damaged), "{bad:?}");
-        assert_eq!(shown.state(), DiskState::DamageFound, "{bad:?}");
+        assert_eq!(shown.state(), DiskState::IndexDamaged, "{bad:?}");
         shown.close();
     }
     println!(
@@ -2592,7 +2613,11 @@ fn check_gap(image: &Path, bytes: &[u8], nodes: &[Node]) {
             rows.len(),
             all.len()
         );
-        let want = format!("{} {}", texts::left_out(None, false), texts::DISK_UNREAD);
+        let want = format!(
+            "{} {}",
+            texts::left_out(None, false),
+            texts::part_unread(true)
+        );
         assert_eq!(shown.warning(id), Some(want), "{bad:?}");
         assert_eq!(shown.doubt(id), Some(DoubtKind::Unread), "{bad:?}");
         assert_eq!(shown.state(), DiskState::Unread, "{bad:?}");
@@ -2633,8 +2658,9 @@ fn check_gap(image: &Path, bytes: &[u8], nodes: &[Node]) {
 fn check_older_state(image: &Path, flush: usize) {
     let shown = open_own(image, Vec::new(), vec![flush as u64]);
     let warning = shown.warning(&shown.top()).expect("a warning");
-    assert!(warning.ends_with(texts::DISK_UNREAD), "{warning}");
+    assert!(warning.contains(PART_UNREAD), "{warning}");
     assert!(!warning.contains("damage"), "{warning}");
+    assert!(!shown.cut_off(), "not known, as a read failed");
     assert_eq!(summary(), Some(format!("{}; shown", texts::ROOT_UNREAD)));
     shown.close();
     println!("damage: the journal not read whole: ok: above the folder: {warning}");
@@ -2673,7 +2699,11 @@ fn check_strays(small: &[(PathBuf, Vec<u64>)]) {
         let shown = open_own(image, patches, Vec::new());
         let rows = shown.list(&top).unwrap();
         assert!(rows.len() < base.len(), "{what}: {rows:?}");
-        let warning = format!("{} {}", texts::left_out(None, true), texts::DISK_DAMAGED);
+        let warning = format!(
+            "{} {}",
+            texts::left_out(None, true),
+            texts::index_damaged(false, true)
+        );
         assert_eq!(shown.warning(&top), Some(warning), "{what}");
         assert_eq!(shown.doubt(&top), Some(DoubtKind::Damaged), "{what}");
         for (name, id, is_folder) in &rows {
@@ -2694,8 +2724,8 @@ fn check_strays(small: &[(PathBuf, Vec<u64>)]) {
             if shown.list(&top).is_ok_and(|rows| rows.len() == base.len()) {
                 let warning = shown.warning(&top);
                 assert_eq!(
-                    warning.as_deref(),
-                    Some(texts::DISK_DAMAGED),
+                    warning,
+                    Some(texts::index_damaged(false, false)),
                     "{what}: {name}"
                 );
                 folders += 1;
@@ -2748,8 +2778,9 @@ fn check_stray_looked_up(image: &Path, reads: &[u64]) {
     assert_eq!(shown.state(), DiskState::NoDamageRecorded, "not met yet");
     let rows = shown.list(&folder).unwrap();
     assert!(rows.len() < links.len(), "{rows:?}");
-    assert_eq!(shown.state(), DiskState::DamageFound);
-    assert_eq!(shown.warning(&folder).as_deref(), Some(texts::DISK_DAMAGED));
+    assert_eq!(shown.state(), DiskState::IndexDamaged);
+    let want = texts::index_damaged(false, false);
+    assert_eq!(shown.warning(&folder), Some(want));
     shown.close();
     println!(
         "damage: an entry of no snapshot, looked up: ok: {} symlinks left out, the disk damaged",
@@ -2821,7 +2852,7 @@ fn check_stray_extent(image: &Path, bytes: &[u8], nodes: &[Node]) {
         assert_unchecked(&shown, &file, "an extent of no snapshot").len() as u64,
         size
     );
-    assert_eq!(shown.state(), DiskState::DamageFound);
+    assert_eq!(shown.state(), DiskState::IndexDamaged);
     assert_eq!(shown.doubt(&hello), None);
     shown.read(&hello).unwrap();
     shown.close();
@@ -2836,7 +2867,7 @@ fn check_stray_in_an_older_state(image: &Path, reads: &[u64], flush: usize) {
     let root = strayed(&bytes, &nodes, Btree::dirents, |key| key.p.inode == ROOT);
     let patches = root.expect("an entry of the root folder in a node");
     for (bad, state) in [
-        (Vec::new(), DiskState::DamageFound),
+        (Vec::new(), DiskState::IndexDamaged),
         (vec![flush as u64], DiskState::Unread),
     ] {
         let shown = open_own(image, patches.clone(), bad);
@@ -3124,8 +3155,8 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
         let lost = (!lost.is_empty()).then_some(lost);
         nr_lost += usize::from(lost.is_some());
         // An extent that is not there speaks against the index, one marked as lost only against the file.
-        let whole = Some(texts::DISK_DAMAGED);
-        let gone = gone.map(|patches| (patches, whole));
+        let index = texts::index_damaged(false, false);
+        let gone = gone.map(|patches| (patches, Some(index.as_str())));
         for (patches, disk) in gone.into_iter().chain(lost.map(|patches| (patches, None))) {
             let shown = open_own(image, patches, Vec::new());
             let [id, other] = FILES.map(|file| shown.id(file));
@@ -3142,12 +3173,15 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
             assert_eq!(summary(), Some(format!("{}; shown", texts::ROOT_DAMAGED)));
             shown.read(&id).unwrap_err();
             assert!(!news(), "refused again: {e}");
-            assert_eq!(shown.state(), DiskState::DamageFound, "{e}");
+            let (state, says) = match disk {
+                Some(index) => (DiskState::IndexDamaged, texts::copy_first(index)),
+                None => (DiskState::DamageFound, texts::DAMAGE_FOUND.to_string()),
+            };
+            assert_eq!(shown.state(), state, "{e}");
             let text = api::status();
-            assert!(text.contains("Damage found"), "{text}");
-            assert!(!text.contains("No damage recorded"), "{text}");
+            assert!(text.lines().any(|line| line == says), "{text}");
             shown.read(&other).unwrap();
-            assert_eq!(shown.state(), DiskState::DamageFound, "it stays");
+            assert_eq!(shown.state(), state, "it stays");
             shown.close();
         }
         for btree in BTREES {
@@ -3161,7 +3195,7 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
                     ", and files may be missing."
                 };
                 assert_eq!(told_of_opened(), Some(format!("{ONE_OPENED}{missing}")));
-                assert_eq!(shown.state(), DiskState::DamageFound, "{}", marks.btree);
+                assert_eq!(shown.state(), DiskState::IndexDamaged, "{}", marks.btree);
                 marks.assert_met(&shown);
                 shown.close();
             }
@@ -3174,6 +3208,9 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
     );
 }
 
+/// The begin of what is said of a disk of which a part was not read.
+const PART_UNREAD: &str = "Part of this disk could not be read";
+
 /// What is said beside the one disk open of a file that was opened though it could not be checked, before its end.
 const ONE_OPENED: &str =
     "Part of the disk's index is damaged. 1 file was opened that could not be checked";
@@ -3182,14 +3219,17 @@ const ONE_OPENED: &str =
 /// as in the state's text.
 fn told_of_opened() -> Option<String> {
     let counts = api::snapshot().disks[0].listed.expect("a list").counts;
-    let told = counts.opened();
+    let told = counts.opened(false);
     let status = api::status();
-    // An earlier state of the disk has its own.
-    let (now, _) = status
-        .split_once(": an earlier state")
-        .unwrap_or((&status, ""));
+    // Those that were open before have their own.
+    let mut lines = status.lines();
+    let first = lines.next().into_iter();
+    let now = first.chain(lines.take_while(|line| !line.contains(") on ")));
+    let now = now.collect::<Vec<_>>().join("\n");
     let times = told.as_ref().map(|told| now.matches(told).count());
     assert_eq!(times, told.as_ref().map(|_| 1), "{status}");
+    let index = now.matches("Part of the disk's index").count();
+    assert!(index <= 1, "{status}");
     told
 }
 
@@ -3363,7 +3403,7 @@ fn check_missing(image: &Path, bytes: &[u8], nodes: &[Node]) {
         assert_eq!(e.kind, Kind::Damaged, "{what}: {e}");
         assert!(e.msg.starts_with("inode 1:4096: "), "{what}: {e}");
         assert_eq!(list(), [(What::Folder, Kind::Damaged, at("/"))], "{what}");
-        assert_eq!(shown.state(), DiskState::DamageFound, "{what}");
+        assert_eq!(shown.state(), DiskState::IndexDamaged, "{what}");
         made_up_is_nothing(&shown, &what);
         shown.close();
 
@@ -3378,7 +3418,7 @@ fn check_missing(image: &Path, bytes: &[u8], nodes: &[Node]) {
         assert_eq!(e.kind, Kind::Damaged, "{what}: {e}");
         let want = ["/", "/nested"].map(|path| (What::Folder, Kind::Damaged, at(path)));
         assert_eq!(list(), want, "{what}");
-        assert_eq!(shown.state(), DiskState::DamageFound, "{what}");
+        assert_eq!(shown.state(), DiskState::IndexDamaged, "{what}");
         shown.close();
 
         let what = format!("a file's inode gone, checksum right: {csum_right}");
@@ -3409,8 +3449,12 @@ fn check_missing(image: &Path, bytes: &[u8], nodes: &[Node]) {
     let has = |name: &str| rows.iter().any(|row| row.0 == name);
     assert!(!has(FOLDER) && has(FILE), "{rows:?}");
     assert_eq!(list(), [(What::Folder, Kind::Damaged, at("/"))]);
-    assert_eq!(shown.state(), DiskState::DamageFound);
-    let want = format!("{} {}", texts::left_out(Some(1), true), texts::DISK_DAMAGED);
+    assert_eq!(shown.state(), DiskState::IndexDamaged);
+    let want = format!(
+        "{} {}",
+        texts::left_out(Some(1), true),
+        texts::index_damaged(false, true)
+    );
     assert_eq!(shown.warning(&root_id), Some(want));
     // It goes to the log, which gets no names.
     let why = api::doubt(root_id.clone()).unwrap().expect("a doubt").why;
@@ -3772,13 +3816,22 @@ fn check_rescue(small: &[(PathBuf, Vec<u64>)]) {
             check_rescued(image, patches, no_trace, (&file, &want), hello, ON);
         }
 
-        // Only not verified: not there by itself, and under its own name with all files.
+        // Only not verified: nothing to rescue.
         let marks = Marks::all(&bytes, &nodes, Btree::inodes);
         let shown = marks.open(image, Vec::new(), Vec::new());
         shown.id(FILE);
-        shown.set_rescue(ON);
         shown.read(&file).unwrap();
-        assert_eq!(shown.rescue_files(), BTreeMap::new());
+        assert_eq!(api::snapshot().rescues, []);
+        shown.close();
+        // Beside a damaged one: not there by itself, and under its own name with all files.
+        let shown = marks.open(image, wrong.clone(), Vec::new());
+        shown.id(FILE);
+        shown.read(&hello).unwrap();
+        assert_eq!(api::snapshot().rescues, [], "the damaged one not met yet");
+        shown.read(&file).unwrap_err();
+        shown.set_rescue(ON);
+        let damaged = incomplete_name(image, inum);
+        assert!(shown.rescue_files().keys().eq([&damaged]));
         shown.set_rescue(ON.map(|rescue| Rescue {
             all: true,
             ..rescue
@@ -3789,14 +3842,16 @@ fn check_rescue(small: &[(PathBuf, Vec<u64>)]) {
             .unwrap()
             .into_iter()
             .filter(|row| !row.2)
-            .map(|row| row.0)
+            .map(|row| {
+                if row.0 == FILE {
+                    damaged.clone()
+                } else {
+                    row.0
+                }
+            })
             .collect();
         assert_eq!(files.keys().cloned().collect::<BTreeSet<_>>(), names);
-        for (name, want) in [
-            (FILE, &want),
-            (HELLO, &hello_want),
-            (&LINK[1..], &hello_want),
-        ] {
+        for (name, want) in [(HELLO, &hello_want), (&LINK[1..], &hello_want)] {
             assert!(shown.read(&files[name]).unwrap() == *want, "{name}");
         }
         marks.assert_met(&shown);
@@ -4143,9 +4198,7 @@ fn check_unwritten(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
     assert_eq!(told_of_opened(), Some(format!("{ONE_OPENED}.")));
     assert!(shown.read(&hello).unwrap() == hello_want);
     marks.assert_met(&shown);
-    // The rescue place has nothing of it that the disk's own does not have.
-    shown.set_rescue(Some(Rescue::default()));
-    assert_eq!(shown.rescue_files(), BTreeMap::new());
+    assert_eq!(api::snapshot().rescues, [], "nothing to rescue");
     shown.close();
     println!(
         "damage: an extent flipped to not written: ok: opened and counted, {wrong} bytes wrong"
@@ -4158,8 +4211,18 @@ fn check_unwritten(image: &Path, bytes: &[u8], nodes: &[Node], tree: &Path) {
 fn check_rescue_many(image: &Path, bytes: &[u8], nodes: &[Node]) {
     const FILE: &str = "file-00000";
     const FOLDERS: [&str; 2] = ["nested", "many"];
+    let shown = Shown::open(image, Faults::default());
+    let large = shown.id(CUT_FILE);
+    let before = shown.reads.lock().unwrap().len();
+    shown.read(&large).unwrap();
+    let is_node = |at: &u64| nodes.iter().any(|node| node.at as u64 == *at);
+    let read = shown.reads.lock().unwrap()[before..].to_vec();
+    let data = read.into_iter().find(|at| !is_node(at)).expect("its data");
+    shown.close();
     let marks = Marks::all(bytes, nodes, Btree::inodes);
-    let shown = marks.open(image, Vec::new(), Vec::new());
+    let shown = marks.open(image, Vec::new(), vec![data]);
+    shown.list(&shown.top()).unwrap();
+    shown.read(&large).expect_err("a bad sector");
     let [one, other] = FOLDERS.map(|folder| shown.id(&format!("{folder}/{FILE}")));
     assert_eq!(one, other, "one file");
     assert_eq!(shown.read(&one).unwrap(), b"file 0\n");
@@ -4203,6 +4266,10 @@ fn check_rescue_list_unplugged(image: &Path, marks: &Marks, nodes: &[Node]) {
     let shown = Shown { root, reads };
     let many = shown.inum("many");
     shown.list(&shown.id("many")).unwrap();
+    let large = shown.id(CUT_FILE);
+    *failing.lock().unwrap() = Some(SourceError::Timeout);
+    shown.read(&large).expect_err("no answer");
+    *failing.lock().unwrap() = None;
     shown.set_rescue(Some(Rescue::default()));
     let there = format!("{}:zeroes:folder:1:{many}", shown.root);
     let done = shown.reads.lock().unwrap().clone();
@@ -4306,7 +4373,7 @@ fn check_given(
         (*what, *kind) == (What::File, Kind::Unverified) && path.is_some()
     };
     assert!(list.len() == files.len() && list.iter().all(is), "{list:?}");
-    assert_eq!(shown.state(), DiskState::DamageFound);
+    assert_eq!(shown.state(), DiskState::IndexDamaged);
     marks.assert_met(&shown);
     shown.close();
 }
@@ -4361,8 +4428,16 @@ fn check_told_once(image: &Path, marks: &Marks, id: &str, want: &[u8]) {
         }
     });
     assert_eq!(told_of_opened(), told, "once");
+    // At most the disk's own once more, as the first open told that files may be missing.
     let after = notified();
-    assert_eq!(after, [""; 0], "after {before:?}");
+    let ids = after
+        .iter()
+        .filter(|text| ["disks", "refused"].contains(&text.as_str()));
+    let ids = Vec::from_iter(ids);
+    assert!(
+        ids.is_empty() || ids == ["disks"],
+        "{after:?} after {before:?}"
+    );
     let list = listed_of(api::snapshot().disks[0].listed);
     let [(What::File, Kind::Unverified, Some(path))] = &list[..] else {
         panic!("{list:?}");
@@ -4854,8 +4929,9 @@ fn check_marked_clean(image: &Path, copy: &Path) {
         let shown = open_own(copy, patches, Vec::new());
         assert_eq!(shown.state(), state, "{what}");
         let warning = shown.warning(&shown.top());
-        let unread = warning.is_some_and(|w| w.ends_with(texts::DISK_UNREAD));
+        let unread = warning.is_some_and(|w| w.contains(PART_UNREAD));
         assert_eq!(unread, state == DiskState::Unread, "{what}");
+        assert_eq!(shown.cut_off(), state == DiskState::Unread, "{what}");
         shown.close();
     }
     // Closed properly, and a block that cannot be read: at a place looked at, or at the one after these.
@@ -4871,6 +4947,7 @@ fn check_marked_clean(image: &Path, copy: &Path) {
     ] {
         let shown = open_own(copy, Vec::new(), vec![bad]);
         assert_eq!(shown.state(), state, "closed properly, {bad} unreadable");
+        assert!(!shown.cut_off(), "closed properly, {bad} unreadable");
         shown.close();
     }
     println!(
@@ -4955,9 +5032,7 @@ fn check_long_journal(image: &Path, copy: &Path) {
     let unread =
         |(warning, state, size): (Option<String>, DiskState, Option<Result<u64, AppError>>)| {
             assert!(
-                warning
-                    .as_ref()
-                    .is_some_and(|w| w.ends_with(texts::DISK_UNREAD)),
+                warning.as_ref().is_some_and(|w| w.contains(PART_UNREAD)),
                 "{warning:?}"
             );
             assert_eq!(state, DiskState::Unread);
@@ -5030,11 +5105,11 @@ fn check_long_journal(image: &Path, copy: &Path) {
                         "bucket {hole}"
                     );
                 }
-                (Some(warning), ..) if warning.ends_with(texts::DISK_UNREAD) => {
+                (Some(warning), ..) if warning.contains(PART_UNREAD) => {
                     unread(shown);
                     told += 1;
                 }
-                (Some(_), state, _) => assert_eq!(*state, DiskState::DamageFound, "bucket {hole}"),
+                (Some(_), state, _) => assert_eq!(*state, DiskState::IndexDamaged, "bucket {hole}"),
             }
         }
     }
@@ -5088,7 +5163,12 @@ fn check_cut_off(image: &Path, tree: &Path, dir: &Path) {
             }
             Cut::Collapse | Cut::Shorten | Cut::Mark => {
                 assert_eq!(read.unwrap_err().kind, Kind::Damaged, "{cut:?}");
-                assert_eq!(shown.state(), DiskState::DamageFound, "{cut:?}");
+                // The mark is on the file's data; what a writer left half done is in the index.
+                let state = match cut {
+                    Cut::Mark => DiskState::DamageFound,
+                    _ => DiskState::IndexDamaged,
+                };
+                assert_eq!(shown.state(), state, "{cut:?}");
             }
         }
         let other = shown.id("random-1m.bin");

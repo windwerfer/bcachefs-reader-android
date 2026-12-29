@@ -903,8 +903,8 @@ impl Volume {
     }
 
     /// What the open met that no single file explains: a journal whose newest changes were not all
-    /// read, or not verified. Damage that the disk only recorded earlier is not one.
-    pub(crate) fn doubt_of_the_open(&self) -> Option<Doubt> {
+    /// read, or not verified; and its sign. Damage that the disk only recorded earlier is not one.
+    pub(crate) fn doubt_of_the_open(&self) -> Option<(Doubt, Sign)> {
         let goes_on = self.journal_goes_on();
         let watch = self.watch.borrow();
         let journal = |origin| {
@@ -913,11 +913,11 @@ impl Volume {
         };
         if goes_on.is_none() || self.journal_unread() || journal(Origin::Unread) {
             let why = "the journal could not be read whole";
-            return Some(Doubt::new(DoubtKind::Unread, why));
+            return Some((Doubt::new(DoubtKind::Unread, why), Sign::JournalUnread));
         }
         if goes_on == Some(true) {
             let why = "the journal has newer entries than those replayed";
-            return Some(Doubt::new(DoubtKind::Unread, why));
+            return Some((Doubt::new(DoubtKind::Unread, why), Sign::CutOff));
         }
         let unverified = self.engine().journal_keys_get().is_some_and(|journal| {
             let mut replays = journal.value().replays();
@@ -925,7 +925,7 @@ impl Volume {
         });
         (unverified || journal(Origin::Found)).then(|| {
             let why = "a part of the journal failed its checks";
-            Doubt::new(DoubtKind::Unverified, why)
+            (Doubt::new(DoubtKind::Unverified, why), Sign::Journal)
         })
     }
 }

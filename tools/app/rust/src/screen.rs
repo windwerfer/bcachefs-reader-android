@@ -272,8 +272,8 @@ fn shown_stick(stick: &Stick) -> abfs_ui::Stick {
 fn weight(state: DiskState) -> Weight {
     match state {
         DiskState::NoDamageRecorded => Weight::Plain,
-        DiskState::CheckDue | DiskState::Unread => Weight::Attention,
-        DiskState::DamageRecorded | DiskState::DamageFound => Weight::Damage,
+        DiskState::Unread => Weight::Attention,
+        _ => Weight::Damage,
     }
 }
 
@@ -288,8 +288,8 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
     let is_read = disk.access == Access::Open && !stopped;
     let mut offers = snapshot.rescues.iter();
     let offer = offers.find(|offer| is_read && offer.root_id == disk.root_id);
-    let state = disk.state_text().map(|text| Line {
-        weight: weight(disk.known()),
+    let state = disk.state_text(true).map(|text| Line {
+        weight: weight(disk.weight()),
         text,
     });
     let note = disk.note().map(|text| Line {
@@ -305,21 +305,12 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
         text: remark.text.clone(),
     });
     let listed = disk.listed.filter(|l| l.counts.any());
-    let opened = listed.and_then(|l| l.counts.opened()).map(|text| Line {
-        weight: Weight::Attention,
-        text,
-    });
     abfs_ui::Disk {
         key: (disk.root_id.clone(), disk.listed.map(|l| l.list)),
         name: one_line(&disk.title),
         place: place(disk),
         access: one_line(&disk.access_text(stopped)),
-        lines: state
-            .into_iter()
-            .chain(opened)
-            .chain(note)
-            .chain(remarks)
-            .collect(),
+        lines: state.into_iter().chain(note).chain(remarks).collect(),
         counts: listed.map(|l| l.counts.lost()).unwrap_or_default(),
         root: is_read.then(|| disk.root_id.clone()),
         list: listed.map(|l| l.list),

@@ -285,35 +285,25 @@ fn the_whole_journal_is_read_only_of_a_disk_in_use_and_only_a_small_one() {
 }
 
 #[test]
-fn the_superblock_says_what_state_the_disk_is_in() {
+fn only_what_the_superblock_calls_damage_is_recorded_damage() {
+    use bcachefs_kernel::format::SbFieldExt;
     use bcachefs_kernel::init::passes::RecoveryPass;
 
     let of = |edit: &dyn Fn(&mut SbHandle)| {
         let mut sb = SbHandle::default();
         sb.sb_realloc(0).unwrap();
         edit(&mut sb);
-        Super::of(sb.sb())
+        Super::of(sb.sb()).damage
     };
-    let ext = |sb: &mut SbHandle, required| {
+    let due = |sb: &mut SbHandle| {
         let u64s = size_of::<SbFieldExt>() / size_of::<u64>();
         let ext = sb.field_resize::<SbFieldExt>(u64s as u32).unwrap();
-        ext.recovery_passes_required = required;
+        ext.recovery_passes_required = RecoveryPass::check_extents.stable().into();
     };
-    let said = |s: &Super| (s.not_shut_down, s.check_due, s.damage.state());
-    let none = State::NothingMet;
-
-    assert_eq!(said(&of(&|_| ())), (false, false, none), "only formatted");
+    assert_eq!(of(&|_| ()), Damage::default(), "only formatted");
     let used = |sb: &mut SbHandle| sb.sb_mut().set_initialized(true);
-    assert_eq!(said(&of(&used)), (true, false, none), "not shut down");
-    let shut_down = |sb: &mut SbHandle| {
-        sb.sb_mut().set_initialized(true);
-        sb.sb_mut().set_clean(true);
-    };
-    assert_eq!(said(&of(&shut_down)), (false, false, none));
-    let due = of(&|sb| ext(sb, RecoveryPass::check_extents.stable().into()));
-    assert_eq!(said(&due), (false, true, none));
-    let not_due = of(&|sb| ext(sb, Default::default()));
-    assert_eq!(said(&not_due), (false, false, none));
+    assert_eq!(of(&used), Damage::default(), "not shut down");
+    assert_eq!(of(&due), Damage::default(), "a recovery pass is asked for");
     let lost = |sb: &mut SbHandle| {
         let u64s = size_of::<SbFieldExt>() / size_of::<u64>();
         let ext = sb.field_resize::<SbFieldExt>(u64s as u32).unwrap();
@@ -324,8 +314,8 @@ fn the_superblock_says_what_state_the_disk_is_in() {
         of(&|sb| sb.sb_mut().set_has_topology_errors(true)),
         of(&lost),
     ] {
-        assert_eq!(said(&damaged), (false, false, State::Damaged));
-        assert!(damaged.damage.has(Origin::Recorded) && !damaged.damage.has(Origin::Found));
+        assert_eq!(damaged.state(), State::Damaged);
+        assert!(damaged.has(Origin::Recorded) && !damaged.has(Origin::Found));
     }
 }
 

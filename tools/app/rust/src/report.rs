@@ -247,7 +247,9 @@ mod tests {
                 size: 0,
                 access: Access::Open,
                 state: DiskState::DamageFound,
-                not_removed_safely: true,
+                recorded: false,
+                unread: Default::default(),
+                cut_off: true,
                 partition: None,
                 remarks: Vec::new(),
                 listed: Some(Listed {

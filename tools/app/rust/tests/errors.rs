@@ -294,7 +294,7 @@ fn check_open(kind: &str) {
             assert!(!refused, "{what}: {e:?}");
         } else if wrong && let Some(e) = e {
             assert_eq!((e.kind, e.cause), (Kind::Damaged, Cause::Damaged), "{what}");
-            assert_eq!(state, DiskState::DamageFound, "{what}: {e}");
+            assert!(state >= DiskState::DamageFound, "{what}: {state:?}: {e}");
         } else if !wrong {
             assert!(!state.is_damage(), "{what}: {state:?}");
             if let Some(e) = e {
@@ -389,7 +389,10 @@ fn check_folder() {
                 assert!(table.rows.len() < all, "{place}: nothing missing");
                 assert!(!table.rows.is_empty(), "{place}: no error, and no entry");
                 let warning = table.warning.expect("a warning");
-                assert!(warning.ends_with(texts::DISK_DAMAGED), "{warning}");
+                assert!(
+                    warning.ends_with(&texts::index_damaged(false, true)),
+                    "{warning}"
+                );
                 in_part += usize::from(warning.starts_with(&texts::left_out(None, true)));
             }
         }

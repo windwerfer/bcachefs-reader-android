@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use abfs_android_glue::one_line;
 use abfs_ui::texts;
 
-use crate::state::{Access, Disk, DiskState, Refusals, Snapshot};
+use crate::state::{Access, Disk, Refusals, Snapshot};
 use crate::stick::{Reader, Stick};
 
 /// The least time between two that are given to Android, which drops what comes too often.
@@ -237,9 +237,7 @@ impl Notices {
 fn lines(disk: &Disk) -> Vec<String> {
     let mut lines = Vec::new();
     lines.extend(disk.listed.and_then(|listed| listed.counts.line()));
-    if disk.known() != DiskState::NoDamageRecorded {
-        lines.extend(disk.state_text());
-    }
+    lines.extend(disk.state_text(false));
     lines.extend(disk.note().map(String::from));
     lines.push(texts::basics(disk.size, &disk.access_text(false)));
     lines
@@ -294,6 +292,7 @@ mod tests {
     use crate::foreign::{Foreign, Found};
     use crate::losses::{Count, Counts, Listed};
     use crate::rescue::Offer;
+    use crate::state::DiskState;
     use crate::stick::Known;
 
     fn disk(id: &str, state: DiskState) -> Disk {
@@ -304,7 +303,9 @@ mod tests {
             size: 15_376_318_464,
             access: Access::Open,
             state,
-            not_removed_safely: false,
+            recorded: false,
+            unread: Default::default(),
+            cut_off: false,
             partition: None,
             remarks: Vec::new(),
             listed: None,
@@ -425,15 +426,21 @@ mod tests {
             changed: 0,
             earlier: None,
         });
-        snapshot.disks[0].not_removed_safely = true;
-        let damaged = texts::copy_first(texts::DAMAGE_FOUND);
+        snapshot.disks[0].cut_off = true;
         let want = [
             "So far: 3 files damaged.",
-            &damaged,
-            texts::NOT_REMOVED_SAFELY,
+            texts::DAMAGE_FOUND,
+            texts::CUT_OFF,
             "bcachefs, 15.3 GB, open, read-only",
         ];
         assert_eq!(note(&snapshot).text, want.join("\n"));
+        // How many could not be checked is not in it: the number may rise with every file that is copied.
+        if let Some(listed) = &mut snapshot.disks[0].listed {
+            listed.counts.unverified = count(9);
+        }
+        let damaged = texts::copy_first(&texts::index_damaged(false, false));
+        let text = note(&snapshot).text;
+        assert_eq!(text.lines().nth(1), Some(damaged.as_str()), "{text}");
         // A newer count takes its place.
         let mut test = Test::new();
         test.given(&snapshot);
@@ -508,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_refused_file_has_a_notification_and_one_that_opened_unchecked_none() {
-        let mut snapshot = sound();
+        let mut snapshot = with(vec![disk("a", DiskState::IndexDamaged)]);
         let mut test = Test::new();
         test.given(&snapshot);
         let opened = Counts {

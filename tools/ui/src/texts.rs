@@ -14,19 +14,41 @@ pub fn opening(device: &str) -> String {
     format!("Opening {device} ...")
 }
 
-/// What is known of a disk's damage.
-pub const NO_DAMAGE_RECORDED: &str = "No damage recorded. The app does not check the whole disk.";
-pub const CHECK_DUE: &str = "A check is due. Run a check on a Linux computer.";
+/// What is known of a disk's damage; if nothing is, nothing is said. The owner's words (decision of 2026-12-29)
+/// but for the data of single files. Of the data of files:
 pub const UNREAD: &str =
     "Something could not be read: the cable, the connection or a bad place on the disk.";
-pub const DAMAGE_RECORDED: &str = "Damage recorded on the disk.";
 pub const DAMAGE_FOUND: &str = "Damage found while reading.";
+pub const DAMAGE_RECORDED: &str = "Damage was recorded on this disk earlier.";
+/// After it, as long as that is so.
+pub const NOTHING_FOUND: &str = "Nothing wrong was found so far.";
 /// The owner's words (decision of 2026-12-25).
 pub const COPY_FIRST: &str = "Copy your files to another disk before you try to repair this one.";
-/// Of an earlier state of a disk: what to do about damage is said of the disk as it is now.
+/// Of an earlier state of a disk, unless its index was damaged: what to do is said of the disk as it is now.
 pub const DAMAGE_THEN: &str = "It was known to be damaged then.";
-/// A note beside any state, no error, in the owner's words (decision of 2026-12-23).
-pub const NOT_REMOVED_SAFELY: &str = "This stick was not removed safely.";
+/// Of a disk of which something that was saved is not shown.
+pub const CUT_OFF: &str = "The last changes were cut off and are lost.";
+
+/// The end of what is said of a part of a disk; @names: a folder's list or the list of files is concerned.
+fn part_ends(names: bool) -> &'static str {
+    if names {
+        ", and files may be missing."
+    } else {
+        "."
+    }
+}
+
+/// Of a disk whose index is damaged, or @was when it was last there; @names as in [`part_ends`].
+pub fn index_damaged(was: bool, names: bool) -> String {
+    let is = if was { "was" } else { "is" };
+    let ends = part_ends(names);
+    format!("Part of the disk's index {is} damaged{ends}")
+}
+
+/// Of a disk of which a part was not read; @names as in [`part_ends`].
+pub fn part_unread(names: bool) -> String {
+    format!("Part of this disk could not be read{}", part_ends(names))
+}
 
 /// @damage of a disk whose files may still be copied, with that advice.
 pub fn copy_first(damage: &str) -> String {
@@ -69,23 +91,16 @@ pub fn count(number: u64, more: bool, of: Counted) -> String {
     format!("{least}{number} {of}")
 }
 
-/// Of a disk of which @number files were opened that could not be checked, @more: at least so many; @names: what is
-/// damaged is a folder's list or the list of files. The owner's words (decision of 2026-12-29).
-pub fn opened_unchecked(number: u64, more: bool, names: bool) -> String {
+/// [`index_damaged`] of a disk of which @number files were opened that could not be checked, @more: at least so many.
+pub fn opened_unchecked(was: bool, number: u64, more: bool, names: bool) -> String {
     let least = if more { "At least " } else { "" };
     let files = if number == 1 {
         "1 file was".to_string()
     } else {
         format!("{number} files were")
     };
-    let missing = if names {
-        ", and files may be missing"
-    } else {
-        ""
-    };
-    format!(
-        "Part of the disk's index is damaged. {least}{files} opened that could not be checked{missing}."
-    )
+    let (index, ends) = (index_damaged(was, false), part_ends(names));
+    format!("{index} {least}{files} opened that could not be checked{ends}")
 }
 
 pub const SO_FAR: &str = "So far";
@@ -99,16 +114,13 @@ pub fn so_far(counts: &[String]) -> String {
 pub const ROOT_DAMAGED: &str = "Damaged";
 pub const ROOT_UNREAD: &str = "Not everything could be read";
 
-/// Above the entries of every folder there, of a disk whose index is damaged or could not be read whole.
-pub const DISK_DAMAGED: &str =
-    "This disk is damaged. Some files or folders may be missing or wrong.";
-pub const DISK_UNREAD: &str =
-    "Part of this disk could not be read. Some files or folders may be missing or wrong.";
-
-/// Before that, above the entries of a folder of which some are left out: how many, or None if nobody
-/// knows; for @damage, or else because they could not be read.
+/// Above the entries of a folder there of which some are left out, before what is said of the disk: how many, or None
+/// if nobody knows; for @damage, or else because they could not be read.
 pub fn left_out(entries: Option<u64>, damage: bool) -> String {
     let (left_out, unread) = match entries {
+        None if damage => {
+            return "Part of this folder's list is damaged, and files may be missing.".into();
+        }
         Some(1) => ("1 entry of this folder is not shown".to_string(), "it"),
         Some(n) => (format!("{n} entries of this folder are not shown"), "they"),
         None => (
@@ -575,7 +587,21 @@ mod tests {
                 "Part of the disk's index is damaged. At least 312 files were opened that could not be checked.",
             ),
         ] {
-            assert_eq!(opened_unchecked(number, more, names), is);
+            assert_eq!(opened_unchecked(false, number, more, names), is);
+            let was = is.replacen(" is ", " was ", 1);
+            assert_eq!(opened_unchecked(true, number, more, names), was);
+        }
+    }
+
+    #[test]
+    fn what_is_said_of_a_disk_tells_when_files_may_be_missing() {
+        for (names, ends) in [(false, "."), (true, ", and files may be missing.")] {
+            let is = index_damaged(false, names);
+            assert_eq!(is, format!("Part of the disk's index is damaged{ends}"));
+            let was = index_damaged(true, names);
+            assert_eq!(was, format!("Part of the disk's index was damaged{ends}"));
+            let unread = format!("Part of this disk could not be read{ends}");
+            assert_eq!(part_unread(names), unread);
         }
     }
 
@@ -610,7 +636,7 @@ mod tests {
             (
                 None,
                 true,
-                "Entries of this folder may be missing because of damage.",
+                "Part of this folder's list is damaged, and files may be missing.",
             ),
             (
                 Some(1),

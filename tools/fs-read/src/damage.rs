@@ -57,8 +57,11 @@ pub enum Sign {
     Stray,
     /// A part of the journal that the open replayed failed its checks: the engine counts no error for it.
     Journal,
-    /// The journal has newer entries than what the open replayed: an older state is shown.
+    /// The journal could not be read whole: an older state may be shown.
     JournalUnread,
+    /// The journal was read, and has a whole flush that is newer than what the open replayed: something that was
+    /// saved is not shown.
+    CutOff,
 }
 
 impl Sign {
@@ -72,7 +75,8 @@ impl Sign {
             | Sign::Refused
             | Sign::Stray
             | Sign::Journal
-            | Sign::JournalUnread => true,
+            | Sign::JournalUnread
+            | Sign::CutOff => true,
             Sign::Error(name) => !is_data_error(name),
             Sign::ReadFailed | Sign::WrongData => false,
         }
@@ -91,6 +95,7 @@ impl fmt::Display for Sign {
             Sign::Stray => f.write_str("a key of a snapshot that there is not"),
             Sign::Journal => f.write_str("a part of the journal failed its checks"),
             Sign::JournalUnread => f.write_str("the newest part of the journal was not read"),
+            Sign::CutOff => f.write_str("the newest part of the journal is cut off"),
         }
     }
 }
@@ -103,7 +108,7 @@ pub enum Origin {
     /// Met since the open.
     Found,
     /// Met since the open, and a failed read of the device explains it: a cable, an unplugged
-    /// device or a bad sector; or [`Sign::JournalUnread`]. Not known to be damage.
+    /// device or a bad sector; or [`Sign::JournalUnread`] or [`Sign::CutOff`]. Not known to be damage.
     Unread,
     /// An error in a file's data, for the log only: the bytes may be right when they are read again. If
     /// they are not, the read fails and [`Sign::WrongData`] says so.
@@ -162,6 +167,16 @@ impl Damage {
         }
     }
 
+    /// Whether a sign that speaks against the index came from @origin.
+    pub fn has_in_index(&self, origin: Origin) -> bool {
+        self.signs(origin).any(Sign::is_of_index)
+    }
+
+    /// Whether something that was saved last is not shown ([`Sign::CutOff`]).
+    pub fn is_cut_off(&self) -> bool {
+        self.signs.contains_key(&Sign::CutOff)
+    }
+
     /// Whether a sign came from @origin.
     pub fn has(&self, origin: Origin) -> bool {
         self.signs(origin).next().is_some()
@@ -217,7 +232,7 @@ impl Damage {
 /// The errors that are not signs. The superblock does not name a compression type or option that is
 /// in use: no data is wrong. The numbers of the journal's entries do not rise from bucket to bucket: a stick
 /// pulled out can leave an empty one behind, and what is missing in it, or newer than what was found, is a sign of its
-/// own (`journal_entries_missing`, [`Sign::JournalUnread`]).
+/// own (`journal_entries_missing`, [`Sign::JournalUnread`], [`Sign::CutOff`]).
 const NOT_DAMAGE: [SbErrorId; 3] = [
     SbErrorId::compression_opt_not_marked_in_sb,
     SbErrorId::compression_type_not_marked_in_sb,
@@ -767,12 +782,13 @@ impl Watch {
         self.damage.add(Sign::Stray, Origin::Found);
     }
 
-    pub(crate) fn journal_wrong(&mut self) {
-        self.damage.add(Sign::Journal, Origin::Found);
-    }
-
-    pub(crate) fn journal_unread(&mut self) {
-        self.damage.add(Sign::JournalUnread, Origin::Unread);
+    /// @sign, one of the journal's own.
+    pub(crate) fn journal(&mut self, sign: Sign) {
+        let origin = match sign {
+            Sign::JournalUnread | Sign::CutOff => Origin::Unread,
+            _ => Origin::Found,
+        };
+        self.damage.add(sign, origin);
     }
 
     pub(crate) fn failed(&self) -> Option<&FailedReads> {
@@ -930,6 +946,7 @@ mod tests {
             &Sign::Stray,
             &Sign::Journal,
             &Sign::JournalUnread,
+            &Sign::CutOff,
         ] {
             let both = (State::Damaged, State::Damaged);
             assert_eq!(of(sign, false), both, "{sign}");
@@ -941,12 +958,27 @@ mod tests {
         }
         let wrong = of(&Sign::WrongData, false);
         assert_eq!(wrong, (State::Damaged, State::NothingMet));
-        assert_eq!(Damage::recorded(&set(&[lost])).index(), State::Damaged);
+        let recorded = Damage::recorded(&set(&[lost]));
+        assert_eq!(recorded.index(), State::Damaged);
+        assert!(recorded.has_in_index(Origin::Recorded) && !recorded.has_in_index(Origin::Found));
 
         let mut watch = Watch::new(Before::default(), None, Vec::new());
         let e = Error::engine("read", Errcode::btree_node_read_error.into()).met(true, None);
         watch.call_failed(&e, true);
         assert_eq!(watch.damage().index(), State::Damaged);
+        assert!(watch.damage().has_in_index(Origin::Found));
+
+        for (sign, origin, cut_off) in [
+            (Sign::Journal, Origin::Found, false),
+            (Sign::JournalUnread, Origin::Unread, false),
+            (Sign::CutOff, Origin::Unread, true),
+        ] {
+            let mut watch = Watch::new(Before::default(), None, Vec::new());
+            watch.journal(sign.clone());
+            let damage = watch.damage();
+            assert!(damage.has_in_index(origin), "{sign}");
+            assert_eq!(damage.is_cut_off(), cut_off, "{sign}");
+        }
     }
 
     /// Fails reads at 4096, and those outside it as a source does.

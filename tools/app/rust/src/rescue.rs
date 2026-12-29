@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! The rescue place of a disk (docs/agents/plan-damage.md, D8): a second root in other apps with the files
 //! that the normal one refuses. What a file is called there, how it is given out, and what one read of it
-//! did not get. On only while the user has it on, for one open of a disk that is known to be damaged or
-//! that could not be read whole.
+//! did not get. On only while the user has it on, for one open of a disk with files that are
+//! damaged or were not read.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};

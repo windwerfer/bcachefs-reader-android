@@ -19,7 +19,7 @@ use bcachefs_kernel::btree::bkey::spos;
 use bcachefs_kernel::btree_trans;
 use bcachefs_kernel::errcode::{BchError, Errcode};
 use bcachefs_kernel::format::{
-    Btree, ErrorAction, Key, Sb, SbFieldCrypt, SbFieldExt, SbFieldJournal, SbFieldJournalV2,
+    Btree, ErrorAction, Key, Sb, SbFieldCrypt, SbFieldJournal, SbFieldJournalV2,
 };
 use bcachefs_kernel::fs::{Fs, OpenFs};
 use bcachefs_kernel::opts::OptsGiven;
@@ -452,10 +452,6 @@ pub struct Super {
     /// Whether its open needs a passphrase: encrypted, the key wrapped under one. One encrypted
     /// with its key in the clear does not.
     pub needs_passphrase: bool,
-    /// Whether it was in use and not shut down when it was last written: a stick pulled out.
-    pub not_shut_down: bool,
-    /// Whether the disk asks for recovery passes; also after some version changes. The open runs none.
-    pub check_due: bool,
     /// The damage it says it has, all of it recorded. Its counts of errors are not looked at: they are
     /// a history.
     pub damage: Damage,
@@ -469,10 +465,6 @@ impl Super {
             internal_uuid: sb.uuid.b,
             seq: sb.seq.get(),
             needs_passphrase: needs_passphrase(sb.crypt()),
-            not_shut_down: sb.initialized() && !sb.clean(),
-            check_due: sb
-                .field::<SbFieldExt>()
-                .is_some_and(|ext| !ext.recovery_passes_required.is_empty()),
             damage: Before::of(sb).damage(),
         }
     }
@@ -691,12 +683,9 @@ impl Volume {
             whole: None,
         };
         vol.look();
-        vol.whole = vol.doubt_of_the_open();
-        let watch = vol.watch.get_mut();
-        match vol.whole.as_ref().map(|doubt| doubt.kind) {
-            Some(DoubtKind::Unverified) => watch.journal_wrong(),
-            Some(DoubtKind::Unread) => watch.journal_unread(),
-            _ => {}
+        if let Some((doubt, sign)) = vol.doubt_of_the_open() {
+            vol.watch.get_mut().journal(sign);
+            vol.whole = Some(doubt);
         }
         Ok(vol)
     }
@@ -723,16 +712,6 @@ impl Volume {
     pub fn failed_reads(&self) -> (u64, Option<SourceError>) {
         let watch = self.watch.borrow();
         watch.failed().map_or((0, None), FailedReads::seen)
-    }
-
-    /// [`Damage::index`] of @damage, this volume's, and what the open met that speaks against every answer. From
-    /// [`State::Unread`] on any folder may miss entries.
-    pub fn index(&self, damage: &Damage) -> State {
-        let whole = self.whole.as_ref().map(|doubt| match doubt.kind {
-            DoubtKind::Unread => State::Unread,
-            DoubtKind::Unverified | DoubtKind::Damaged => State::Damaged,
-        });
-        damage.index().max(whole.unwrap_or(State::NothingMet))
     }
 
     fn look(&self) {

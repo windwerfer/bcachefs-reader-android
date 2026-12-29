@@ -555,7 +555,8 @@ Withdrawn: it concerned tooling outside this repository.
 - **A stick pulled out without ejecting** (made images, 2026-12-28; the choices are the owner's):
   - **A lost block can hide the newest state:** an older one opens. After an open the reader looks for a newer flush that is whole, in the
     rest of the bucket with the last entry replayed and in those of the 32 buckets after it that begin with a newer entry; if there is one,
-    or a part cannot be read, the disk and its files are *unread*. In a journal of more than 64 MiB (a disk of more than 8 GiB) that is on
+    the disk and its files are *unread*, and the app says "The last changes were cut off and are lost." (`Sign::CutOff`); if a part
+    cannot be read, they are *unread* without that, as nobody knows. In a journal of more than 64 MiB (a disk of more than 8 GiB) that is on
     average 15 reads and 0.9 MiB more at an open (buckets of 1 MiB). Torn entries and those never flushed are what a plain pull leaves, and
     say nothing.
   - **Still without a word:** the first block of the newest bucket lost, if the flushes after it are only in that bucket (100 of 100 made
@@ -595,6 +596,8 @@ Withdrawn: it concerned tooling outside this repository.
 - **The warning about a refused file waits in our app:** the message of the failed open names the app, and a notification leads there (plan-damage
   D9). Without the permission for notifications only the message does, and the other app may not show it. The other app gets only an error number for a failed read. A refusal is forgotten when Android ends the process (G29). The warning does not name the file. The plain text
   that replaces the screens if they cannot be drawn has one line of the warning, and no settings.
+- **The rescue of damaged files is offered once a damaged or unread file was met** (decision of 2026-12-29), so on a disk with a damaged index
+  not before one is opened, and not for a folder that misses entries.
 - **The rescue of damaged files on our screens** (plan-damage D8), never seen on a device: whether the Files app opens at the place, and
   whether it has it in its side menu at once after the press. The warnings about a refused file do not say which file it is, and offer the rescue of its
   disk alone; of two files refused one after the other only the newer one's waits behind the line on the first screen. A damaged

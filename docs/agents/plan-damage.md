@@ -92,7 +92,7 @@ older format version, whose upgrade passes are then skipped, is **not tried**: s
 **Recommended:** skip the passes; at each open of a file ask both; on a difference fail with "damaged".
 
 **What is missed:** damage that leaves both signs as they should be, for example in a name. There the file reads normally and the
-user sees the disk-wide warning: *"This disk is damaged. Some files or folders may be missing or wrong."* We never say
+user sees the disk-wide warning: *"Part of the disk's index is damaged."* (words of 2026-12-29) We never say
 that a file or disk is in order.
 
 **Folders:** no way tells which one lost entries. The number of subfolders in the inode (`posix/check_dirents.rs:78`)

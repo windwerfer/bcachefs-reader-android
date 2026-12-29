@@ -165,6 +165,7 @@ error). So the word on the screen is not "clean" alone.
 - **Built in S1** (2026-12-24): `Super` in `tools/fs-read`, `tools/app/rust/src/state.rs` (`DiskState`, `Snapshot`), `api::snapshot`.
   A state the table did not have: **Something could not be read**, for a failed read of the device, never called damage.
   If several are true: damage found, damage recorded, something unread, a check due, no damage recorded.
+  Since 2026-12-29 (owner): no word when no damage is recorded or a check is due; the words are in [decisions](decisions.md).
 - Contract: none changed; the provider's rows stay as they are.
 
 ### 4.2 Naming what else is on the stick

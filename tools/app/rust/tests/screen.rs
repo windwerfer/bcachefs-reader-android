@@ -85,7 +85,9 @@ fn disk(access: Access, state: DiskState) -> Disk {
         size: 0,
         access,
         state,
-        not_removed_safely: false,
+        recorded: false,
+        unread: Default::default(),
+        cut_off: false,
         partition: None,
         remarks: Vec::new(),
         listed: None,
@@ -208,7 +210,7 @@ fn a_disk_in_a_partition_has_its_place_and_what_is_said_of_its_table() {
 #[test]
 fn what_is_known_beside_the_open_disks_is_told() {
     let mut refused = disk(Access::CannotOpen("why".into()), DiskState::DamageRecorded);
-    refused.not_removed_safely = true;
+    refused.cut_off = true;
     let mut closed = disk(Access::Closed, DiskState::NoDamageRecorded);
     closed.listed = listed(counts(1, 30_000));
     let mut test = Test::new(Snapshot {
@@ -222,22 +224,16 @@ fn what_is_known_beside_the_open_disks_is_told() {
         "Opening usb:2 ...",
         "closed",
         "1 file damaged",
-        "Part of the disk's index is damaged. 30000 files were opened that could not be checked.",
+        "Part of the disk's index was damaged. 30000 files were opened that could not be checked. Copy your files to \
+         another disk before you try to repair this one.",
         "cannot be opened: why",
         texts::DAMAGE_RECORDED,
-        texts::NOT_REMOVED_SAFELY,
+        texts::CUT_OFF,
     ] {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
-    assert!(
-        !frame.has_text(texts::NO_DAMAGE_RECORDED),
-        "of a closed disk"
-    );
-    assert!(
-        !frame.text().contains(texts::COPY_FIRST),
-        "none of its files can be copied: {}",
-        frame.text()
-    );
+    let advised = frame.text().matches(texts::COPY_FIRST).count();
+    assert_eq!(advised, 1, "not of the one that does not open");
 
     let mut test = Test::new(Snapshot {
         failure: Some(Failure::Other {
@@ -256,11 +252,23 @@ fn what_is_known_beside_the_open_disks_is_told() {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
 
-    let mut test = Test::new(open_with(counts(1, 0)));
-    let frame = test.settle();
-    let advised = "Damage found while reading. Copy your files to another disk before you try to \
+    // The advice only for a damaged index; and of a disk of which nothing is known no line at all.
+    let advised = "Part of the disk's index is damaged. Copy your files to another disk before you try to \
                    repair this one.";
-    assert!(frame.has_text(advised), "{}", frame.text());
+    for (state, says) in [
+        (DiskState::IndexDamaged, Some(advised)),
+        (DiskState::DamageFound, Some("Damage found while reading.")),
+        (DiskState::NoDamageRecorded, None),
+    ] {
+        let mut test = Test::new(Snapshot {
+            disks: vec![disk(Access::Open, state)],
+            ..Snapshot::default()
+        });
+        let frame = test.settle();
+        let at = frame.texts.iter().position(|t| t.text == texts::OPEN);
+        let next = &frame.texts[at.expect("the access") + 1].text;
+        assert_eq!(next, says.unwrap_or(texts::OPEN_FILES), "{state:?}");
+    }
 }
 
 #[test]
@@ -670,8 +678,8 @@ fn settings_that_are_not_saved_are_told() {
 
 #[test]
 fn an_earlier_state_of_a_disk_is_told_beside_the_disk() {
-    let mut earlier = disk(Access::Superseded, DiskState::DamageFound);
-    earlier.not_removed_safely = true;
+    let mut earlier = disk(Access::Superseded, DiskState::IndexDamaged);
+    earlier.cut_off = true;
     earlier.listed = listed(counts(1, 0));
     let mut now = disk(Access::Open, DiskState::NoDamageRecorded);
     now.listed = Some(Listed {
@@ -687,10 +695,11 @@ fn an_earlier_state_of_a_disk_is_told_beside_the_disk() {
     });
     test.losses = list_of(1);
     let frame = test.settle();
-    for text in [texts::SUPERSEDED, texts::DAMAGE_THEN, texts::OPEN] {
+    let was = "Part of the disk's index was damaged.";
+    for text in [texts::SUPERSEDED, was, texts::OPEN] {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
-    for text in [texts::DAMAGE_FOUND, texts::NOT_REMOVED_SAFELY] {
+    for text in [texts::COPY_FIRST, texts::CUT_OFF] {
         assert!(!frame.text().contains(text), "{text}: {}", frame.text());
     }
     // The one button of each: the disk's files, and the list of its earlier state.

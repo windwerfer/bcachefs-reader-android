@@ -25,8 +25,6 @@ mod disks;
 use acting::{Act, Acting, Rule, every, find};
 use disks::{images, named};
 
-const UNSAFELY: &str = "This stick was not removed safely.";
-
 fn acting(image: &str) -> (NamedSource, Arc<Mutex<Rule>>) {
     let rule = Arc::new(Mutex::new(every(Act::Pass)));
     let source = Acting {
@@ -43,26 +41,23 @@ fn disk() -> Disk {
     disks.remove(0)
 }
 
-/// The image @image opened and its root listed: its access, its state, the note, and @text is in the
-/// screen's.
-fn check(image: &str, access: Access, state: DiskState, not_removed_safely: bool, text: &str) {
+/// The image @image opened and its root listed: its access, and nothing more is said of it.
+fn check(image: &str, access: Access) {
     let (dev, _) = acting(image);
     let root = api::open_source(dev, "state".into()).unwrap_or_else(|e| panic!("{image}: {e}"));
     api::children(format!("{root}:1:4096"), None).unwrap_or_else(|e| panic!("{image}: {e}"));
     let disk = disk();
     assert_eq!(disk.root_id, root, "{image}");
-    assert_eq!((disk.access, disk.state), (access, state), "{image}");
-    assert_eq!(disk.not_removed_safely, not_removed_safely, "{image}");
+    let is = (disk.access, disk.state, disk.cut_off);
+    assert_eq!(is, (access, DiskState::NoDamageRecorded, false), "{image}");
     let shown = api::status();
-    assert!(shown.contains(text), "{image}: {shown}");
-    assert_eq!(
-        shown.contains(UNSAFELY),
-        not_removed_safely,
-        "{image}: {shown}"
-    );
+    let [line] = shown.lines().collect::<Vec<_>>()[..] else {
+        panic!("{image}: {shown}");
+    };
+    assert!(line.contains(&root), "{image}: {shown}");
     api::close(root).unwrap();
     assert_eq!(api::snapshot().disks, [], "{image}: closed");
-    println!("state: {image}: ok: {state:?}, not removed safely: {not_removed_safely}");
+    println!("state: {image}: ok: nothing is said");
 }
 
 /// The smoke image opened, and @handle of a large file of it.
@@ -153,10 +148,7 @@ fn check_refused() {
         panic!("{after:?}");
     };
     assert_eq!(disk.access, Access::CannotOpen(e.unnamed().to_string()));
-    assert_eq!(
-        (disk.state, disk.not_removed_safely),
-        (DiskState::NoDamageRecorded, true)
-    );
+    assert_eq!(disk.state, DiskState::NoDamageRecorded);
     // After the lines of the disks closed before.
     let shown = api::status();
     let (_, shown) = shown.rsplit_once("cannot be opened: ").expect("refused");
@@ -201,50 +193,16 @@ fn check_notices() {
 #[test]
 #[ignore = "needs the images of scripts/make-test-image.sh; scripts/host-smoke.sh runs it"]
 fn each_disk_has_its_state() {
-    use DiskState::{CheckDue, NoDamageRecorded};
-    let nothing = "No damage recorded. The app does not check the whole disk.";
-    check(
+    for image in [
         "smoke/smoke.img",
-        Access::Open,
-        NoDamageRecorded,
-        false,
-        nothing,
-    );
-    check(
         "state/check-due.img",
-        Access::Open,
-        CheckDue,
-        false,
-        "A check is due.",
-    );
-    check(
         "state/errors-panic.img",
-        Access::Open,
-        NoDamageRecorded,
-        false,
-        nothing,
-    );
-    check(
         "state/only-formatted.img",
-        Access::Open,
-        NoDamageRecorded,
-        false,
-        nothing,
-    );
-    check(
         "unclean/unclean.img",
-        Access::Open,
-        NoDamageRecorded,
-        true,
-        nothing,
-    );
-    check(
-        "encrypted/encrypted.img",
-        Access::Locked,
-        NoDamageRecorded,
-        false,
-        nothing,
-    );
+    ] {
+        check(image, Access::Open);
+    }
+    check("encrypted/encrypted.img", Access::Locked);
     // First, as the app keeps what the others find on the same image.
     check_notices();
     check_reads();

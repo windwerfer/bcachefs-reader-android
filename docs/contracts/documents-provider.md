@@ -53,8 +53,8 @@ use with the USB OTG MVP (roadmap goal 5).
 
 ## The rescue place
 
-- A second root, "Rescue: TITLE", behind the disk's own, only while the user has it on in our app. It can be on only for an open disk of
-  which damage is known or not everything could be read. It goes when the disk is closed or unplugged and is never kept.
+- A second root, "Rescue: TITLE", behind the disk's own, only while the user has it on in our app. It can be put on only for an open disk of
+  which a file is known to be damaged or was not read. It then stays until the user ends it, or the disk is closed or unplugged, and is never kept.
 - Its root id is `UUID:zeroes`, its document ids `UUID:zeroes:NAMED:subvol:inum`: `zeroes` is how a file is rescued, NAMED (`folder`,
   `whole`, `incomplete`) as what the document was listed, which decides how it is read. No id of one place is found in, or a
   child in, the other. While the place is off its ids throw `FileNotFoundException`. The disk's own root refuses what it refused before.
@@ -92,7 +92,8 @@ use with the USB OTG MVP (roadmap goal 5).
   logged; the other entries are listed, also those behind a part of the folder that cannot be read. The listing fails only if nothing of the
   folder can be read, or if the whole device fails.
 - A listing carries a warning (`EXTRA_ERROR` in the cursor's extras) if entries of the folder were left out, and in every folder if the
-  disk's metadata is damaged or could not be read whole. It says *damaged* only of damage, else that something could not be read. How many
+  disk's metadata is damaged or could not be read whole, or the disk says of itself that it was damaged. It says *damaged* only of damage,
+  else that something could not be read, and that files may be missing only if a list of names or files is concerned. How many
   entries were left out it says only if each of them would be shown. Damage only in the data of files gives no warning in folders; a sound
   disk gives none anywhere; the rescue place has its own above each folder. No other app is told more while it copies a folder.
 - When the disk is known to be worse than was told, the provider notifies the roots URI and, for the open folders, the URI set on each
@@ -128,6 +129,7 @@ anew and its bytes match the manifest. What has run is in [works](../works.md).
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-29 | nine messages say what happened (owner, 2026-12-29) | *The rescue place*: when it can be put on, and that it stays; *Failure*: what the warning on a listing says |
 | 2026-12-29 | files that cannot be verified open, and it is said once (owner, 2026-12-29) | *Failure*: `Unverified` is no refusal any more, the option is gone; *The rescue place*: no `STEM.unverified.EXT` |
 | 2026-12-25 | a notification leads to the warning (owner, 2026-12-24; plan-damage D9) | *Failure*: a refused file |
 | 2026-12-25 | rescue on request, `NAME.incomplete` (owner, 2026-12-23, R4 and R6; plan-damage D8) | *The rescue place* (new); *Roots*, *Failure*: what it changes there |
