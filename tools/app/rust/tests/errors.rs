@@ -389,9 +389,10 @@ fn check_folder() {
                 assert!(table.rows.len() < all, "{place}: nothing missing");
                 assert!(!table.rows.is_empty(), "{place}: no error, and no entry");
                 let warning = table.warning.expect("a warning");
-                // That files may be missing is said once.
+                // That files may be missing is said once. The read that failed before was one of the index too.
                 let of_folder = warning.starts_with(&texts::left_out(None, true));
-                let of_disk = texts::index_damaged(false, !of_folder);
+                let damaged = texts::index_damaged(false, !of_folder);
+                let of_disk = format!("{damaged} {}", texts::part_unread(false));
                 assert!(warning.ends_with(&of_disk), "{warning}");
                 in_part += usize::from(of_folder);
             }
