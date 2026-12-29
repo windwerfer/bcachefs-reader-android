@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! bcachefs in a partition (plan-partitions, P2): the disks that scripts/make-partitioned-image.py made of the smoke
-//! image, as USB sticks of 512- and 4096-byte blocks. Each opens by itself with the right tree, which is that of the
-//! smoke image opened as a whole disk; the engine reads nothing outside the partition; and a stick pulled out is
-//! gone. Ignored unless run with `--ignored`, as it needs the images: scripts/host-smoke.sh makes them and runs this
+//! bcachefs in a partition (plan-partitions, P2 and P3): the disks that scripts/make-partitioned-image.py made of the
+//! smoke image, as USB sticks of 512- and 4096-byte blocks. Each opens by itself with the right tree, which is that of
+//! the smoke image opened as a whole disk; the engine reads nothing outside the partition; and a stick pulled out is
+//! gone. Of a stick with several filesystems each is a disk of its own, and all end together. Ignored unless run with `--ignored`, as it needs the images: scripts/host-smoke.sh makes them and runs this
 //! with `ABFS_APP_IMAGES` set to their directory.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use abfs_app::api;
 use abfs_app::error::Kind;
 use abfs_app::report::Form;
 use abfs_app::rows::Value;
-use abfs_app::state::Access;
+use abfs_app::state::{Access, Disk, Failure, Snapshot};
 use abfs_block_source::FileSource;
 use abfs_block_source::usb::disk::UsbDisk;
 use abfs_block_source::usb::scsi::{Command, OP_READ_10};
 use abfs_usb_sim::{Event, Fault, SimHandle, UsbSim, When};
-use bcachefs_kernel::os::block_source::{Aligned, BlockSource, SourceError};
+use bcachefs_kernel::os::block_source::{Aligned, BlockSource, IoCause, SourceError};
 
 mod disks;
 
@@ -33,6 +35,12 @@ const LOOKS_MAX: usize = 42;
 struct Recording {
     below: Arc<dyn BlockSource>,
     reads: Mutex<Vec<Range<u64>>>,
+    /// After so many reads it is gone.
+    gone_after: AtomicUsize,
+    /// Whether there was news for Java at the first read after that; it is taken then.
+    news_before: OnceLock<bool>,
+    /// A read of these fails: a bad place on the disk.
+    bad: Option<Range<u64>>,
 }
 
 impl BlockSource for Recording {
@@ -46,14 +54,36 @@ impl BlockSource for Recording {
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
         let read = offset..offset + buf.len() as u64;
-        self.reads.lock().unwrap().push(read);
+        let number = {
+            let mut reads = self.reads.lock().unwrap();
+            reads.push(read.clone());
+            reads.len()
+        };
+        if number > self.gone_after.load(Ordering::Relaxed) {
+            let take = || api::wait_for_worse(Some(Duration::ZERO));
+            self.news_before.get_or_init(take);
+            return Err(SourceError::Gone);
+        }
+        let is_hit = |bad: &Range<u64>| bad.start < read.end && read.start < bad.end;
+        if self.bad.as_ref().is_some_and(is_hit) {
+            return Err(SourceError::Io(IoCause::Os(5)));
+        }
         self.below.read_at(offset, buf)
     }
 }
 
 fn recording(below: Arc<dyn BlockSource>) -> Arc<Recording> {
-    let reads = Mutex::default();
-    Arc::new(Recording { below, reads })
+    failing(below, None)
+}
+
+fn failing(below: Arc<dyn BlockSource>, bad: Option<Range<u64>>) -> Arc<Recording> {
+    Arc::new(Recording {
+        below,
+        reads: Mutex::default(),
+        gone_after: AtomicUsize::new(usize::MAX),
+        news_before: OnceLock::new(),
+        bad,
+    })
 }
 
 fn stick(kind: &str, block: u32) -> (Arc<Recording>, SimHandle) {
@@ -173,19 +203,222 @@ fn check(kind: &str, (number, start, size): (u32, u64, u64), want: &Tree) {
     }
 }
 
-#[test]
-#[ignore = "needs the images of scripts/make-partitioned-image.py; scripts/host-smoke.sh runs it"]
-fn a_bcachefs_in_a_partition_opens_as_on_a_whole_disk() {
-    let image = Arc::new(FileSource::open(&images().join("smoke/smoke.img")).unwrap());
+/// The image @name below the images.
+fn file(name: &str) -> Arc<FileSource> {
+    Arc::new(FileSource::open(&images().join(name)).unwrap())
+}
+
+/// The tree of the image @name, opened as a whole disk; its size.
+fn whole(name: &str) -> (Tree, u64) {
+    let image = file(name);
     let size = image.size();
     let root = api::open_source(named(image), "whole".into()).unwrap();
     assert_eq!(api::snapshot().disks[0].partition, None);
-    let want = tree(&root);
+    let tree = tree(&root);
     api::close(root).unwrap();
+    (tree, size)
+}
+
+/// The partitions that did not open, and why.
+fn failures(snapshot: &Snapshot) -> Vec<(Option<u32>, String)> {
+    let failures = snapshot.failures.iter().map(|failure| match failure {
+        Failure::Disk(Disk {
+            partition,
+            access: Access::CannotOpen(why),
+            ..
+        }) => (*partition, why.clone()),
+        Failure::Other { why, partition, .. } => (*partition, why.clone()),
+        Failure::Disk(disk) => panic!("{disk:?}"),
+    });
+    failures.collect()
+}
+
+fn numbers(snapshot: &Snapshot) -> Vec<Option<u32>> {
+    snapshot.disks.iter().map(|disk| disk.partition).collect()
+}
+
+/// A file of the disk @root, opened.
+fn a_file(root: &str) -> api::Opened {
+    let rows = api::children(format!("{root}:1:4096"), Some(columns())).unwrap();
+    let mut files = rows
+        .rows
+        .iter()
+        .filter(|row| text(&row[1]) == "large-5m.bin");
+    api::open(text(&files.next().unwrap()[0]), "r").unwrap()
+}
+
+/// Nothing is left of the stick @source, which is free.
+fn check_free(source: &Arc<Recording>, what: &str) {
+    assert_eq!(api::snapshot().disks, [], "{what}");
+    assert_eq!(api::roots(None).unwrap().rows.len(), 0, "{what}");
+    assert_eq!(Arc::strong_count(source), 1, "{what}: still held");
+}
+
+/// The stick gpt-two: the smoke image, another one, and a copy of the smoke image.
+fn check_two(block: u32, wants: [&Tree; 2], size: u64) {
+    let what = format!("gpt-two-{block}");
+    let (source, handle) = stick("gpt-two", block);
+    let first = api::open_source(named(source.clone()), "usb:sim".into()).unwrap();
+    let snapshot = api::snapshot();
+    assert_eq!(numbers(&snapshot), [Some(1), Some(2)], "{what}");
+    assert_eq!(snapshot.disks[0].root_id, first, "{what}");
+    let roots: Vec<String> = snapshot.disks.iter().map(|d| d.root_id.clone()).collect();
+    for disk in &snapshot.disks {
+        assert_eq!((&disk.access, disk.size), (&Access::Open, size), "{what}");
+        assert_eq!(disk.remarks, [], "{what}");
+    }
+    let copy = format!("{first}: a filesystem of this UUID is open already");
+    assert_eq!(failures(&snapshot), [(Some(3), copy)], "{what}");
+    let summaries = api::roots(Some(vec!["root_id".into(), "summary".into()])).unwrap();
+    let place = |number| Value::Str(format!("usb:sim, partition {number}"));
+    let rows = [1, 2].map(|n| vec![Value::Str(roots[n - 1].clone()), place(n)]);
+    assert_eq!(summaries.rows, rows, "{what}");
+
+    // Each reads its own partition only, also while the other one is read.
+    source.reads.lock().unwrap().clear();
+    for (at, want) in wants.into_iter().enumerate() {
+        assert!(tree(&roots[at]) == *want, "{what}: another tree in {at}");
+        let reads = std::mem::take(&mut *source.reads.lock().unwrap());
+        let start = MIB + at as u64 * size;
+        let is_inside = |read: &Range<u64>| read.start >= start && read.end <= start + size;
+        assert!(!reads.is_empty() && reads.iter().all(is_inside), "{what}");
+    }
+    let files = [0, 1].map(|at| a_file(&roots[at]));
+    let mut data = [Vec::new(), Vec::new()];
+    while data[0].len() < 1 << 20 {
+        for (file, data) in std::iter::zip(&files, &mut data) {
+            data.extend(api::read(file.handle, data.len() as u64, 64 << 10).unwrap());
+        }
+    }
+    for (data, want) in std::iter::zip(&data, wants) {
+        let whole = want["/large-5m.bin"].as_ref().unwrap();
+        assert!(whole.starts_with(data), "{what}: other bytes");
+    }
+
+    // One close, by either of them, ends both; what is open of them ends with it.
+    api::close(roots[usize::from(block == 4096)].clone()).unwrap();
+    check_free(&source, &what);
+    for file in &files {
+        let e = api::read(file.handle, 0, 1).unwrap_err();
+        assert_eq!(e.kind, Kind::Gone, "{what}: {e}");
+    }
+    assert_eq!(api::close(first).unwrap_err().kind, Kind::NotFound);
+
+    // Pulled out while a file of the first one is read: both are gone, and the other one is not read for it.
+    let first = api::open_source(named(source.clone()), "usb:sim".into()).unwrap();
+    let files = [0, 1].map(|at| a_file(&roots[at]));
+    let is_read_10 = |c: &&Command| matches!(c, Command::Read10 { .. });
+    let next = handle.commands().iter().filter(is_read_10).count();
+    handle.schedule(When::Op(OP_READ_10, next as u64), Fault::Gone);
+    api::read(files[0].handle, 0, 4096).expect_err("pulled out");
+    let commands = handle.commands().len();
+    let disks = api::snapshot().disks;
+    assert_eq!(disks.len(), 2, "{what}");
+    let is_gone = |disk: &Disk| matches!(disk.access, Access::Gone(_));
+    assert!(disks.iter().all(is_gone), "{what}: {disks:?}");
+    assert_eq!(api::roots(None).unwrap().rows.len(), 0, "{what}");
+    let e = api::read(files[1].handle, 0, 4096).expect_err("pulled out");
+    assert_eq!(e.kind, Kind::Gone, "{what}: {e}");
+    assert_eq!(handle.commands().len(), commands, "{what}: asked again");
+    api::close(first).unwrap();
+    check_free(&source, &what);
+    let is_wrong = |e: &Event| matches!(e, Event::Refused(_) | Event::OutOfStep);
+    assert!(!handle.events().iter().any(is_wrong), "{what}");
+    println!("partitions: {what}: ok: two disks and a copy");
+}
+
+/// Pulled out at each read of the open of the second filesystem and of the third: none stays open.
+fn check_pulled_in_the_open(block: u32) {
+    let below: Arc<dyn BlockSource> = file(&format!("partitions/gpt-two-{block}.img"));
+    let open = |source: &Arc<Recording>| {
+        let dev = named(source.clone());
+        api::open_source(dev, "usb:pulled".into())
+    };
+    let source = recording(below.clone());
+    let root = open(&source).unwrap();
+    let reads = source.reads.lock().unwrap().clone();
+    api::close(root).unwrap();
+    let size = (below.size() - 2 * MIB) / 3;
+    let is_in =
+        |n: u64| move |r: &Range<u64>| (MIB + n * size..MIB + (n + 1) * size).contains(&r.start);
+    let last_of_first = reads.iter().rposition(is_in(0)).unwrap();
+    let last = reads.iter().rposition(is_in(2)).unwrap();
+    assert!(last > last_of_first + 2, "{reads:?}");
+    for after in last_of_first + 1..=last {
+        let source = recording(below.clone());
+        source.gone_after.store(after, Ordering::Relaxed);
+        let what = format!("gone after {after} reads");
+        let e = open(&source).expect_err(&what);
+        assert_eq!(e.kind, Kind::Gone, "{what}: {e}");
+        check_free(&source, &what);
+        let failures = failures(&api::snapshot());
+        assert_eq!(failures.len(), 1, "{what}: {failures:?}");
+        // The first root was told, and then that it goes.
+        assert_eq!(source.news_before.get(), Some(&true), "{what}");
+        assert!(api::wait_for_worse(Some(Duration::ZERO)), "{what}");
+    }
+    println!(
+        "partitions: pulled-{block}: ok: {} places in the open of the second and the third",
+        last - last_of_first
+    );
+}
+
+/// A bad place in the first filesystem, at its superblocks or behind them, keeps the second one from nothing.
+fn check_damaged_first(block: u32, want: &Tree, size: u64) {
+    let below: Arc<dyn BlockSource> = file(&format!("partitions/gpt-two-{block}.img"));
+    const LOOKED_AT: u64 = 8192;
+    for from in [LOOKED_AT, MIB] {
+        let source = failing(below.clone(), Some(MIB + from..MIB + size));
+        let root = api::open_source(named(source.clone()), "usb:damaged".into()).unwrap();
+        let snapshot = api::snapshot();
+        // The copy of the first one is open now.
+        assert_eq!(numbers(&snapshot), [Some(2), Some(3)], "{from}");
+        let failures = failures(&snapshot);
+        assert_eq!(failures.len(), 1, "{from}: {failures:?}");
+        assert_eq!(failures[0].0, Some(1), "{from}: {failures:?}");
+        assert!(tree(&root) == *want, "{from}: another tree");
+        // Its failure is told as long as the others are open, whatever another stick does.
+        let other = named(file("smoke/smoke.img"));
+        api::open_source(other, "usb:other".into()).expect_err("open already");
+        assert_eq!(api::snapshot().failures.len(), 2, "{from}");
+        api::close(root).unwrap();
+        check_free(&source, "damaged");
+    }
+    println!("partitions: damaged-{block}: ok: the first does not open, the others do");
+}
+
+/// The second one is encrypted: it is there, locked, and the first one opens.
+fn check_locked(block: u32, want: &Tree) {
+    let (source, _) = stick("gpt-locked", block);
+    let root = api::open_source(named(source.clone()), "usb:locked".into()).unwrap();
+    let snapshot = api::snapshot();
+    let access: Vec<_> = snapshot.disks.iter().map(|d| d.access.clone()).collect();
+    assert_eq!(access, [Access::Open, Access::Locked]);
+    assert_eq!(failures(&snapshot).len(), 1, "the copy");
+    assert!(tree(&root) == *want, "another tree");
+    api::close(root).unwrap();
+    check_free(&source, "locked");
+    println!("partitions: gpt-locked-{block}: ok: the first is open, the second locked");
+}
+
+#[test]
+#[ignore = "needs the images of scripts/make-partitioned-image.py; scripts/host-smoke.sh runs it"]
+fn a_bcachefs_in_a_partition_opens_as_on_a_whole_disk() {
+    let (want, size) = whole("smoke/smoke.img");
     assert!(want.len() > 10, "{:?}", want.keys());
 
     check("gpt-one", (2, 2 * MIB, size), &want);
     check("mbr-one", (1, MIB, size), &want);
     check("mbr-old-super", (1, MIB, size), &want);
+
+    let (second, second_size) = whole("partitions/compressed/compressed.img");
+    assert!(second != want && second_size == size);
+    assert!(second == whole("compressed/compressed.img").0);
+    for block in [512, 4096] {
+        check_two(block, [&want, &second], size);
+        check_pulled_in_the_open(block);
+        check_damaged_first(block, &second, size);
+        check_locked(block, &want);
+    }
     println!("partitions: passed");
 }

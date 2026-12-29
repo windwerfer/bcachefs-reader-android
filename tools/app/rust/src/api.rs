@@ -1307,9 +1307,16 @@ mod tests {
         let (first, remarks) = told(&[]);
         assert_eq!(first.unwrap_err().msg, "usb:told, partition 1: why");
         assert_eq!(remarks, [2, 1]);
+        let is_logged = || {
+            let report = report(Form::Full);
+            [1, 2, 3].map(|n| report.contains(&format!("usb:told, partition {n}: why")))
+        };
+        // The one that is given back is logged by who gets it.
+        assert_eq!(is_logged(), [false, true, true]);
         let (first, remarks) = told(&["a", "b"]);
         assert_eq!(first.as_deref(), Ok("a"));
         assert_eq!(remarks, [1, 1]);
+        assert_eq!(is_logged(), [true; 3]);
     }
 
     #[test]

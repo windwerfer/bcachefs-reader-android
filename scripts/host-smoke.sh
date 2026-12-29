@@ -331,9 +331,11 @@ else
   problem "app: the provider's calls on the images failed (log $APP_LOG)"
 fi
 
-# bcachefs in a partition (plan-partitions, P2; tools/app/rust/tests/partitions.rs): the smoke image in a GPT
+# bcachefs in a partition (plan-partitions, P2 and P3; tools/app/rust/tests/partitions.rs): the smoke image in a GPT
 # and in an MBR, as USB sticks of 512- and 4096-byte blocks, opens by itself with the tree of the whole-disk image,
-# also beside the older superblock of the compressed image on the whole disk; no read is outside the partition.
+# also beside the older superblock of the compressed image on the whole disk; no read is outside the partition. With
+# another one and a copy of it on the same stick each opens but the copy, and all end together; also if the first
+# one is damaged or the second one encrypted.
 PARTITIONS=$ABFS/images/partitions
 make_partitioned_images "$PARTITIONS" "$IMG" "$ABFS/images/compressed/compressed.img"
 # What is no regular file, and a DISK that exists, are refused: a device is never opened for writing.
