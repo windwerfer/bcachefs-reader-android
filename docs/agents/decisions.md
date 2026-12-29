@@ -6,6 +6,23 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-29: nine messages say what happened, and only when it matters
+
+Owner decision (Thomas, 2026-12-29), after a look at all messages of the app. "Index" is the disk's index of files.
+
+1. A damaged index: "Part of the disk's index is damaged." It ends "..., and files may be missing." if a folder's list or the list of files is affected.
+2. An unread part: "Part of this disk could not be read.", with the same ending in the same case.
+3. A folder with a damaged list: "Part of this folder's list is damaged, and files may be missing."
+4. "This stick was not removed safely." is no longer said by itself; only if something was really lost: "The last changes were cut off and are lost."
+5. The advice to copy the files first comes only if the index is damaged.
+6. Damage recorded earlier: "Damage was recorded on this disk earlier. Nothing wrong was found so far."
+7. No damage recorded: nothing is said.
+8. "A check is due" is left out, unless something really cannot be read.
+9. A partition table newer than the bcachefs: "This stick was partitioned after this bcachefs was made. Parts of it may have been overwritten."
+
+With it: "Rescue damaged files" is offered only when there are damaged or unread files, and about an earlier state of a disk the app says "was damaged".
+Not done: guessing from a file's contents whether it is damaged. Healthy files can look the same, and it would be a suspicion, not something that happened.
+
 ## 2026-12-29: files that cannot be verified open, and it is said once
 
 Owner decision (Thomas, 2026-12-29), for all three readers; it replaces "An option 'Open unverified files too'" (2026-12-23) and "unverified files open only when the user has allowed it" (2026-12-24).
