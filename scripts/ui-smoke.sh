@@ -639,7 +639,10 @@ check_h() {
   # Time to be written.
   sleep 2
   stop_app && to_settings || return 1
-  is_chosen "${T[DARK]}" && is dark 1 || { problem "the dark look was chosen, and is not after a new start"; return 1; }
+  if ! { is_chosen "${T[DARK]}" && is dark 1; }; then
+    problem "the dark look was chosen, and is not after a new start"
+    return 1
+  fi
   picture h-dark-again && press "${T[AS_THE_SYSTEM]}" &&
     wait_screen "the look of the system" is_chosen "${T[AS_THE_SYSTEM]}" || return 1
   sleep 2
