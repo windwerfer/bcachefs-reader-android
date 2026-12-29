@@ -6,6 +6,11 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-29: up to 100 more lines of Java for the partitions
+
+Owner decision (Thomas, 2026-12-29): the Java part must not get bloated, but as long as the partition work, the quiet app at a plug-in (G41) included, adds no more than 100 lines to the 1072 of today,
+nobody has to ask first. It replaces "about 6 lines" for P5. Beyond that: ask. The keyboard for the log's search box is not part of it.
+
 ## 2026-12-29: a log in the app, after the partitions
 
 Owner decision (Thomas, 2026-12-29). On Linux the user finds bcachefs's own messages in the system's log; on Android nobody gets there without adb. So the app shows its log, which it keeps in memory already
