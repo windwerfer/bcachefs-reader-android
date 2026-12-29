@@ -47,8 +47,8 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 ## Questions to the owner
 1. The texts of D5 and D8 (`tools/ui/src/texts.rs`): are they right? To be looked at with the owner in the tablet run.
 2. D9: the notification for a refused file without a sound? Recommended: yes; built so.
-3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream; a trial of the engine in a process of its own, after the partitions.
-   Decided that day (decisions.md), not built: files that cannot be verified open and are listed once. First a list of all our messages for the owner, also the one about files without checksums, if there is one.
+3. Asked on 2026-12-29, not answered yet: 0021 as the next report upstream; the list of our messages (given to the owner in the chat that day; from `tools/ui/src/texts.rs`).
+   **First, before the partitions go on (owner, 2026-12-29):** wording and behaviour together, by decisions.md: files that cannot be verified open and are listed once. The trial of the engine in a process of its own: after the partitions.
 
 Before the languages (English, German, Spanish) or the screen reader are built: tell the owner the approximate lines of code.
 
