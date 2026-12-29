@@ -346,13 +346,16 @@ fn of_partitions(numbers: &[u32], one: &str, many: &str) -> Option<String> {
     Some(many.replace('#', &format!("{} and {last}", others.join(", "))))
 }
 
-/// Of a disk of which another partition is opened.
-pub fn others_with_bcachefs(numbers: &[u32]) -> Option<String> {
-    of_partitions(
+/// Of a disk of which the first @opened partitions with bcachefs are opened, of the others.
+pub fn others_with_bcachefs(numbers: &[u32], opened: usize) -> Option<String> {
+    let others = of_partitions(
         numbers,
-        "Partition # has bcachefs too. This version opens only the first one.",
-        "Partitions # have bcachefs too. This version opens only the first one.",
-    )
+        "Partition # has bcachefs too.",
+        "Partitions # have bcachefs too.",
+    )?;
+    Some(format!(
+        "{others} This version opens only the first {opened} on a stick."
+    ))
 }
 
 pub fn partitions_past_the_stick(numbers: &[u32]) -> Option<String> {
@@ -518,9 +521,9 @@ mod tests {
         let is = |text: Option<String>| text.expect("a sentence");
         for (text, one, several) in [
             (
-                others_with_bcachefs as fn(&[u32]) -> Option<String>,
-                "Partition 2 has bcachefs too. This version opens only the first one.",
-                "Partitions 2, 3 and 5 have bcachefs too. This version opens only the first one.",
+                (|numbers| others_with_bcachefs(numbers, 4)) as fn(&[u32]) -> Option<String>,
+                "Partition 2 has bcachefs too. This version opens only the first 4 on a stick.",
+                "Partitions 2, 3 and 5 have bcachefs too. This version opens only the first 4 on a stick.",
             ),
             (
                 partitions_past_the_stick,

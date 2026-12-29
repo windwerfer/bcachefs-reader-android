@@ -325,11 +325,13 @@ Withdrawn: it concerned tooling outside this repository.
 - Was: only the smoke app existed; the [documents-provider](contracts/documents-provider.md)
   contract had no code and no check. Related: G21 (one owner of the work; protected entry points).
 
-## G27: bcachefs in a partition: only the first one, and only on a stick that Android leaves alone
-- **Status:** partly closed 2026-12-28 (steps P1 and P2 of [plan-partitions](agents/plan-partitions.md)); not seen on a device yet.
+## G27: bcachefs in a partition: only on a stick that Android leaves alone
+- **Status:** partly closed 2026-12-29 (steps P1 to P3 of [plan-partitions](agents/plan-partitions.md)); not seen on a device yet.
 - A stick with an MBR or a GPT that Android does not open, with bcachefs in a partition, opens by itself, read-only. What is
   wrong with the table or a partition is said ([block-source](contracts/block-source.md), *A partition*).
-- **Open:** of several bcachefs partitions only the first is opened, the others are named (P3); a stick on which Android opens
+  Of several each is a disk of its own, up to 4; further ones are named. The engine's memory for each open filesystem is not
+  measured on a device; up to 64 MiB of it can be the journal, while it opens (`WHOLE_JOURNAL_MAX`, `tools/fs-read`).
+- **Open:** a stick on which Android opens
   something stays with Android (P5, P6); partitions inside an extended one are not looked for (P7); more than 16 are not looked at.
 - **Open:** a bcachefs that was on the whole disk before, under a newer table without bcachefs, is still opened as the whole
   disk, as before P2: a user may have lost it by partitioning the stick. The screen says that the table is newer and that what is shown may

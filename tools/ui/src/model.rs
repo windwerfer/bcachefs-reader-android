@@ -20,8 +20,8 @@ pub struct Shown {
     pub disks: Vec<Disk>,
     /// Whether none is connected or being opened.
     pub idle: bool,
-    /// Why the last open failed, if that was no disk of [`Shown::disks`].
-    pub failure: Option<Failure>,
+    /// The opens that failed and are of no disk of [`Shown::disks`].
+    pub failures: Vec<Failure>,
     /// The USB disks that are plugged in and not ours.
     pub sticks: Vec<Stick>,
     /// The page of the list that [`crate::Screens::wanted`] names; None if it is no longer kept.
@@ -72,8 +72,8 @@ pub struct Line {
 /// A disk with bcachefs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
-    /// Its root's id and the number of its list, if it has one: no other of [`Shown::disks`] has
-    /// both, though an earlier state of a disk has the same id.
+    /// Its place and the number of its list, if it has one: no other of [`Shown::disks`] has both,
+    /// though an earlier state of a disk can have the same place, and a copy the same list.
     pub key: (String, Option<u64>),
     pub name: String,
     /// Its UUID and the device it is on.

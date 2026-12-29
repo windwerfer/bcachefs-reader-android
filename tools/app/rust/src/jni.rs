@@ -316,7 +316,7 @@ fn cursor_or_throw(env: &Env, table: Result<Table>, t: Throw) -> jobject {
 
 /// `UsbVolumes.open(int fd, String device): String`: the USB mass-storage device open on @fd
 /// (the `UsbDeviceConnection`'s; Java keeps it and closes it after `close`), named by @device
-/// (`UsbDevice.getDeviceName`), opened and registered; its root id. Throws `IOException`.
+/// (`UsbDevice.getDeviceName`), opened and registered; the root id of its first filesystem. Throws `IOException`.
 ///
 /// # Safety
 /// Called by the JVM only: @env is the calling thread's JNIEnv, with no exception pending; @fd is
@@ -354,7 +354,7 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolume
     }
 }
 
-/// `UsbVolumes.close(String rootId)`: the volume closed and its root removed. Throws
+/// `UsbVolumes.close(String rootId)`: all volumes of its device closed and their roots removed. Throws
 /// `IOException` if no volume has that root.
 ///
 /// # Safety

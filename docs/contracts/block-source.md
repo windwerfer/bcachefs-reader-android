@@ -1,6 +1,6 @@
 # Block-source contract
 
-> **Status:** draft · **Last updated:** 2026-12-28
+> **Status:** draft · **Last updated:** 2026-12-29
 
 A block source is where the engine's bytes come from. There are three:
 
@@ -56,6 +56,8 @@ Rules:
 - **Which partition:** one that is all on the disk, in whole blocks, overlaps no other and is not extended.
 - **Never a guess:** a usable partition with bcachefs comes before a bcachefs on the whole disk, except from a table that
   may be old: then neither is opened. If the only partitions with bcachefs cannot be used, the whole disk is not opened instead.
+- **Several with bcachefs:** the first 4 are opened, each through a window of its own; the engine's calls for one know nothing
+  of the others. All windows share the one source of the disk, which is free after the last of them.
 - **Before the engine starts** a limited number of reads finds this out: at most 16 partitions, only their starts.
 
 ## Read-only
@@ -121,12 +123,14 @@ A source's constructor and its *read at* return a `Result`. The error says which
   `Aligned<UsbDisk<UsbSim>>` at 512 and 4096 bytes, only allow-listed commands, gone mid-walk a
   clean error, a walk with recoveries (`scripts/host-smoke.sh`).
 - A partition: the smoke image inside an MBR and a GPT, the same tree as from the whole disk, and no read outside the
-  partition while it is read (`tools/app/rust/tests/partitions.rs`, in `scripts/host-smoke.sh`); each rule: unit tests.
+  partition while it is read; two filesystems and a copy on one stick, closed and pulled out together
+  (`tools/app/rust/tests/partitions.rs`, in `scripts/host-smoke.sh`); each rule: unit tests.
 
 ## Revision history
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-29 | the owner's approval of plan-partitions (P3) | *A partition*: several on one disk |
 | 2026-12-28 | the owner's approval of plan-partitions (section 4) | The window as third source; *A partition*: which tables and partitions are used |
 | 2026-12-28 | the Java and the contracts for the rule about sticks (owner, 2026-12-28) | Read-only layer 5: who has the interface is asked before it is claimed |
 | 2026-12-28 | none: the brief (names) | Read-only layer 5: a disk that is not ours is given back to the kernel's driver (factual) |

@@ -262,16 +262,16 @@ fn check_open(kind: &str) {
         let (e, state) = match api::open_source(dev, "errors".into()) {
             Err(e) => {
                 // One that could not even read its superblock says nothing of the disk.
-                let Some(Failure::Disk(disk)) = api::snapshot().failure else {
+                let Some(Failure::Disk(disk)) = api::snapshot().failures.pop() else {
                     panic!("{what}: {e}");
                 };
                 assert!(matches!(disk.access, Access::CannotOpen(_)), "{what}");
                 // Without its list, which has what earlier opens of this image met.
                 let alone = Snapshot {
-                    failure: Some(Failure::Disk(Disk {
+                    failures: vec![Failure::Disk(Disk {
                         listed: None,
                         ..disk.clone()
-                    })),
+                    })],
                     ..Snapshot::default()
                 };
                 let shown = alone.text();
@@ -337,7 +337,7 @@ fn check_open_fails(kind: &str) {
                 }
             };
             assert_eq!((e.kind, e.cause), (is, cause), "{kind}: read {n}: {e}");
-            match api::snapshot().failure {
+            match api::snapshot().failures.pop() {
                 Some(Failure::Disk(disk)) => {
                     assert_eq!(disk.state, DiskState::Unread, "{kind}: read {n}: {e}");
                     after += 1;

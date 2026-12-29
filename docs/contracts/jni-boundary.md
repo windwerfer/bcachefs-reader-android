@@ -45,11 +45,11 @@ Nothing else crosses: no raw pointers, no callbacks into Java from engine thread
 | Java (`io.github.windwerfer.bcachefsreader.`) | What | Throws |
 |---|---|---|
 | `UsbVolumes.filesDir(path)` | right after the library is loaded, before any call that could open a file: the kept settings are read | nothing: logged, the settings are the defaults |
-| `UsbVolumes.open(fd, device)` | open the USB disk, register its filesystem; its root id. A disk that Android or another app uses, or may be using, is left alone, and the screen says why | `IOException` |
-| `UsbVolumes.close(rootId)` | close it, remove its root | `IOException` |
+| `UsbVolumes.open(fd, device)` | open the USB disk, register its filesystem, or up to 4 in its partitions; the root id of the first that opened. It throws only if none did. A disk that Android or another app uses, or may be using, is left alone, and the screen says why | `IOException` |
+| `UsbVolumes.close(rootId)` | close it and all others of the same device, remove their roots; then Java closes the connection | `IOException` |
 | `UsbVolumes.notOpened(device, allowed)` | why a plugged-in device is not open | nothing |
 | `UsbVolumes.waiting(devices, opened)` | the devices that the user has not allowed, at each start of the app, plug-in, unplug and refusal, and when the app is the front window again; Java asks him only for one that `DiskService.notice` names | nothing: logged |
-| `UsbVolumes.worse()` | waits until a disk is known to be worse than was told, or its rescue place comes, goes or shows other files; then Java notifies the roots and the open folders. False: it cannot wait | nothing: logged |
+| `UsbVolumes.worse()` | waits until a disk is known to be worse than was told, or one of several on a stick is open while the next one opens, or its rescue place comes, goes or shows other files; then Java notifies the roots and the open folders. False: it cannot wait | nothing: logged |
 | `DiskService.notice()` | waits until a notification is to be shown, changed or removed, or a stick left to Android can be opened, or the user asked for one, which is only while the app is on the screen, or the app is to be offered at each plug-in or no more; Java does that before it asks again, but the question for a stick, which it only posts to the main thread; it opens only that device, only if it is allowed already. Null: it cannot wait | nothing: logged |
 | `DiskService.front(inFront)` | whether the activity is on the screen: then a refused file has no notification, and that of the disks is given again | nothing: logged |
 | `DiskService.answered()` | the user answered the question for notifications: it does not come again | nothing: logged |
@@ -124,9 +124,9 @@ check the screen's calls below JNI, without OpenGL. The JNI layer itself runs on
 ([works](../works.md#provider-smoke-test)).
 
 ## Revision history
-
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-29 | the owner's approval of plan-partitions (P3) | *The calls*: `UsbVolumes.open`, `close` and `worse` with several filesystems on a stick; no new call |
 | 2026-12-29 | the app is quiet at a plug-in (owner, 2026-12-28), with up to 100 more lines of Java (owner, 2026-12-29) | *What crosses*, *The calls*: `UsbVolumes.waiting`; `DiskService.notice` also gives `ask`, which Java only posts to the main thread, and `offer` |
 | 2026-12-29 | files that cannot be verified open (owner, 2026-12-29) | *Errors*: `Unverified` is no kind of a refused file any more |
 | 2026-12-28 | the app's package name (owner, 2026-12-28) | factual: *The calls*: the Java classes are in `io.github.windwerfer.bcachefsreader`; no call changed |

@@ -97,12 +97,12 @@ fn refused(source: Arc<dyn BlockSource>, kind: Kind, what: &str) -> String {
     let after = api::snapshot();
     assert!(after.disks.is_empty(), "{what}: {after:?}");
     // The useful part first, the device after it.
-    let Some(Failure::Other { why, device }) = after.failure else {
-        panic!("{what}: {:?}", after.failure);
+    let [Failure::Other { why, device, .. }] = &after.failures[..] else {
+        panic!("{what}: {:?}", after.failures);
     };
     assert_eq!(device, "stick", "{what}");
     assert!(
-        e.msg.ends_with(&why) && !why.starts_with("stick: "),
+        e.msg.ends_with(why) && !why.starts_with("stick: "),
         "{what}: {why}"
     );
     let shown = format!("Last failure: {why} (stick)");
@@ -221,7 +221,7 @@ fn a_disk_with_bcachefs_is_read_as_before() {
         (512, b"EFI PART"),
     ];
     let root = api::open_source(named(with(others)), "stick".into()).expect("bcachefs");
-    assert_eq!(api::snapshot().failure, None);
+    assert_eq!(api::snapshot().failures, []);
     api::close(root).unwrap();
 
     const LAYOUT: usize = 3584;

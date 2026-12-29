@@ -174,6 +174,8 @@ fn medium() -> SourceError {
 struct Chosen {
     dev: NamedSource,
     place: Place,
+    /// The further ones.
+    others: Vec<(NamedSource, Place)>,
 }
 
 /// What is chosen of @disk; @is_free as [`Looked::choose`] has it.
@@ -181,8 +183,15 @@ fn choose_if(disk: &Arc<Memory>, is_free: bool) -> Result<Chosen, Refused> {
     let source: Arc<dyn BlockSource> = Arc::clone(disk) as _;
     let name = c"usb:1".into();
     let looked = Looked::at(&**disk, "usb:1")?;
-    let chosen = looked.choose(NamedSource { name, source }, "usb:1", is_free);
-    chosen.map(|(dev, place, _)| Chosen { dev, place })
+    let chosen = looked.choose(NamedSource { name, source }, "usb:1", is_free)?;
+    let (dev, place, others) = match chosen {
+        super::Chosen::Whole(dev, place, _) => (dev, place, Vec::new()),
+        super::Chosen::Partitions(mut all) => {
+            let (dev, place) = all.remove(0);
+            (dev, place, all)
+        }
+    };
+    Ok(Chosen { dev, place, others })
 }
 
 fn choose(disk: Memory) -> Result<Chosen, Refused> {
@@ -270,7 +279,7 @@ fn a_disk_is_told_by_what_is_in_its_partitions() {
 }
 
 #[test]
-fn the_first_partition_with_bcachefs_is_opened_whatever_its_type() {
+fn a_partition_with_bcachefs_is_opened_whatever_its_type() {
     for sector in [512, 4096] {
         let gpt = |kind| with_gpt(sector, &[(LINUX, start_of(&EXT)), (kind, bcachefs())]);
         let mbr = |kind| with_mbr(sector, &[(0x83, start_of(&EXT)), (kind, bcachefs())]);
@@ -294,7 +303,7 @@ fn the_first_partition_with_bcachefs_is_opened_whatever_its_type() {
             let is = choose(disk).unwrap_or_else(|e| panic!("{e:?}"));
             assert_eq!(is.place.text(), "usb:1, partition 2");
             assert_eq!(is.dev.name.to_str(), Ok("usb:1, partition 2"));
-            assert_eq!(is.place.remarks, []);
+            assert_eq!((is.place.remarks, is.others.len()), (vec![], 0));
             // The partition alone is what the engine gets.
             let part = &is.dev.source;
             assert_eq!(part.size(), APART as u64);
@@ -312,18 +321,67 @@ fn the_first_partition_with_bcachefs_is_opened_whatever_its_type() {
 }
 
 #[test]
-fn the_other_partitions_with_bcachefs_are_named() {
-    let disk = with_gpt(
-        512,
-        &[
-            (LINUX, xfs()),
-            (LINUX, bcachefs()),
-            (LINUX, bcachefs()),
-            (BASIC_DATA, bcachefs()),
-        ],
+fn each_partition_with_bcachefs_is_a_source_of_its_own_up_to_a_limit() {
+    let all = |last: &[[u8; 16]]| {
+        let mut parts = vec![(LINUX, xfs()), (LINUX, bcachefs())];
+        parts.extend(last.iter().map(|kind| (*kind, bcachefs())));
+        choose(with_gpt(512, &parts)).unwrap_or_else(|e| panic!("{e:?}"))
+    };
+    for (last, opened, says) in [
+        (&[BASIC_DATA][..], 2, None),
+        (&[LINUX; 3], 4, None),
+        (
+            &[LINUX; 4],
+            4,
+            Some("Partition 6 has bcachefs too. This version opens only the first 4 on a stick."),
+        ),
+        (
+            &[LINUX; 5],
+            4,
+            Some(
+                "Partitions 6 and 7 have bcachefs too. This version opens only the first 4 on a stick.",
+            ),
+        ),
+    ] {
+        let is = all(last);
+        let remarks = Vec::from_iter(says.map(Remark::new));
+        let mut parts = vec![(is.dev, is.place)];
+        parts.extend(is.others);
+        assert_eq!(parts.len(), opened);
+        for (number, (dev, place)) in std::iter::zip(2.., parts) {
+            let name = format!("usb:1, partition {number}");
+            assert_eq!((place.text(), &place.remarks), (name.clone(), &remarks));
+            assert_eq!(dev.name.to_str(), Ok(name.as_str()));
+            assert_eq!(dev.source.size(), APART as u64);
+            let mut mark = [0; 16];
+            let read = dev.source.read_at(SUPERBLOCK as u64, &mut mark);
+            assert_eq!((read, mark), (Ok(()), BCHFS_MAGIC));
+        }
+    }
+}
+
+#[test]
+fn a_partition_that_is_not_opened_keeps_no_other_from_it() {
+    // One that is not all on the disk, one whose start cannot be read, and two that are right.
+    let kinds = || [(0x83, bcachefs()), (0x83, bcachefs()), (0x83, bcachefs())];
+    let mut disk = with_mbr(512, &kinds());
+    put_mbr_entry(
+        &mut disk.bytes,
+        1,
+        0x83,
+        6 * APART / 512,
+        2 * DISK_BYTES / 512,
     );
-    let others = "Partitions 3 and 4 have bcachefs too. This version opens only the first one.";
-    assert_eq!(chosen(disk), (Some(2), vec![Remark::new(others)]));
+    let is = choose(disk).unwrap_or_else(|e| panic!("{e:?}"));
+    let past = Remark::new("Partition 1 is not completely on this stick.");
+    assert_eq!((is.place.partition, is.others.len()), (Some(2), 1));
+    assert_eq!(is.others[0].1.remarks, [past]);
+    let disk = with_mbr(512, &kinds()).failing(2 * APART, medium());
+    let is = choose(disk).unwrap_or_else(|e| panic!("{e:?}"));
+    let numbers = (is.place.partition, is.others[0].1.partition);
+    assert_eq!(numbers, (Some(1), Some(3)));
+    let unread = Remark::new("The start of partition 2 could not be read.");
+    assert_eq!(is.place.remarks, [unread]);
 }
 
 #[test]

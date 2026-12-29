@@ -144,7 +144,7 @@ fn check_refused() {
         after.opening.is_empty() && after.disks.is_empty(),
         "{after:?}"
     );
-    let Some(Failure::Disk(disk)) = &after.failure else {
+    let [Failure::Disk(disk)] = &after.failures[..] else {
         panic!("{after:?}");
     };
     assert_eq!(disk.access, Access::CannotOpen(e.unnamed().to_string()));

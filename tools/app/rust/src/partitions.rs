@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! A disk with a partition table: what is in its partitions, which of them is opened, and what is said of the others
+//! A disk with a partition table: what is in its partitions, which of them are opened, and what is said of the others
 //! (docs/agents/plan-partitions.md, sections 1 to 3). A partition is known as bcachefs's by the marks in it, whatever
 //! type the table gives it; the type says who else may have the disk.
 
@@ -31,6 +31,10 @@ const EFI_MBR: u8 = 0xef;
 pub(crate) const EFI_SYSTEM: [u8; 16] = [
     0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b,
 ];
+
+/// The most filesystems of one disk that are opened: each may keep up to 64 MiB of its journal in memory
+/// (`WHOLE_JOURNAL_MAX` in tools/fs-read), beside what the engine keeps of its index.
+pub(crate) const OPENED_MAX: usize = 4;
 
 /// What a partition holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,8 +156,8 @@ enum Held {
 /// What of a disk with a table is opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Opened {
-    /// The partition of this number.
-    Partition(u32),
+    /// The first [`OPENED_MAX`] of [`Layout::usable`].
+    Partitions,
     /// A bcachefs on the whole disk, from before it got the table.
     Whole,
 }
@@ -300,10 +304,10 @@ impl Layout {
             Some(Held::ByTheWholeDisk) => &[texts::HELD_BY_THE_WHOLE_DISK],
         };
         all.extend(held.iter().map(|text| Remark::new(*text)));
-        if let Some(Opened::Partition(opened)) = opened {
-            let others = self.usable().map(|part| part.entry.number);
-            let others: Vec<u32> = others.filter(|number| *number != opened).collect();
-            all.extend(texts::others_with_bcachefs(&others).map(Remark::new));
+        if opened == Some(Opened::Partitions) {
+            let others = self.usable().skip(OPENED_MAX);
+            let others: Vec<u32> = others.map(|part| part.entry.number).collect();
+            all.extend(texts::others_with_bcachefs(&others, OPENED_MAX).map(Remark::new));
         }
         let wrong = |wrong| self.numbers(|part| part.wrong.contains(&wrong));
         let texts = [
@@ -370,7 +374,7 @@ fn damage_text(damage: &Damage) -> String {
     }
 }
 
-/// What is opened of a disk, and as what it is shown.
+/// Where a filesystem is, as it is shown.
 #[derive(Debug, Clone, Default)]
 pub struct Place {
     /// The disk.
@@ -394,8 +398,13 @@ impl Place {
     }
 }
 
-/// What is to be opened: the source of it, as what it is shown, and the disk's partitions if it has a table.
-pub(crate) type Chosen = (NamedSource, Place, Option<Layout>);
+/// What of a disk is to be opened.
+pub(crate) enum Chosen {
+    /// All of it, and its partitions if it has a table.
+    Whole(NamedSource, Place, Option<Layout>),
+    /// Of each of these partitions its own source, which knows nothing of the others. Each place has all remarks.
+    Partitions(Vec<(NamedSource, Place)>),
+}
 
 /// A disk whose partition table was looked at, before anything on it is opened.
 pub(crate) struct Looked {
@@ -431,9 +440,9 @@ impl Looked {
         layout.unwrap_or_default()
     }
 
-    /// What of the disk @dev, named @device, is to be opened: the first partition that has bcachefs, or else all of it.
-    /// Which of two is meant is never guessed: a partition with bcachefs that cannot be opened is newer than a bcachefs
-    /// on the whole disk, as making that empties the first sector, where the table is. @is_free: Android has said that
+    /// What of the disk @dev, named @device, is to be opened: the partitions that have bcachefs, at most [`OPENED_MAX`],
+    /// or else all of it. A partition with bcachefs that cannot be opened is newer than a bcachefs on the whole disk, as
+    /// making that empties the first sector, where the table is: so that is not opened instead. @is_free: Android has said that
     /// it has no use for the disk; else anything on it that Android may be using speaks against opening it.
     pub(crate) fn choose(
         self,
@@ -449,24 +458,24 @@ impl Looked {
                 partition: None,
                 remarks: remark.into_iter().collect(),
             };
-            return Ok((dev, place, None));
+            return Ok(Chosen::Whole(dev, place, None));
         };
         let source = &dev.source;
-        let first = layout.usable().next().map(|part| part.entry);
-        let is_older = first.is_none() && !layout.has_bcachefs() && start.has_mark();
-        if (first.is_some() || is_older)
+        let entries: Vec<Entry> = layout.usable().map(|part| part.entry).collect();
+        let is_older = entries.is_empty() && !layout.has_bcachefs() && start.has_mark();
+        if (!entries.is_empty() || is_older)
             && !is_free
             && (layout.may_be_androids() || start.is_androids_or_ntfs())
         {
             layout.held = Some(Held::ForAndroid { is_older });
-        } else if first.is_some() && layout.age == Age::MaybeOld && start.has_superblock() {
+        } else if !entries.is_empty() && layout.age == Age::MaybeOld && start.has_superblock() {
             layout.held = Some(Held::ByTheWholeDisk);
         }
-        if layout.held.is_some() || first.is_none() && layout.has_bcachefs() {
+        if layout.held.is_some() || entries.is_empty() && layout.has_bcachefs() {
             let layout = Some(layout);
             return Err(foreign::what_is_there(&**source, device, start, layout));
         }
-        let Some(first) = first else {
+        if entries.is_empty() {
             let is_unread = |part: &Part| part.wrong.is_empty() && part.content == Content::Unread;
             if let Some(number) = layout.numbers(is_unread).first() {
                 let error = format!("{device}: the start of partition {number} could not be read");
@@ -481,25 +490,36 @@ impl Looked {
                 partition: None,
                 remarks: layout.remarks(Some(Opened::Whole)),
             };
-            return Ok((dev, place, Some(layout)));
-        };
-        let place = Place {
-            device: device.to_string(),
-            partition: Some(first.number),
-            remarks: layout.remarks(Some(Opened::Partition(first.number))),
-        };
-        let error = |e: &dyn std::fmt::Display, kind| {
-            Refused::from(AppError::new(kind, format!("{}: {e}", place.text())))
-        };
-        let window = Window::new(Arc::clone(source), first.start, first.bytes)
-            .map_err(|e| error(&e, source_kind(&e)))?;
-        let name = CString::new(place.text()).map_err(|e| error(&e, Kind::Unsupported))?;
-        let dev = NamedSource {
-            name,
-            source: Arc::new(window),
-        };
-        Ok((dev, place, Some(layout)))
+            return Ok(Chosen::Whole(dev, place, Some(layout)));
+        }
+        let remarks = layout.remarks(Some(Opened::Partitions));
+        let chosen = entries.iter().take(OPENED_MAX).map(|entry| {
+            let place = Place {
+                device: device.to_string(),
+                partition: Some(entry.number),
+                remarks: remarks.clone(),
+            };
+            Ok((window(source, entry, &place)?, place))
+        });
+        let chosen = chosen.collect::<Result<_, AppError>>()?;
+        Ok(Chosen::Partitions(chosen))
     }
+}
+
+/// The partition @entry of @disk, which is shown as @place, as a source of its own.
+fn window(
+    disk: &Arc<dyn BlockSource>,
+    entry: &Entry,
+    place: &Place,
+) -> Result<NamedSource, AppError> {
+    let name = place.text();
+    let error = |e: &dyn std::fmt::Display, kind| AppError::new(kind, format!("{name}: {e}"));
+    let window = Window::new(Arc::clone(disk), entry.start, entry.bytes)
+        .map_err(|e| error(&e, source_kind(&e)))?;
+    Ok(NamedSource {
+        name: CString::new(name.as_str()).map_err(|e| error(&e, Kind::Unsupported))?,
+        source: Arc::new(window),
+    })
 }
 
 #[cfg(test)]

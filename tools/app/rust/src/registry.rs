@@ -47,7 +47,7 @@ fn gone_reason(why: &AppError) -> String {
 const JUDGED_FOR: Duration = Duration::from_secs(10);
 
 /// The bytes a failed call reads again from its source, to learn whether the device is gone.
-const PROBE_BYTES: usize = 512;
+pub(crate) const PROBE_BYTES: usize = 512;
 
 /// Every entry a document was listed as, each once: a directory has one, a regular file with hard
 /// links may have several.
@@ -1358,11 +1358,22 @@ impl Registry {
         self.index(&uuid)
     }
 
-    /// The volume @root_id closed and removed, the last known of its damage and its list kept. A failure
-    /// of the engine's close is only logged (plan-goal5 1.6): the volume is gone either way, and alone it
+    /// The volume @root_id closed and removed, and all others of the same device; their root ids. The last known of
+    /// the damage of each and its list are kept.
+    pub fn close(&mut self, root_id: &str) -> Result<Vec<String>> {
+        let device = self.volumes[self.root_index(root_id)?].place.device.clone();
+        let is_on_it = |open: &mut Open| open.place.device == device;
+        let closing: Vec<Open> = self.volumes.extract_if(.., is_on_it).collect();
+        let roots = closing.iter().map(|open| uuid_text(&open.uuid)).collect();
+        for open in closing {
+            self.close_one(open);
+        }
+        Ok(roots)
+    }
+
+    /// A failure of the engine's close is only logged (plan-goal5 1.6): the volume is gone either way, and alone it
     /// is no sign of damage.
-    pub fn close(&mut self, root_id: &str) -> Result<()> {
-        let mut open = self.volumes.remove(self.root_index(root_id)?);
+    fn close_one(&self, mut open: Open) {
         switches_of(&self.switches).remove(&open.serial);
         let mut damage = open.damage();
         if let Some(vol) = open.vol.take() {
@@ -1376,7 +1387,6 @@ impl Registry {
         let place = (&open.place, open.source.size());
         let last = disk(&open.said, place, Access::Closed, &damage);
         lists_of(&self.lists).close(open.list, last);
-        Ok(())
     }
 
     /// The rescue place of @open, if it is on. Whether the disk can have it is asked when it is switched on: from then on
@@ -1532,8 +1542,21 @@ impl Registry {
             && e.kind == Kind::Gone
         {
             open.gone = Some(e.clone());
+            let device = open.place.device.clone();
+            self.gone_with(&device);
         }
         result
+    }
+
+    /// The device @device is gone, by what one of its volumes met: the others that find it gone too are so from now on,
+    /// without a failed call of their own.
+    fn gone_with(&mut self, device: &str) {
+        let others = self.volumes.iter_mut();
+        for open in others.filter(|v| v.place.device == device && v.gone.is_none()) {
+            if open.probe() == Err(SourceError::Gone) {
+                open.gone = Some(AppError::new(Kind::Gone, SourceError::Gone.to_string()));
+            }
+        }
     }
 
     /// The document @id's row.
@@ -2214,6 +2237,73 @@ mod tests {
             .on(&id, |_, _| Err::<(), _>(AppError::new(kind, "failed")))
             .unwrap_err();
         (e.kind, source.reads.load(Ordering::Relaxed), r, id)
+    }
+
+    /// [`one_volume`] with a second one of the same device and one of another, each on a source that is @gone or not.
+    fn three_volumes(gone: [bool; 3]) -> (Registry, Vec<Arc<Probed>>, String) {
+        let (mut r, first, id) = one_volume(gone[0]);
+        let mut sources = vec![first];
+        for (nr, device, gone) in [(1, "d", gone[1]), (2, "other", gone[2])] {
+            let (mut other, source, _) = one_volume(gone);
+            let mut open = other.volumes.remove(0);
+            open.serial += nr;
+            open.uuid[0] += nr as u8;
+            open.said.uuid = open.uuid;
+            open.said.internal_uuid[0] += nr as u8;
+            open.place.device = device.into();
+            open.place.partition = Some(nr as u32 + 1);
+            open.list = lists_of(&r.lists).begin(Key::of(&open.said));
+            r.volumes.push(open);
+            sources.push(source);
+        }
+        (r, sources, id)
+    }
+
+    #[test]
+    fn a_device_that_is_gone_takes_all_its_volumes_with_it_once() {
+        let failed = |_: &mut Open, _| Err::<(), _>(AppError::new(Kind::Gone, "failed"));
+        let reads = |sources: &[Arc<Probed>]| -> Vec<usize> {
+            let reads = sources.iter().map(|s| s.reads.load(Ordering::Relaxed));
+            reads.collect()
+        };
+        let (mut r, sources, id) = three_volumes([true, true, false]);
+        r.on(&id, failed).unwrap_err();
+        let gone = |why: &str| Access::Gone(why.into());
+        let access = |r: &mut Registry| -> Vec<Access> {
+            r.look().0.into_iter().map(|disk| disk.access).collect()
+        };
+        let is = [gone("failed"), gone("the device is gone"), Access::Locked];
+        assert_eq!(access(&mut r), is);
+        assert_eq!(r.roots().len(), 1);
+        // Neither is read again, whatever is asked of them.
+        assert_eq!(reads(&sources), [0, 1, 0]);
+        for open in 0..2 {
+            let id = r.volumes[open].doc_id(ROOT);
+            assert_eq!(r.document(&id).unwrap_err().kind, Kind::Gone);
+        }
+        assert_eq!(reads(&sources), [0, 1, 0]);
+        assert_eq!(access(&mut r), is);
+
+        // What the engine of one says does not count for another whose device answers.
+        let (mut r, _, id) = three_volumes([true, false, false]);
+        r.on(&id, failed).unwrap_err();
+        let is = [gone("failed"), Access::Locked, Access::Locked];
+        assert_eq!(access(&mut r), is);
+    }
+
+    #[test]
+    fn a_close_ends_all_volumes_of_the_device_and_frees_it() {
+        for closed in 0..2 {
+            let (mut r, sources, _) = three_volumes([false; 3]);
+            let roots: Vec<_> = r.volumes.iter().map(|v| uuid_text(&v.uuid)).collect();
+            assert_eq!(r.close(&roots[closed]).expect("closed"), roots[..2]);
+            let holders: Vec<_> = sources.iter().map(Arc::strong_count).collect();
+            assert_eq!(holders, [1, 1, 2]);
+            assert_eq!(r.closed().len(), 2);
+            let left: Vec<_> = r.roots().into_iter().map(|root| root.root_id).collect();
+            assert_eq!(left, roots[2..]);
+            assert_eq!(r.close(&roots[closed]).unwrap_err().kind, Kind::NotFound);
+        }
     }
 
     #[test]
