@@ -17,8 +17,8 @@ import android.window.OnBackInvokedDispatcher;
 
 /**
  * The app's one activity: the screens the native library draws ({@link UiView}) or, if they cannot
- * be drawn, its status text. Started from the launcher or by the system when a USB mass-storage
- * device is attached; either way it asks {@link UsbVolumes} to open every such device. The opened
+ * be drawn, its status text. Started from the launcher or, if the user has set that, by the system when a
+ * USB mass-storage device is attached; either way {@link UsbVolumes} opens every such device. The opened
  * volumes and the state of the screens outlive the activity.
  */
 public final class MainActivity extends Activity {

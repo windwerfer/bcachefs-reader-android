@@ -1,0 +1,485 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//! The USB sticks that are plugged in and that the user has not allowed (decision of 2026-12-28, "the app is quiet
+//! when a stick is plugged in"). Android's question for the permission comes only for one that Android has looked at
+//! and has no use for, and only while the app is on the screen. Nothing can be asked of the stick itself before that,
+//! only Android's list of disks, which needs no permission.
+
+use std::time::{Duration, Instant};
+
+use crate::api::{LOOK_AT_MOST, LOOK_OFTEN, LOOK_SLOWLY, not_touched};
+use crate::stick::{Clock, Reader, Stick};
+use crate::vold::{History, Timetable, Verdict, Word};
+
+/// How often Android is asked as long as the answer comes soon ([`Verdict::Soon`]).
+const LOOK_NOW: Duration = Duration::from_millis(500);
+
+/// Such a stick.
+#[derive(Debug)]
+struct One {
+    /// Android's name for it.
+    device: String,
+    history: History,
+    reader: Reader,
+    /// The user is asked whether we may have it, by us or by Android itself.
+    asked: bool,
+}
+
+impl One {
+    fn new(device: &str, clock: Clock) -> One {
+        One {
+            device: device.into(),
+            history: History::new(None, clock),
+            reader: Reader::NotKnown,
+            asked: false,
+        }
+    }
+
+    /// One that Android itself asks the user about, as he set it: not looked at before he comes to the app.
+    fn left_to_the_offer(device: &str, clock: Clock) -> One {
+        let mut one = One::new(device, clock);
+        one.asked = true;
+        one.history.close();
+        one
+    }
+
+    fn name(&self) -> String {
+        format!("usb:{}", self.device)
+    }
+
+    /// What Android's @word means for it at the time @now: in which time to look again (None: not any more), and
+    /// whether the user is to be asked, if that @may be.
+    fn look(&mut self, word: &Word, now: Instant, may: bool) -> (Option<Duration>, bool) {
+        let (word, port) = seen_for(word, &self.device);
+        let verdict = self.history.judge(&word, port.as_deref(), now);
+        if let Verdict::Free { .. } = verdict {
+            let asks = may && !self.asked;
+            if asks {
+                self.asked = true;
+                self.history
+                    .note("Android has no use for it: the user is asked");
+            }
+            // Also while the question is open, as Android may begin to use it.
+            let again = if self.asked { LOOK_SLOWLY } else { LOOK_OFTEN };
+            return (Some(again), asks);
+        }
+        let is_late = !self.asked && self.history.age(now) >= LOOK_AT_MOST;
+        let (reader, is_decided) = match verdict {
+            Verdict::Androids { sure: true } => (Reader::Android, true),
+            Verdict::Androids { sure: false } => (Reader::Perhaps, is_late),
+            _ if is_late => (Reader::Unfinished, true),
+            Verdict::Busy => (Reader::NotKnown, false),
+            Verdict::Soon | Verdict::Free { .. } => (self.reader, false),
+        };
+        if matches!(verdict, Verdict::Androids { .. }) {
+            self.asked = false;
+        }
+        if reader != self.reader {
+            self.reader = reader;
+            self.history.note(not_touched(reader));
+        }
+        if is_decided {
+            self.history.close();
+            self.history.log(&self.name());
+            return (None, false);
+        }
+        let again = if verdict == Verdict::Soon {
+            LOOK_NOW
+        } else {
+            LOOK_OFTEN
+        };
+        (Some(again), false)
+    }
+}
+
+/// All of them, and what Java was told of the setting for them.
+#[derive(Debug)]
+pub(crate) struct Plugged {
+    all: Vec<One>,
+    in_front: bool,
+    offered: Option<bool>,
+}
+
+impl Plugged {
+    pub const NONE: Plugged = Plugged {
+        all: Vec::new(),
+        in_front: false,
+        offered: None,
+    };
+
+    /// @devices are those that are there and not allowed. @opened: the user has come to the app, which begins anew with
+    /// each that was decided. Else one was plugged in or out: a new one is left to Android's own question if that is
+    /// @offered.
+    pub fn tell(&mut self, devices: &[String], opened: bool, offered: bool, clock: Clock) {
+        self.all.retain(|one| devices.contains(&one.device));
+        for device in devices {
+            match self.all.iter_mut().find(|one| one.device == *device) {
+                Some(one) if opened && (one.asked || one.history.is_closed()) => {
+                    *one = One::new(device, clock);
+                }
+                Some(_) => {}
+                None if opened || !offered => self.all.push(One::new(device, clock)),
+                None => self.all.push(One::left_to_the_offer(device, clock)),
+            }
+        }
+    }
+
+    /// Whether the app is on the screen; once it comes there, everything begins anew.
+    pub fn front(&mut self, in_front: bool, clock: Clock) {
+        if in_front && !self.in_front {
+            for one in &mut self.all {
+                *one = One::new(&one.device, clock);
+            }
+        }
+        self.in_front = in_front;
+    }
+
+    /// @device is allowed or refused, and no longer one of these: what was seen of it.
+    pub fn take(&mut self, device: &str) -> Option<History> {
+        let at = self.all.iter().position(|one| one.device == device)?;
+        Some(self.all.remove(at).history)
+    }
+
+    /// Whether Android is to be asked for one.
+    pub fn is_asked_for(&self) -> bool {
+        self.in_front && self.all.iter().any(|one| !one.history.is_closed())
+    }
+
+    /// What Android's @word means for them at the time @now: in which time to look again, and one that the user is to
+    /// be asked about; one at a time.
+    pub fn look(&mut self, word: &Word, now: Instant) -> (Option<Duration>, Option<String>) {
+        let (mut again, mut to_ask) = (None::<Duration>, None);
+        for one in self.all.iter_mut().filter(|one| !one.history.is_closed()) {
+            let (next, asks) = one.look(word, now, to_ask.is_none());
+            again = again.into_iter().chain(next).min();
+            if asks {
+                to_ask = Some(one.device.clone());
+            }
+        }
+        (again, to_ask)
+    }
+
+    /// Those that the screen shows: not one that the user is asked about.
+    pub fn sticks(&self) -> impl Iterator<Item = Stick> {
+        let shown = self.all.iter().filter(|one| !one.asked);
+        shown.map(|one| Stick::left(&one.name(), one.reader))
+    }
+
+    /// Of those that Android is still asked for or was, for the report.
+    pub fn timetables(&self) -> impl Iterator<Item = Timetable> {
+        self.all
+            .iter()
+            .map(|one| one.history.timetable(&one.name()))
+    }
+
+    /// The setting, if Java does not have it yet: whether Android is to offer the app at each plug-in, which is
+    /// @offered.
+    pub fn offer(&mut self, offered: bool) -> Option<bool> {
+        (self.offered.replace(offered) != Some(offered)).then_some(offered)
+    }
+}
+
+/// The number of the bus in @device, Android's name for a USB device (`/dev/bus/usb/001/002`).
+fn bus_of(device: &str) -> Option<u32> {
+    let (bus, _) = device.strip_prefix("/dev/bus/usb/")?.split_once('/')?;
+    bus.parse().ok()
+}
+
+/// The number of the bus in @port, as [`Disk::port`](crate::vold::Disk::port) has it.
+fn bus_of_port(port: &str) -> Option<u32> {
+    port.split_once('-')?.0.parse().ok()
+}
+
+/// What of @word can be about @device, and where that is plugged in, if this tells it. Only an allowed device says so
+/// itself. Without that every disk on the same bus may be this one.
+fn seen_for(word: &Word, device: &str) -> (Word, Option<String>) {
+    let Word::Disks {
+        list,
+        attached: Some(attached),
+    } = word
+    else {
+        return (word.clone(), None);
+    };
+    let (mut list, mut attached) = (list.clone(), attached.clone());
+    let bus = bus_of(device);
+    let ports = || list.iter().map(|disk| disk.port.as_deref());
+    let disks_known = ports().all(|port| port.and_then(bus_of_port).is_some());
+    if bus.is_some() && disks_known && attached.iter().all(|name| bus_of(name).is_some()) {
+        list.retain(|disk| disk.port.as_deref().and_then(bus_of_port) == bus);
+        attached.retain(|name| bus_of(name) == bus);
+    }
+    // The only one there: all disks are its own.
+    let first = list.first().and_then(|disk| disk.port.clone());
+    let is_only = attached == [device] && list.iter().all(|disk| disk.port == first);
+    let port = first.filter(|_| is_only);
+    let attached = Some(attached);
+    (Word::Disks { list, attached }, port)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vold::Disk;
+
+    const STICK: &str = "/dev/bus/usb/001/002";
+    const OTHER: &str = "/dev/bus/usb/001/003";
+    const FAR: &str = "/dev/bus/usb/002/002";
+    /// States of a volume.
+    const CHECKED: i32 = 1;
+    const OPEN: i32 = 2;
+    const NOT_FOR_ANDROID: i32 = 6;
+
+    std::thread_local! {
+        /// The time of a test, which goes on only by [`Test::look`].
+        static TIME: std::cell::Cell<Instant> = std::cell::Cell::new(Instant::now());
+    }
+
+    fn now() -> Instant {
+        TIME.get()
+    }
+
+    /// Android's list: @disks with their ports and volumes, @attached plugged in.
+    fn word(disks: &[(&str, &[i32])], attached: &[&str]) -> Word {
+        let disk = |(port, volumes): &(&str, &[i32])| Disk {
+            id: format!("disk:{port}"),
+            port: (!port.is_empty()).then(|| port.to_string()),
+            volumes: volumes.to_vec(),
+        };
+        Word::Disks {
+            list: disks.iter().map(disk).collect(),
+            attached: Some(names(attached)),
+        }
+    }
+
+    fn names(of: &[&str]) -> Vec<String> {
+        of.iter().map(|name| name.to_string()).collect()
+    }
+
+    struct Test(Plugged);
+
+    impl Test {
+        /// The user has opened the app with @devices plugged in.
+        fn opened(devices: &[&str]) -> Test {
+            let mut test = Test(Plugged::NONE);
+            test.tell(devices, true, false);
+            test.0.front(true, now);
+            test
+        }
+
+        fn tell(&mut self, devices: &[&str], opened: bool, offered: bool) {
+            self.0.tell(&names(devices), opened, offered, now);
+        }
+
+        /// Looks for @time as often as it is wanted; those that the user was asked about.
+        fn look(&mut self, word: &Word, time: Duration) -> Vec<String> {
+            let end = now() + time;
+            let mut asked = Vec::new();
+            while now() < end && self.0.is_asked_for() {
+                let (again, to_ask) = self.0.look(word, now());
+                asked.extend(to_ask);
+                TIME.set(now() + again.unwrap_or(LOOK_NOW));
+            }
+            asked
+        }
+
+        fn readers(&self) -> Vec<Reader> {
+            self.0.sticks().map(|stick| stick.reader).collect()
+        }
+    }
+
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn a_stick_that_android_has_no_use_for_is_asked_about_once_and_not_at_once() {
+        for volumes in [&[] as &[i32], &[NOT_FOR_ANDROID]] {
+            let word = word(&[("1-1", volumes)], &[STICK]);
+            let mut test = Test::opened(&[STICK]);
+            assert!(test.look(&word, Duration::from_millis(1900)).is_empty());
+            assert_eq!(test.readers(), [Reader::NotKnown], "waits");
+            assert_eq!(test.look(&word, Duration::from_millis(1000)), [STICK]);
+            assert!(test.look(&word, 5 * MINUTE).is_empty(), "once");
+            assert!(test.readers().is_empty(), "the question says enough");
+            let history = test.0.take(STICK).expect("kept for the open");
+            assert!(!history.is_closed());
+            assert!(!test.0.is_asked_for());
+        }
+    }
+
+    #[test]
+    fn a_stick_that_android_has_is_not_asked_about() {
+        for volumes in [
+            &[OPEN] as &[i32],
+            &[NOT_FOR_ANDROID, OPEN],
+            &[3],
+            &[4],
+            &[99],
+        ] {
+            let mut test = Test::opened(&[STICK]);
+            let word = word(&[("1-1", volumes)], &[STICK]);
+            assert!(test.look(&word, 5 * MINUTE).is_empty(), "{volumes:?}");
+            // It is the only one, so it is not only perhaps this one.
+            assert_eq!(test.readers(), [Reader::Android], "{volumes:?}");
+            assert!(!test.0.is_asked_for(), "decided");
+        }
+    }
+
+    #[test]
+    fn a_stick_that_android_still_looks_at_waits_and_is_left_alone_after_two_minutes() {
+        let checked = word(&[("1-1", &[CHECKED])], &[STICK]);
+        let not_there = word(&[], &[STICK]);
+        for waits in [&checked, &not_there, &Word::Nothing] {
+            let mut test = Test::opened(&[STICK]);
+            assert!(test.look(waits, MINUTE).is_empty());
+            assert_eq!(test.readers(), [Reader::NotKnown], "{waits:?}");
+            assert!(test.look(waits, 2 * MINUTE).is_empty());
+            assert_eq!(test.readers(), [Reader::Unfinished], "{waits:?}");
+            let free = word(&[("1-1", &[NOT_FOR_ANDROID])], &[STICK]);
+            assert!(test.look(&free, MINUTE).is_empty(), "left alone");
+            // Something else was plugged in or out: nothing new of this one.
+            test.tell(&[STICK], false, false);
+            assert!(test.look(&free, MINUTE).is_empty());
+            test.tell(&[STICK], true, false);
+            assert_eq!(test.look(&free, MINUTE), [STICK], "opened again");
+        }
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&checked, MINUTE).is_empty());
+        let free = word(&[("1-1", &[NOT_FOR_ANDROID])], &[STICK]);
+        assert_eq!(test.look(&free, MINUTE), [STICK], "in time");
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&checked, MINUTE).is_empty());
+        let open = word(&[("1-1", &[OPEN])], &[STICK]);
+        assert!(test.look(&open, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Android]);
+    }
+
+    #[test]
+    fn without_androids_list_its_mounts_tell_after_a_longer_time() {
+        let mut test = Test::opened(&[STICK]);
+        let none = Word::Mounted(false);
+        assert!(test.look(&none, Duration::from_secs(14)).is_empty());
+        assert_eq!(test.look(&none, Duration::from_secs(5)), [STICK]);
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&Word::Mounted(true), 5 * MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Perhaps]);
+    }
+
+    #[test]
+    fn only_on_the_screen_is_anybody_asked() {
+        let free = word(&[("1-1", &[])], &[STICK]);
+        let mut test = Test(Plugged::NONE);
+        test.tell(&[STICK], false, false);
+        assert!(!test.0.is_asked_for());
+        assert!(test.look(&free, 5 * MINUTE).is_empty());
+        // The time in the background does not count.
+        TIME.set(now() + 5 * MINUTE);
+        test.0.front(true, now);
+        test.0.front(true, now);
+        assert!(test.look(&free, Duration::from_millis(1900)).is_empty());
+        assert_eq!(test.look(&free, MINUTE), [STICK]);
+        test.0.front(true, now);
+        assert!(
+            test.look(&free, MINUTE).is_empty(),
+            "it was there all along"
+        );
+        test.0.front(false, now);
+        assert!(!test.0.is_asked_for());
+        test.0.front(true, now);
+        assert_eq!(test.look(&free, MINUTE), [STICK], "back again");
+    }
+
+    #[test]
+    fn a_stick_plugged_in_while_the_app_is_open_is_left_to_androids_question_if_that_comes() {
+        let free = word(&[("1-1", &[])], &[STICK]);
+        let mut test = Test::opened(&[]);
+        test.tell(&[STICK], false, true);
+        assert!(test.look(&free, MINUTE).is_empty());
+        assert!(test.readers().is_empty(), "nor is anything said");
+        test.tell(&[STICK], true, true);
+        assert_eq!(test.look(&free, MINUTE), [STICK], "the user came for it");
+        test.tell(&[], false, true);
+        test.tell(&[STICK], false, true);
+        test.0.front(false, now);
+        test.0.front(true, now);
+        assert_eq!(test.look(&free, MINUTE), [STICK], "or came back");
+        test.tell(&[], false, true);
+        assert!(!test.0.is_asked_for(), "unplugged");
+        test.tell(&[STICK], false, false);
+        assert_eq!(test.look(&free, MINUTE), [STICK], "Android does not ask");
+    }
+
+    #[test]
+    fn a_stick_that_android_begins_to_use_during_the_question_is_shown_as_androids() {
+        let mut test = Test::opened(&[STICK]);
+        let free = word(&[("1-1", &[])], &[STICK]);
+        assert_eq!(test.look(&free, 5 * MINUTE), [STICK]);
+        let checked = word(&[("1-1", &[CHECKED])], &[STICK]);
+        assert!(test.look(&checked, MINUTE).is_empty());
+        assert!(test.readers().is_empty(), "the question is still open");
+        let open = word(&[("1-1", &[OPEN])], &[STICK]);
+        assert!(test.look(&open, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Android]);
+    }
+
+    #[test]
+    fn of_several_sticks_none_is_asked_about_as_long_as_it_may_be_androids() {
+        let both = [STICK, OTHER];
+        // On one bus nothing tells which is which.
+        let one_open = word(&[("1-1", &[]), ("1-2", &[OPEN])], &both);
+        let mut test = Test::opened(&both);
+        assert!(test.look(&one_open, 5 * MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Perhaps; 2]);
+        // One that is not in the list yet may be this one.
+        let one_missing = word(&[("1-1", &[])], &both);
+        let mut test = Test::opened(&both);
+        assert!(test.look(&one_missing, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::NotKnown; 2]);
+        // Both are free: one question after the other.
+        let free = word(&[("1-1", &[]), ("1-2", &[])], &both);
+        let mut test = Test::opened(&both);
+        assert_eq!(test.look(&free, Duration::from_millis(2100)), [STICK]);
+        assert_eq!(test.look(&free, MINUTE), [OTHER]);
+        // One is unplugged: the rest is no longer in doubt.
+        let mut test = Test::opened(&both);
+        assert!(test.look(&one_open, MINUTE).is_empty());
+        test.tell(&[STICK], false, false);
+        let alone = word(&[("1-1", &[])], &[STICK]);
+        assert_eq!(test.look(&alone, MINUTE), [STICK]);
+    }
+
+    #[test]
+    fn a_stick_on_another_bus_is_told_apart() {
+        let both = [STICK, FAR];
+        let far_open = word(&[("1-1.4", &[]), ("2-1", &[OPEN])], &both);
+        let mut test = Test::opened(&both);
+        assert_eq!(test.look(&far_open, MINUTE), [STICK]);
+        assert_eq!(test.readers(), [Reader::Android]);
+        // A disk whose place is not known may be any of them.
+        for port in ["", "x"] {
+            let not_known = word(&[("1-1.4", &[]), (port, &[OPEN])], &both);
+            let mut test = Test::opened(&both);
+            assert!(test.look(&not_known, MINUTE).is_empty());
+            assert_eq!(test.readers(), [Reader::Perhaps; 2]);
+        }
+        let odd = word(&[("1-1.4", &[]), ("2-1", &[OPEN])], &["odd", FAR]);
+        let mut test = Test::opened(&["odd"]);
+        assert!(test.look(&odd, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Perhaps]);
+    }
+
+    #[test]
+    fn the_slots_of_a_card_reader_are_one_stick() {
+        let slots = word(&[("1-1", &[]), ("1-1", &[OPEN])], &[STICK]);
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&slots, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Android]);
+    }
+
+    #[test]
+    fn java_has_the_setting_at_the_start_and_after_each_change() {
+        let mut plugged = Plugged::NONE;
+        assert_eq!(plugged.offer(false), Some(false));
+        assert_eq!(plugged.offer(false), None);
+        assert_eq!(plugged.offer(true), Some(true));
+        assert_eq!(plugged.offer(true), None);
+        assert_eq!(plugged.offer(false), Some(false));
+    }
+}

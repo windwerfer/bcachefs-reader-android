@@ -202,6 +202,12 @@ impl History {
         self.is_closed = false;
     }
 
+    /// The user has allowed it. What was seen while he was asked still counts.
+    pub fn allowed(&mut self) {
+        self.from = self.now();
+        self.note("allowed by the user");
+    }
+
     /// Java is told to open it at the time @now.
     pub fn hand_over(&mut self, now: Instant) {
         self.handed = Some(now);

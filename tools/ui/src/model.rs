@@ -31,6 +31,8 @@ pub struct Shown {
     pub again_in: Option<Duration>,
     /// Whether the last change of a setting could not be saved.
     pub unsaved: bool,
+    /// Whether Android offers the app for every USB stick that is plugged in.
+    pub every_stick: bool,
     pub appearance: ThemePreference,
     /// The system's factor for the size of text; 0 is taken for 1.
     pub text_scale: f32,
@@ -170,6 +172,8 @@ pub enum Action {
     /// This text, the report that is shown, given to another app.
     ShareText(Arc<str>),
     SetAppearance(ThemePreference),
+    /// [`Shown::every_stick`] is to be this.
+    CheckEveryStick(bool),
     /// The rescue of the disk with this [`Rescue::open`] on, and then @root opened as by
     /// [`Action::OpenFiles`]; [`crate::Screens::not_rescued`] if it could not be.
     StartRescue {

@@ -7,7 +7,11 @@
 /// strings.xml.
 pub const APP: &str = "bcachefs reader";
 
-pub const NO_DISK: &str = "No bcachefs disk is open. Plug in a USB disk and allow access.";
+pub const NO_DISK: &str = "No bcachefs disk is open. Plug in the stick, then open this app. When Android asks, allow \
+    access.";
+/// The switch on the first screen (decision of 2026-12-28), and what it means.
+pub const EVERY_STICK: &str = "Check every USB stick for bcachefs when it's plugged in";
+pub const ABOUT_EVERY_STICK: &str = "Android then asks at every stick whether to open this app.";
 pub const LAST_FAILURE: &str = "Last failure";
 
 pub fn opening(device: &str) -> String {

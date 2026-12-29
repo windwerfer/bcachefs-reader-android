@@ -42,6 +42,9 @@ final class UsbVolumes {
     /** device is there but not opened: not allowed, or allowed and without a connection. */
     private static native void notOpened(String device, boolean allowed);
 
+    /** devices are those that are there, neither allowed nor refused; opened: the user came to the app. */
+    private static native void waiting(String[] devices, boolean opened);
+
     /** The app's files directory, where the settings are; read before this returns. */
     private static native void filesDir(String path);
 
@@ -54,7 +57,7 @@ final class UsbVolumes {
     private static final ExecutorService WORK =
             Executors.newSingleThreadExecutor(r -> new Thread(r, "abfs-work"));
 
-    /** Tells in order whether the activity is on the screen, while {@link #WORK} opens a slow disk. */
+    /** Tells in order what is on the screen and plugged in, while {@link #WORK} opens a slow disk. */
     private static final ExecutorService FRONT =
             Executors.newSingleThreadExecutor(r -> new Thread(r, "abfs-front"));
 
@@ -138,7 +141,7 @@ final class UsbVolumes {
         });
     }
 
-    /** The receivers for the user's answer and for detached devices, once per process. */
+    /** The receivers for the user's answer and for devices that come and go, once per process. */
     static synchronized void init(Context context) {
         if (registered) {
             return;
@@ -153,6 +156,10 @@ final class UsbVolumes {
                 if (device == null) {
                     return;
                 }
+                if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction())) {
+                    tellWaiting(app, false);
+                    return;
+                }
                 String name = device.getDeviceName();
                 ASKED.remove(name);
                 if (ACTION_PERMISSION.equals(intent.getAction())) {
@@ -165,10 +172,12 @@ final class UsbVolumes {
                 } else {
                     REFUSED.remove(name);
                     detached(app, name);
+                    tellWaiting(app, false);
                 }
             }
         };
         IntentFilter filter = new IntentFilter(ACTION_PERMISSION);
+        filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         register(app, receiver, filter);
         // The addresses of all folders (Provider.queryChildDocuments) are below it.
@@ -194,8 +203,8 @@ final class UsbVolumes {
     }
 
     /**
-     * Every attached mass-storage device opened: at once if allowed, else after the user's answer.
-     * For one that was refused there is no second question unless again. Main thread.
+     * Every attached mass-storage device opened: at once if allowed, else once the library wants
+     * the user to be asked ({@link #ask}). One that was refused is left out unless again. Main thread.
      */
     static void openAll(Context context, boolean again) {
         Context app = context.getApplicationContext();
@@ -207,19 +216,44 @@ final class UsbVolumes {
             REFUSED.clear();
         }
         for (UsbDevice device : manager.getDeviceList().values()) {
-            if (!isMassStorage(device)) {
-                continue;
-            }
-            if (manager.hasPermission(device)) {
+            if (isMassStorage(device) && manager.hasPermission(device)) {
                 openDevice(app, device);
-            } else if (!REFUSED.contains(device.getDeviceName())
-                    && ASKED.add(device.getDeviceName())) {
-                // Mutable: the system adds the answer to it. Explicit, as Android 14 asks of a
-                // mutable one.
-                Intent ask = new Intent(ACTION_PERMISSION).setPackage(app.getPackageName());
-                manager.requestPermission(
-                        device, PendingIntent.getBroadcast(app, 0, ask, PendingIntent.FLAG_MUTABLE));
             }
+        }
+        tellWaiting(app, true);
+    }
+
+    /** As {@link #waiting}. Main thread. */
+    private static void tellWaiting(Context app, boolean opened) {
+        UsbManager manager = app.getSystemService(UsbManager.class);
+        if (manager == null) {
+            return;
+        }
+        String[] devices = manager.getDeviceList().values().stream()
+                .filter(device -> isMassStorage(device) && !manager.hasPermission(device))
+                .map(UsbDevice::getDeviceName)
+                .filter(name -> !REFUSED.contains(name))
+                .toArray(String[]::new);
+        FRONT.execute(() -> {
+            load();
+            waiting(devices, opened);
+        });
+    }
+
+    /** The user asked for the device named name, unless the app has left the screen. Main thread. */
+    static void ask(Context app, String name) {
+        UsbManager manager = app.getSystemService(UsbManager.class);
+        UsbDevice device = manager == null ? null : manager.getDeviceList().get(name);
+        if (device == null || watcher == null) {
+            return;
+        }
+        if (manager.hasPermission(device)) {
+            openDevice(app, device);
+        } else if (ASKED.add(name)) {
+            // Mutable: the system adds the answer to it. Explicit, as Android 14 asks of a mutable one.
+            Intent ask = new Intent(ACTION_PERMISSION).setPackage(app.getPackageName());
+            manager.requestPermission(
+                    device, PendingIntent.getBroadcast(app, 0, ask, PendingIntent.FLAG_MUTABLE));
         }
     }
 

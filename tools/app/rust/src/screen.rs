@@ -156,6 +156,7 @@ impl Screen {
                 .map(|disk| shown_disk(disk, snapshot))
                 .collect(),
             unsaved: snapshot.unsaved,
+            every_stick: snapshot.settings.every_stick,
             appearance: snapshot.settings.appearance,
             text_scale,
             versions: self.versions.clone(),
@@ -182,6 +183,7 @@ impl Screen {
                 api::set_rescue(*open, None);
             }
             Some(Action::SetAppearance(appearance)) => api::set_appearance(*appearance),
+            Some(Action::CheckEveryStick(on)) => api::set_every_stick(*on),
             Some(Action::Read(form)) => {
                 let text = api::report_to_share((*form).into());
                 self.screens.read(*form, text.into());

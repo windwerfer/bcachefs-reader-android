@@ -405,8 +405,8 @@ root_title=
 # The stick opened in a fresh app process.
 open_stick() {
   "$ADB" shell am force-stop "$PKG"
-  # Before the prompt: Android itself offers to start the app when the stick is plugged in, which
-  # may open it before the owner presses Enter.
+  # Before the prompt: if the app's switch for every stick is on, Android itself offers to start it at the
+  # plug-in, which may open the stick before the owner presses Enter.
   local since pid
   since=$(device_now)
   if [[ "$TTY" -eq 1 ]]; then
@@ -416,7 +416,7 @@ open_stick() {
     say "no terminal: the stick is taken as plugged in already"
   fi
   "$ADB" shell am start -W -n "$PKG/.MainActivity" | sed 's/^/  am: /'
-  say "if the tablet asks whether bcachefs reader may use or handle the USB device, agree" \
+  say "some seconds after the start the tablet asks whether bcachefs reader may use the USB device: agree" \
     "(\"Allow\" or \"OK\")"
   wait_log "$since" "$TIMEOUT_S" '^I/abfs.*usb:.*: opened, root '
   pid=$(app_pid) || problem "adb does not answer: the app's pid is not known"
@@ -550,9 +550,8 @@ replug_steps() {
   closed_handles "holding $HELD" unplugged || return 0
   unplugged=$handles
   say "PLUG THE SAME STICK IN AGAIN NOW (it must be open within 5 minutes; keep the tablet" \
-    "unlocked). The tablet asks whether to open bcachefs reader for the" \
-    "USB device: tap \"OK\" (in a list of apps: bcachefs reader, just once). If it asks nothing" \
-    "within 10 s, open the app bcachefs reader by its icon and tap \"Allow\" or \"OK\"." \
+    "unlocked). Then open the app bcachefs reader by its icon, and tap \"Allow\" or \"OK\" when" \
+    "the tablet asks, some seconds later." \
     "Do not close the app or swipe it away; never accept to set up or format the stick (G30)."
   replug_step "step: replugged" "$1" || return 0
   closed_handles unplugged replugged || return 0

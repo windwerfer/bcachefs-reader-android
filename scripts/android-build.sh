@@ -38,6 +38,7 @@ APP_EXPORTS=(
   Java_io_github_windwerfer_bcachefsreader_UsbVolumes_filesDir
   Java_io_github_windwerfer_bcachefsreader_UsbVolumes_worse
   Java_io_github_windwerfer_bcachefsreader_UsbVolumes_notOpened
+  Java_io_github_windwerfer_bcachefsreader_UsbVolumes_waiting
   Java_io_github_windwerfer_bcachefsreader_DiskService_notice
   Java_io_github_windwerfer_bcachefsreader_DiskService_front
   Java_io_github_windwerfer_bcachefsreader_DiskService_answered
@@ -160,17 +161,24 @@ app_gradle --offline "${LINT_TASKS[@]}" ||
 echo "android-build: Android lint on tools/app, offline: $(head -n 1 "$APP_OUT/lint.txt")"
 
 AAPT2=$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2
-# check_apk APK SO DEBUG: APK carries SO; its manifest protects the provider (MANAGE_DOCUMENTS);
+# check_apk APK SO DEBUG: APK carries SO; its manifest protects the provider (MANAGE_DOCUMENTS) and does not
+# register the app for USB sticks but by an alias that is off (G41);
 # the debug-only activity is in its manifest and code, and the self-check in its code, exactly when
 # DEBUG is yes, and the APK is debuggable exactly then.
 check_apk() {
-  local apk=$1 so=$2 debug=$3 manifest dex check what has
+  local apk=$1 so=$2 debug=$3 manifest alias dex check what has
+  local attached='="android.hardware.usb.action.USB_DEVICE_ATTACHED"'
   [[ -f "$apk" ]] || { echo "android-build: FAIL: no APK at $apk" >&2; exit 1; }
   unzip -p "$apk" lib/arm64-v8a/libabfs_app.so | cmp -s - "$so" ||
     { echo "android-build: FAIL: $apk does not carry $so" >&2; exit 1; }
   manifest=$("$AAPT2" dump xmltree --file AndroidManifest.xml "$apk")
   grep -q 'permission(0x01010006)="android.permission.MANAGE_DOCUMENTS"' <<< "$manifest" ||
     { echo "android-build: FAIL: $apk: the provider is not guarded by MANAGE_DOCUMENTS" >&2; exit 1; }
+  alias=$(sed -nE '/E: activity-alias /,/E: (activity|service|provider) /p' <<< "$manifest")
+  if ! grep -q 'enabled(0x0101000e)=false' <<< "$alias" || ! grep -qF "$attached" <<< "$alias" ||
+    [[ "$(grep -cF "$attached" <<< "$manifest")" -ne "$(grep -cF "$attached" <<< "$alias")" ]]; then
+    echo "android-build: FAIL: $apk: Android would offer the app for every USB stick" >&2; exit 1
+  fi
   dex=$(unzip -p "$apk" 'classes*.dex' | grep -ac "L${DEBUG_CLASS//.//};" || true)
   check=$(unzip -p "$apk" 'classes*.dex' | grep -ac "L${CHECK_CLASS//.//};" || true)
   for what in "manifest:$(grep -c "\"$DEBUG_CLASS\"" <<< "$manifest" || true)" "code:$dex" \
@@ -180,7 +188,7 @@ check_apk() {
     [[ "$has" = "$debug" ]] ||
       { echo "android-build: FAIL: $apk: ${what%%:*} of the debug build: $has, wanted $debug" >&2; exit 1; }
   done
-  echo "android-build: $apk ($(stat -c %s "$apk") bytes): its library, the provider guarded, debug-only parts: $debug"
+  echo "android-build: $apk ($(stat -c %s "$apk") bytes): its library, the provider guarded, not registered for USB sticks, debug-only parts: $debug"
 }
 check_apk "$APP_APK_DEBUG" "$APP_SO_DEBUG" yes
 check_apk "$APP_APK_RELEASE" "$APP_SO_RELEASE" no

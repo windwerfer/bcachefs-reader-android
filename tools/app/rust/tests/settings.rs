@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use abfs_app::api;
 use abfs_app::settings::{self, Asked, FILE, Settings};
+use abfs_app::vold::Word;
 use abfs_ui::egui::ThemePreference;
 
 /// Waits until the file in @dir ends with @text: another thread writes it.
@@ -36,6 +37,7 @@ fn the_kept_settings_hold_before_the_first_open_and_a_change_is_kept() {
     let settings = Settings {
         appearance: ThemePreference::Dark,
         notices_asked: Asked::No,
+        every_stick: false,
     };
     assert_eq!((snapshot.settings, snapshot.unsaved), (settings, false));
 
@@ -43,7 +45,7 @@ fn the_kept_settings_hold_before_the_first_open_and_a_change_is_kept() {
     api::set_appearance(ThemePreference::Light);
     let now = api::snapshot().settings.appearance;
     assert_eq!(now, ThemePreference::Light, "at once");
-    let asked = "\nappearance: light\n";
+    let asked = "\ncheck every USB stick: off\nappearance: light\n";
     wait_for(&dir, &format!("notifications: no{asked}"));
     api::notices_asked();
     wait_for(&dir, &format!("notifications: once{asked}"));
@@ -54,6 +56,18 @@ fn the_kept_settings_hold_before_the_first_open_and_a_change_is_kept() {
     wait_for(&dir, &format!("notifications: no{asked}"));
     api::notices_answered();
     wait_for(&dir, &format!("notifications: yes{asked}"));
+    // Android is told at the start and after each change.
+    let offer = || {
+        let next = api::wait_for_next(Some(Duration::ZERO), &|| Word::Nothing);
+        next.map(|next| next.to_java())
+    };
+    let is = |on: &str| Some(vec!["offer".to_string(), on.to_string()]);
+    assert_eq!(offer(), is("off"));
+    assert_eq!(offer(), None);
+    api::set_every_stick(true);
+    assert_eq!(offer(), is("on"));
+    assert_eq!(offer(), None);
+    wait_for(&dir, "\ncheck every USB stick: on\nappearance: light\n");
     // Many in a row: the last one stays.
     for n in 0..=20 {
         api::set_appearance([ThemePreference::Dark, ThemePreference::Light][n % 2]);

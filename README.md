@@ -16,6 +16,12 @@ This is an independent project, not an official part of bcachefs. It builds on t
 developers; problems of this app belong in this repository, not with them. In the documents the project is
 called `androidbcachefs`, its name until 2026-12-28.
 
+## How to use it
+
+Plug in the stick, then open this app. When Android asks whether the app may use the stick, allow it; the files are then in
+Android's Files app. A stick that Android reads itself stays with Android. If you would like Android to offer the app at every
+plug-in, there is a switch for it on the app's main screen.
+
 ## Where it stands
 
 - The engine, bcachefs-tools userspace (Rust) at upstream 66f0d49 plus a small series of

@@ -794,6 +794,7 @@ fn java_gets_what_it_needs_for_each_action() {
         Action::RescueAll { open: 1, all: true },
         Action::EndRescue(1),
         Action::SetAppearance(abfs_ui::egui::ThemePreference::Dark),
+        Action::CheckEveryStick(true),
     ] {
         assert_eq!(for_java(own, &snapshot), None);
     }

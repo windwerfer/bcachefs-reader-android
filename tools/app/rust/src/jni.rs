@@ -479,6 +479,34 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolume
     }
 }
 
+/// `UsbVolumes.waiting(String[] devices, boolean opened)`: the USB devices with a disk that are there, and that the user
+/// neither allowed nor refused; whether he has just come to the app ([`api::waiting`]). Throws nothing.
+///
+/// # Safety
+/// As [`Java_io_github_windwerfer_bcachefsreader_UsbVolumes_close`]'s; @devices is null or a `String[]`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolumes_waiting(
+    env: *mut JNIEnv,
+    _class: jclass,
+    devices: jobjectArray,
+    opened: jboolean,
+) {
+    abfs_android_glue::start(TAG);
+    let env = Env(env);
+    let Ok(devices) = env.strings(devices) else {
+        return env.clear("waiting");
+    };
+    let told = devices.and_then(|devices| {
+        caught(|| {
+            api::waiting(&devices.unwrap_or_default(), opened);
+            Ok(())
+        })
+    });
+    if let Err(e) = told {
+        e.log_of("waiting");
+    }
+}
+
 /// `UsbVolumes.worse(): boolean`: waits until a disk is known to be damaged or unread where that was not told
 /// before, or more so ([`api::wait_for_worse`]); then the roots and the open folders are to be read
 /// again. False: it cannot wait, now or later. Throws nothing.
@@ -498,7 +526,7 @@ pub unsafe extern "system" fn Java_io_github_windwerfer_bcachefsreader_UsbVolume
 }
 
 /// `DiskService.notice(): String[]`: waits until a notification is to be shown, changed or removed
-/// or a stick opened ([`api::wait_for_next`]), and gives it as [`Next::to_java`](crate::notices::Next::to_java) does.
+/// or a stick opened or asked about, or the app offered at each plug-in or not ([`api::wait_for_next`]), and gives it as [`Next::to_java`](crate::notices::Next::to_java) does.
 /// Null: it cannot wait, now or later. Throws nothing.
 ///
 /// # Safety
