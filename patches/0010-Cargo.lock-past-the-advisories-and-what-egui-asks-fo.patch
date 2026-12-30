@@ -5,24 +5,25 @@ Subject: [PATCH] Cargo.lock: past the advisories, and what egui asks for
 
 The lockfile pinned crates with RustSec advisories: ctutils 0.4.2
 (RUSTSEC-2026-0385, non-constant-time mask generation), rustix 1.1.4
-(RUSTSEC-2026-0486, unsound) and serde_json 1.0.150 (RUSTSEC-2026-0649,
--0650, -0659). Each moves to the first release with the fix, a patch
-release within the same requirement.
+(RUSTSEC-2026-0486, unsound), serde_json 1.0.150 (RUSTSEC-2026-0649,
+-0650, -0659) and tiny_http 0.12.0 (RUSTSEC-2026-0729, -0730). Each
+moves to the first release with the fix, a patch release within the same
+requirement.
 
 log 0.4.33 becomes 0.4.35 and smallvec 1.15.2 becomes 1.16.7: the app
 draws its screens with egui 0.38.1, which asks for these, and links the
-engine with the same versions as this lockfile. Only these five entries
+engine with the same versions as this lockfile. Only these six entries
 change; no manifest changes and no other package moves.
 
 Assisted-by: Claude Opus 5.5 via Claude Code (implementation)
 Assisted-by: Grok (project management and review)
 Assisted-by: Claude Opus 5.6 via Claude Code (implementation)
 ---
- Cargo.lock | 32 ++++++++++++++++----------------
- 1 file changed, 16 insertions(+), 16 deletions(-)
+ Cargo.lock | 36 ++++++++++++++++++------------------
+ 1 file changed, 18 insertions(+), 18 deletions(-)
 
 diff --git a/Cargo.lock b/Cargo.lock
-index 7e0965f77de0f20abb5501eb228d417097c513ba..52baf0507b27f50ef36181b4cfa95a75a73d3551 100644
+index 7e0965f77de0f20abb5501eb228d417097c513ba..d73455d13c3ba3549f29c6afe3c5abe686c99544 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -155,7 +155,7 @@ name = "bcachefs-errno"
@@ -139,3 +140,15 @@ index 7e0965f77de0f20abb5501eb228d417097c513ba..52baf0507b27f50ef36181b4cfa95a75
   "windows-sys 0.61.2",
  ]
  
+@@ -1671,9 +1671,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "tiny_http"
+-version = "0.12.0"
++version = "0.12.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "389915df6413a2e74fb181895f933386023c71110878cd0825588928e64cdc82"
++checksum = "22826deb6e42ee87fd85d2a0a786edcfe5038beadc483f9ad4b5c51dba37e215"
+ dependencies = [
+  "ascii",
+  "chunked_transfer",

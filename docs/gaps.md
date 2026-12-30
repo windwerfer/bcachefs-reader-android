@@ -423,6 +423,8 @@ Withdrawn: it concerned tooling outside this repository.
   serde_json 1.0.157, past the public RustSec advisories (owner decision that day). `cargo audit` on both lockfiles and
   `cargo deny` on `tools/` pass with no ignore ([works](works.md#ci)). `scripts/tools-sync.sh` requires the two
   lockfiles to agree, so such a bump is made in both.
+- 2026-12-30: patch 0010 also moves tiny_http 0.12.0 to 0.12.2 (RUSTSEC-2026-0729, -0730; owner decision that day). Only upstream's command-line
+  tool uses it; it is not in `tools/Cargo.lock` nor in the app.
 
 ## G35: one damaged directory entry fails its whole listing
 - **Status:** closed 2026-12-25 (session damage-d5; the owner decided on 2026-12-22 that a damaged folder opens); not compiled or
