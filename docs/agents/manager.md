@@ -54,7 +54,7 @@ usage window, are in your private notes; if they hold none, ask the owner. Never
 Four steps, in this order:
 
 1. **Is it on the *Now* list of ROADMAP?** If not, it goes on the *Later* list, also when it is small and sensible, and is not offered
-   to the owner while a piece of work is unfinished. Only wrong content or a danger to the user's data goes before the list.
+   to the owner while a piece of work is unfinished. Only wrong content, a danger to the user's data, or a crash or hang on a sound disk goes before the list.
 2. **What does Linux do, and for sticks, what is usual on Android?** Build the smallest thing that does the same.
 3. **Decide yourself** and record it in [choices.md](choices.md).
 4. **Ask the owner only what is theirs:** their data, money, their devices, what users see in a new way, and AGENTS.md section 5. Few at a time.

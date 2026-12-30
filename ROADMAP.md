@@ -9,11 +9,12 @@ A goal is met when its gate has run and passed, recorded in [docs/works.md](docs
 1. [ ] **The button "Open this stick"**, for several sticks on one bus: the four faults its review found are cured, all checks pass on GitHub, it is on
    `main` ([gaps](docs/gaps.md) G41).
 2. [ ] **Two messages as on the other two readers** ([decision](docs/agents/decisions.md), 2026-12-30): the advice to copy the files first goes; "files may be
-   missing" is said also for damaged subvolumes and snapshots, and for nothing beyond names and inodes.
+   missing" is said if the index of names, inodes, subvolumes or snapshots is damaged, and for no other.
 3. [ ] **Sticks with partitions** ([plan-partitions](docs/agents/plan-partitions.md), G27): P1 to P3 are on `main`. The tablet with the owner's second stick (P4),
    then the stick that Android has too (P5), the known drives (P6), logical partitions (P7), the fuzz target (P8).
 4. [ ] **What is built is seen on the tablet**, with the owner: the list in [gaps](docs/gaps.md) G42. It closes goal 6 below.
 5. [ ] **The page of tested sticks** ([plan-stick-page](docs/agents/plan-stick-page.md)): one table of what the app does with which stick.
+6. [ ] **The log in the app** (decision 2026-12-29: after the partitions). Its search box needs a text input: first tell the owner the lines of Java.
 
 Goal 6, the app's own screens (owner, 2026-12-20), is built and on `main`: the name of a foreign filesystem, the report to share, the settings, the button to the file
 browser, the last changes of a stick that was not removed safely. Each is ticked off when it was seen on the tablet (4).
@@ -22,7 +23,6 @@ browser, the last changes of a stick that was not removed safely. Each is ticked
 
 Wanted, but not begun without the owner's word. A new idea goes here, also a small one.
 
-- The log in the app, with a search box (decision 2026-12-29).
 - The languages English, German, Spanish; the screen reader (decisions 2026-12-22).
 - The engine in a process of its own, a trial.
 - The next move of the upstream pin, and one test run without patches 0011 to 0021, after which the owner decides which stay.

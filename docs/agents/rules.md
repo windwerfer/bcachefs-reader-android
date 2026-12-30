@@ -21,8 +21,8 @@ complete archive with the reasons. Open a single entry there when the work touch
 - Only one can have a stick at a time, Android or the app, and always the whole stick.
 - A stick is opened only when Android has looked at it and has no use for it. What is mounted, being checked or in use by another app is left
   alone. **What is not certain is not taken.** Times and cases: decisions 2026-12-28, G30.
-- The app is quiet at a plug-in: Android does not offer it unless the switch on the main screen is on (off by default), and there is no question
-  for the permission for a stick that Android can read.
+- The app is quiet at a plug-in: Android does not offer it unless the switch on the main screen is on (off by default), and it does not
+  ask by itself for the permission for a stick that Android can read; only after the user pressed a button.
 - Several sticks on one bus: the card has the button "Open this stick" (2026-12-30).
 - A stick with a bcachefs partition beside one that Android reads: the card says so and has a button to look for bcachefs; the user ejects the stick
   in Android, we never do. "Always do this with this stick" is a checkbox; the settings list the known drives (ask, ignore, always).
@@ -36,8 +36,8 @@ complete archive with the reasons. Open a single entry there when the work touch
 - A file that cannot be verified opens under its own name; that is said once, with a list apart from the damaged ones.
 - "..., and files may be missing" only if the index of names, inodes, subvolumes or snapshots is damaged (2026-12-30).
 - No advice "copy your files first" on the screen; the guide may explain it (2026-12-30).
-- The rescue is a place of its own, offered only when files are damaged or unread. Its files are called `NAME.incomplete`. Ignoring checksums
-  would be a separate choice with a warning.
+- The rescue is a place of its own, offered only when files are damaged or unread. Its files are called `NAME.incomplete`. Nothing is added
+  to it until the owner has answered (ROADMAP, *Later*).
 - "Lost" is said only if something was really lost.
 
 ## Code, tests, GitHub
