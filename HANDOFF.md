@@ -15,7 +15,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   in G38, the screens' limits in G40.
 - **D9, the notifications,** seen on the tablet with the owner's stick (2026-12-28): the one of the disk is right, its button opens the Files app, and it goes and comes with the stick. Not seen: the one of a refused file. Java: 842 lines before it, 1059 with it.
 - **The damage test runs in 83 named parts** (`scripts/host-smoke.sh`, `--damage-jobs N`); `--damage-short` runs 53 of them. The full set is the gate.
-- **Two cloud computers** (cloud-jobs.md) compile and test. The queue of heavy jobs here is mostly taken by other projects. On the tablet: no app of ours.
+- **Tests run on GitHub** (branch `test/TOPIC`) and here; the cloud computers only after asking the owner (2026-12-30). The queue of heavy jobs here is mostly taken by other projects. On the tablet: no app of ours.
 
 ## Exact next step: see "Next pieces"; what is open from before
 1. On `main` since 2026-12-28, reviewed twice, all gates passed in the cloud (a60cd37): (a) a stick is opened only when Android has looked and found nothing
@@ -33,7 +33,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
    since 2026-12-29, reviewed, all gates passed in the cloud (493865a, the same code). Never on a real stick. **Next: the tablet with the owner's second stick, layout 1** (`second-stick/`, not in the
    repository; the owner runs the script), then layout 2 with the app; say before what shows.
    P4, first half, seen on the tablet (devlog tablet-eject): an ejected stick stays in Android's list and reachable. The owner ejects with the button in Android's notification.
-   **Week from the owner's next quota on:** the decision "we do not repair bcachefs" (2026-12-28): all 21 patches stay for now; one run of the damage tests in the cloud without 0011
+   **Week from the owner's next quota on:** the decision "we do not repair bcachefs" (2026-12-28): all 21 patches stay for now; one run of the damage tests (GitHub, on a test branch) without 0011
    to 0021, then the owner decides which stay; 0021 stays (2026-12-29). The run looks above all for content that is wrong or missing with no warning (0014, 0016, 0017); 0020 goes with the next move of the pin (2026-12-29); the rest goes with the next move of the pin. No new engine patch.
 3. Small, open: the engine's own messages with file paths may reach logcat in release
    builds; whether a btree node that arrives wrong once is read again (end of G38); `report.txt` on the tablet; jni-boundary.md says an
@@ -41,7 +41,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 
 ## Next pieces, in this order, each for a fresh worker
 1. **The button "Open this stick"** (decision of 2026-12-30; `tools/app/rust/src/plugged.rs`, `seen_for`; `screen.rs`; `UsbVolumes.java` has the permission question): on the card of a stick when several are on one bus. 45 of the 100 lines of Java are left. To be seen with a hub, the bcachefs stick and the exFAT stick.
-2. After a push to `main`: look at SonarCloud's result once it is done, and mend what it finds in the next piece. Finished work goes to `test/TOPIC` first (AGENTS.md section 3); the cloud computers do deliberate faults and special jobs.
+2. After a push to `main`: look at SonarCloud's result once it is done, and mend what it finds in the next piece. With the next push of code: `save-if: ${{ github.ref == 'refs/heads/main' }}` at rust-cache (`.github/actions/setup-rust`), so that test branches save no cache.
 3. P5, P6, P7, P8 of the plan, the page of tested sticks, the log in the app, then the trial of the engine in a process of its own.
 
 ## Questions to the owner

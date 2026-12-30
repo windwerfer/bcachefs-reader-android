@@ -6,6 +6,11 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-30: tests run on GitHub, on a test branch first
+
+Owner decision (Thomas, 2026-12-30), for all three readers. Finished work goes to a branch `test/TOPIC`, GitHub runs its checks there, and it goes to `main` only once all passed there and here; what is merged is what was
+tested. SonarCloud runs for `main` only and is looked at later. The cloud computers are not used as a rule any more, this replaces "it does not sit idle" (2026-12-24): for something GitHub cannot do the owner is asked first.
+
 ## 2026-12-30: what of a fault in bcachefs may be public
 
 Owner decision (Thomas, 2026-12-30), for all three readers; it replaces "not public until reported" of 2026-12-24. A crash, a hang, wrong or missing data or a wrong message may be named at once: in notes,

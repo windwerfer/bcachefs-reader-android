@@ -1,5 +1,7 @@
 # Jobs on the cloud computer
 
+**Not used as a rule since 2026-12-30** (owner): tests run on GitHub, on a branch `test/TOPIC`. For something that GitHub cannot do, ask the owner first; this page is for that case.
+
 How a manager uses the cloud computer the owner set up for this project. The rules are the owner's
 ([decisions](decisions.md), 2026-12-22: "long jobs may run on a cloud computer", "a cloud environment for
 each project", "files from the cloud computer come through one private artifact", "nothing encoded").
