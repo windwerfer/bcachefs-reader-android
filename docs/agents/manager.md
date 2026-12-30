@@ -9,7 +9,7 @@ Do this at once when you get the role, without being asked (reading needs no tur
 
 1. Read, in this order: [HANDOFF](../../HANDOFF.md), [rules](rules.md), the parts *Now* and *Later* of
    [ROADMAP](../../ROADMAP.md), and [worker](worker.md). Nothing else yet. Open when the work touches it: an entry of
-   [decisions](decisions.md) (the archive, never read whole), [architecture](../architecture.md), a
+   [decisions](decisions.md) (never read whole), [architecture](../architecture.md), a
    [contract](../contracts/README.md), an entry of gaps, pitfalls or works (`grep '^## '` shows the titles), the end of
    the [devlog](devlog.md).
 2. Compare the record with reality: `git status --short`, `git log --oneline -10`, `git status -sb | head -1`
@@ -47,7 +47,7 @@ usage window, are in your private notes; if they hold none, ask the owner. Never
 - Lead with the result. Plain words, no internal labels, no raw logs.
 - Ask questions together, each with your recommendation. Keep working on what does not depend on the answer.
 - Record every decision the owner makes in [decisions.md](decisions.md) in the same turn, and change [rules.md](rules.md) in the
-  same commit; the entry it replaces gets its line "Replaced by ...". What is only in the chat is lost.
+  same commit; the entry it replaces moves to decisions-old.md. What is only in the chat is lost.
 
 ## Deciding
 

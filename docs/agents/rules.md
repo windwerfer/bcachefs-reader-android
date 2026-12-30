@@ -1,10 +1,10 @@
 # The rules that hold today
 
-The owner's decisions in force, on one page. The manager reads this at the start **instead of** [decisions.md](decisions.md), the
-complete archive with the reasons. Open a single entry there when the work touches it: `grep -n '^## ' docs/agents/decisions.md` shows the titles.
+The owner's decisions in force, on one page. The manager reads this at the start **instead of** [decisions.md](decisions.md), which has the
+reasons. Open a single entry there when the work touches it: `grep -n '^## ' docs/agents/decisions.md` shows the titles.
 
 - **If the two differ, the newest dated decision wins**, and this page is the mistake: mend it.
-- **A new decision changes this page in the same commit**, and the entry it replaces gets one line, "Replaced by ...".
+- **A new decision changes this page in the same commit**, and the entry it replaces moves to [decisions-old.md](decisions-old.md), which nobody reads.
 - At most 80 lines. What [AGENTS.md](../../AGENTS.md) or a [contract](../contracts/README.md) says is not repeated here.
 
 ## What the app is

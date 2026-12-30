@@ -48,7 +48,7 @@ Where things are. A manager reads what manager.md lists, a worker what its brief
 | [docs/gaps.md](docs/gaps.md) | every known shortfall: the work list |
 | [docs/works.md](docs/works.md) | what is proved, with the command that proves it |
 | [docs/contracts/](docs/contracts/README.md) | code quality, block source, JNI boundary, DocumentsProvider, test images |
-| [docs/agents/decisions.md](docs/agents/decisions.md) | the archive of owner decisions with their reasons; do not reopen them ([choices](docs/agents/choices.md): sessions' own) |
+| [docs/agents/decisions.md](docs/agents/decisions.md) | owner decisions with their reasons, opened entry by entry; do not reopen them; old ones are in decisions-old.md ([choices](docs/agents/choices.md): sessions' own) |
 | [docs/pitfalls.md](docs/pitfalls.md) | what broke before, and the fix |
 | [docs/agents/cloud-jobs.md](docs/agents/cloud-jobs.md) | long jobs on the cloud computer: setting it up, giving a job, getting results back |
 | [docs/probes/](docs/probes/) | measurements on the tablet |
@@ -202,7 +202,7 @@ gaps that block it. Briefs cite gap ids (`G3`). Never invent a number: a figure 
 | `docs/agents/manager.md`, `worker.md` | the two roles | at most 150 lines each |
 | `docs/agents/plan-*.md`, `review-*.md` | the plan or review of one goal; history once the goal is met | |
 | `docs/agents/devlog.md` | one short entry per finished piece of work | append-only |
-| `docs/agents/decisions.md` | dated owner decisions with reasons, owner entries only | append-only, newest first; a replaced entry gets one line that says so |
+| `docs/agents/decisions.md` | dated owner decisions with reasons, owner entries only | append-only, newest first; a replaced entry moves to `decisions-old.md` |
 | `docs/agents/choices.md` | dated engineering choices a session made on its own | append-only, newest first |
 | `docs/pitfalls.md` | things that broke, with cause and fix | short entries |
 | `docs/works.md` | proven facts, each with the command that proves it | only what is proved |
