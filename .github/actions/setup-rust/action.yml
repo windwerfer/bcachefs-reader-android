@@ -42,3 +42,5 @@ runs:
           tools
           bcachefs-tools
         cache-targets: false
+        # A test branch reads main's cache and saves none of its own.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

@@ -74,6 +74,8 @@ jobs:
         run: scripts/android-check.sh
       - name: Libraries and APKs (android-build)
         run: scripts/android-build.sh
+      - name: Licences and the Java line count (licences)
+        run: scripts/licences.sh
       - name: Disk use
         if: always()
         run: df -h / /var/tmp
