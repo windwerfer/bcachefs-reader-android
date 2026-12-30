@@ -7,16 +7,18 @@ History: [devlog](docs/agents/devlog.md).
 
 - A normal app reads a bcachefs USB stick on the owner's tablet and shows it to other apps, read-only (goals 1 to 5). Its own screens, the
   notifications, the rescue and up to 4 bcachefs partitions on a stick are on `main`, tested on GitHub or in the cloud.
-- The button "Open this stick" is built (3ecc07e, 7670151; no Java) and reviewed once. It is **not on GitHub's `main`**: the commits here are ahead
-  of it. All checks passed on the branch `test/open-this-stick` at a612639.
+- The button "Open this stick" is on `main` (a3fa564): reviewed, its four faults cured, all checks passed on GitHub.
+- Not pushed yet: a small change to `scripts/make-partitioned-image.py` and `lib.sh` for SonarCloud's one finding (python:S5443, a public folder named as the default;
+  it alone makes the quality gate fail). Tried by hand here; it goes out with the next piece.
 - What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. No app of ours is on it now.
 
 ## The next step
 
-Cure the four faults which the review of the button found (G41, "Found by the review"), with a fresh worker, each with a test that fails first. Then all
-checks on `test/open-this-stick`, then `main`, then look at SonarCloud: d55ae2c should end its one finding (pythonsecurity:S8707). Nothing beside it.
+Two messages as on the other two readers (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`,
+`ADVICE` in the tests of `tools/app/rust/src/state.rs`. (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and
+`trust.rs` name both btrees; what the code says of them today was not looked at. Then `test/TOPIC`, `main`, SonarCloud.
 
-After that: ROADMAP, *Now*, from 2 on.
+After that: ROADMAP, *Now* 3, the tablet with the owner.
 
 ## Questions to the owner
 

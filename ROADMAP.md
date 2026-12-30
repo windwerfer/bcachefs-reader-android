@@ -6,8 +6,7 @@ A goal is met when its gate has run and passed, recorded in [docs/works.md](docs
 
 ## Now
 
-1. [ ] **The button "Open this stick"**, for several sticks on one bus: the four faults its review found are cured, all checks pass on GitHub, it is on
-   `main` ([gaps](docs/gaps.md) G41).
+1. [x] **The button "Open this stick"**, for several sticks on one bus: on `main` since 2026-12-30 (a3fa564), not seen on the tablet ([gaps](docs/gaps.md) G41).
 2. [ ] **Two messages as on the other two readers** ([decision](docs/agents/decisions.md), 2026-12-30): the advice to copy the files first goes; "files may be
    missing" is said if the index of names, inodes, subvolumes or snapshots is damaged, and for no other.
 3. [ ] **Sticks with partitions** ([plan-partitions](docs/agents/plan-partitions.md), G27): P1 to P3 are on `main`. The tablet with the owner's second stick (P4),
