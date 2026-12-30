@@ -111,12 +111,12 @@ A report is a claim. Before you accept it:
 1. `git log --stat` for its commits: only the files the brief covered, the owner's identity, right
    trailers, nothing left over.
 2. Run the "done when" command yourself, output to a log file, and read only its end. After code changes
-   that is `scripts/ci.sh`, in the background.
+   the short checks here (`scripts/lint.sh`, `scripts/docs-check.sh`, the tests of `tools/`), then all of them on GitHub (6).
 3. Code that touches the engine, the read path, USB, JNI, `unsafe` or hostile input gets a **separate
    review worker** that did not write it. Give it the commits and the contracts, not the author's reasoning.
 4. New facts are in the documents, not only in the report. If they are missing, the work is not finished.
 5. Then push (AGENTS.md section 4): only what passed, and read what goes out, as it is public at once. Look afterwards at the hosted CI and SonarCloud. Document-only pushes start no CI run.
-6. Tests run on GitHub, on a branch `test/TOPIC`, and finished work passes there and here before it goes to `main`. The [cloud computers](cloud-jobs.md) are not used as a rule (owner, 2026-12-30): for what GitHub cannot do, ask the owner first.
+6. Tests run on GitHub, on a branch `test/TOPIC`, and finished work passes there before it goes to `main`; here only the short checks run, no test twice. The [cloud computers](cloud-jobs.md) are not used as a rule (owner, 2026-12-30): for what GitHub cannot do, ask the owner first.
 
 ## Keeping your context small
 

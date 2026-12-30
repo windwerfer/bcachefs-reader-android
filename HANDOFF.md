@@ -15,7 +15,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
   in G38, the screens' limits in G40.
 - **D9, the notifications,** seen on the tablet with the owner's stick (2026-12-28): the one of the disk is right, its button opens the Files app, and it goes and comes with the stick. Not seen: the one of a refused file. Java: 842 lines before it, 1059 with it.
 - **The damage test runs in 83 named parts** (`scripts/host-smoke.sh`, `--damage-jobs N`); `--damage-short` runs 53 of them. The full set is the gate.
-- **Tests run on GitHub** (branch `test/TOPIC`) and here; the cloud computers only after asking the owner (2026-12-30). The queue of heavy jobs here is mostly taken by other projects. On the tablet: no app of ours.
+- **Tests run on GitHub** (branch `test/TOPIC`), here only the short checks; the cloud computers only after asking the owner (2026-12-30). The queue of heavy jobs here is mostly taken by other projects. On the tablet: no app of ours.
 
 ## Exact next step: see "Next pieces"; what is open from before
 1. On `main` since 2026-12-28, reviewed twice, all gates passed in the cloud (a60cd37): (a) a stick is opened only when Android has looked and found nothing
@@ -41,7 +41,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 
 ## Next pieces, in this order, each for a fresh worker
 1. **The button "Open this stick"** (decision of 2026-12-30; `tools/app/rust/src/plugged.rs`, `seen_for`; `screen.rs`; `UsbVolumes.java` has the permission question): on the card of a stick when several are on one bus. 45 of the 100 lines of Java are left. To be seen with a hub, the bcachefs stick and the exFAT stick.
-2. After a push to `main`: look at SonarCloud's result once it is done, and mend what it finds in the next piece. With the next push of code: `save-if: ${{ github.ref == 'refs/heads/main' }}` at rust-cache (`.github/actions/setup-rust`), so that test branches save no cache.
+2. After a push to `main`: look at SonarCloud's result once it is done, and mend what it finds in the next piece. With the next push of code: `save-if: ${{ github.ref == 'refs/heads/main' }}` at rust-cache (`.github/actions/setup-rust`), so that test branches save no cache; and `scripts/licences.sh` as a step behind android-build in `build.yml`, the one part of `ci.sh` that GitHub does not run yet.
 3. P5, P6, P7, P8 of the plan, the page of tested sticks, the log in the app, then the trial of the engine in a process of its own.
 
 ## Questions to the owner
