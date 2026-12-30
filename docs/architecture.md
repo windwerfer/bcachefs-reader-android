@@ -22,7 +22,7 @@ the USB stick
 ```
 
 `UsbVolumes.java` hands the descriptor of an allowed stick to Rust. When the user is asked for one that is not allowed, `plugged.rs` says: only while the
-app is on the screen, and only if Android's list of disks (`vold.rs`) shows that it has no use for the stick. Android offers the app at a plug-in only if the switch on the first screen is on. What the app knows is one snapshot:
+app is on the screen, and only if Android's list of disks (`vold.rs`) shows that it has no use for the stick, or if he pressed "Open this stick", which is there when several are on one USB bus. Android offers the app at a plug-in only if the switch on the first screen is on. What the app knows is one snapshot:
 each disk with its state (`tools/app/rust/src/state.rs`) and how many files were refused or not completely read (`losses.rs`, kept until the process ends). A disk without bcachefs is
 named by a few marks at its start (`foreign.rs`). Before the engine gets a disk, `partitions.rs` looks for a partition table: each
 partition with bcachefs, up to 4, is opened through a `Window` of its own as a disk of its own, else the whole disk. A close or an unplug

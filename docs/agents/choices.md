@@ -5,6 +5,17 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-30: the button "Open this stick" (session button, G41)
+
+- **Both sticks have the button,** also the one that Android uses, as they cannot be told apart. Pressed on that one, Android's question comes and then the words there are already: "Android has opened this stick."
+- **The button is there only if the permission will tell:** at least two on one bus that are not ours, and the port of each disk of Android's list known. Else the card is as before.
+- **No line of Java.** The press goes the way of the question that the app asks by itself (`DiskService.notice`, "ask"). Java takes a refused stick out of its list, as it does one that was unplugged; one whose
+  button was pressed stays with Rust, which looks in Android's list of attached devices whether it is still there.
+- **A refusal after a press is not shown as the last failure,** only logged: the card is still there. A refusal of the app's own question is told as before.
+- **One whose button was pressed is asked about by the button or after the icon only,** also if the other stick is pulled out meanwhile: then its card is "This stick is not open", with the way over the icon.
+- **While the question is open the card stays,** so that nothing jumps if the answer is no. A press right before the app is left is forgotten.
+- **The 30 s for a disk whose volumes went** (it may be being formatted) count for the port that had them. Before, the volumes of the stick beside it made an allowed one wait as long.
+
 ## 2026-12-29: several filesystems on one stick (session several, G27)
 
 - **At most the first 4 partitions with bcachefs are tried.** The engine can keep up to 64 MiB of a journal for each while it opens, and its index beside that; how much on a device is not

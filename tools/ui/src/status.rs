@@ -5,7 +5,7 @@ use egui::Ui;
 
 use crate::look::GAP;
 use crate::parts::{button, card, check_box, line, small, text, title, unsaved};
-use crate::{Action, Disk, Line, Rescue, Shown, Warning, Weight, texts};
+use crate::{Action, Disk, Line, Rescue, Shown, Stick, Warning, Weight, texts};
 
 /// What was pressed here.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,12 +43,8 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: Option<Warning>) -> Option
         pressed = pressed.or(card(ui, |ui| disk(ui, one)));
         ui.add_space(GAP);
     }
-    for stick in &shown.sticks {
-        card(ui, |ui| {
-            title(ui, &stick.title);
-            text(ui, stick.text.as_str());
-            small(ui, &stick.device);
-        });
+    for one in &shown.sticks {
+        pressed = pressed.or(card(ui, |ui| stick(ui, one)));
         ui.add_space(GAP);
     }
     for failure in &shown.failures {
@@ -63,6 +59,15 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: Option<Warning>) -> Option
         ui.add_space(GAP);
     }
     pressed.or(card(ui, |ui| every_stick(ui, shown.every_stick)))
+}
+
+fn stick(ui: &mut Ui, stick: &Stick) -> Option<Pressed> {
+    title(ui, &stick.title);
+    text(ui, stick.text.as_str());
+    small(ui, &stick.device);
+    let opens = stick.opens.as_ref()?;
+    let pressed = button(ui, (texts::OPEN_STICK, opens), texts::OPEN_STICK);
+    pressed.then(|| Pressed::Do(Action::OpenStick(opens.clone())))
 }
 
 /// Whether the app is offered at each plug-in, which is so if @on.

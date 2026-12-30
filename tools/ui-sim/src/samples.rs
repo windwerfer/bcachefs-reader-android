@@ -105,6 +105,7 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             title: title.into(),
             text,
             device: DEVICE.into(),
+            opens: None,
         }],
         ..shown(Vec::new())
     };
@@ -211,6 +212,19 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             "stick-not-open",
             stick(texts::STICK_NOT_OPEN, texts::STICK_OPEN_IT.into()),
         ),
+        ("sticks-with-a-button", {
+            let one = |device: &str| Stick {
+                title: texts::STICK_NOT_OPEN.into(),
+                text: texts::STICK_ONE_OF_SEVERAL.into(),
+                device: device.into(),
+                opens: Some(device.into()),
+            };
+            Shown {
+                idle: true,
+                sticks: vec![one(DEVICE), one("usb:/dev/bus/usb/001/003")],
+                ..shown(Vec::new())
+            }
+        }),
         (
             "stick-waits",
             stick(texts::STICK_WAITS, texts::STICK_CHECKED.into()),

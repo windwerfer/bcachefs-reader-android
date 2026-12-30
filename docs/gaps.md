@@ -361,7 +361,7 @@ Withdrawn: it concerned tooling outside this repository.
   failed. **This was never run on a device.** Measured on the TB336FU, Android 16, without this code (Android's log, from the plug-in on):
   - the bcachefs stick: Android looks for partitions after 1.03 s, our activity starts after 1.8 s;
   - a stick with exFAT and NTFS: the first volume in the list after 1.22 s and open after 1.40 s; then `fsck.ntfs`, which writes, until 12.55 s, and the second open after 12.7 s.
-- **Since 2026-12-29** (G41) the same is asked before the user is asked for the permission, so a stick that Android has brings no question.
+- **Since 2026-12-29** (G41) the same is asked before the user is asked for the permission, so a stick that Android has brings no question, unless the user presses "Open this stick" on its card.
 - Known limits:
   - the list is not in Android's public SDK, and may be refused one day. Then the app's table of mounts must do, with 15 s of waiting: a check that takes longer and was never seen in
     the list is cut off by us. An app sees the mount of a USB stick there (2026-12-28);
@@ -638,15 +638,21 @@ Withdrawn: it concerned tooling outside this repository.
 - **The tests' font** is Ubuntu Light: widths on a device differ, and nothing was measured there.
 
 ## G41: Android offers the app for every USB stick
-- **Status:** built 2026-12-29, **never run on a device** (owner decisions 2026-12-28, "the app is quiet when a stick is plugged in" and "the switch for the pop-up is on the main screen").
+- **Status:** built 2026-12-29, the button "Open this stick" 2026-12-30, **never run on a device** (owner decision 2026-12-30, "a button "Open this stick" when it is unclear which stick Android has"; owner decisions 2026-12-28, "the app is quiet when a stick is plugged in" and "the switch for the pop-up is on the main screen").
 - The filter for USB sticks is at an alias of `MainActivity` that is off (`.AtPlugIn`); the switch on the first screen turns it on, and at each start of the process Android is told
   the kept setting. For a stick that is not allowed, `plugged.rs` asks Android's list of disks, which needs no permission, and only one that Android has no use for brings
   Android's question, and only while the app is on the screen. That is about 2 s after the app was opened; after the answer there is no second wait.
 - Known limits:
   - **two sticks at once:** a stick tells its port only once it is allowed. Before that, the app knows which disk of Android's list it is only if no other stick is on the same USB bus, besides
-    one that this app has open. Else a bcachefs stick beside one that Android has open is not asked about: its card says to unplug the other one and to open the app again. Before, it was opened;
+    one that this app has open. Else a bcachefs stick beside one that Android has open is not asked about by itself: both cards have the button "Open this stick". Pressed, it brings Android's question,
+    and once allowed the port tells: one that Android uses is left alone and its card says so, one that is being checked is waited for, else it is opened. Refused, the card and the button stay. No button,
+    and as before the advice to unplug the others and to open the app again, if Android's list or a disk's port cannot be read, as the permission would not tell more then;
+  - after two minutes such a card is no longer brought up to date: it stays as it was when another stick was opened or unplugged since, until the button is pressed or the app is opened again. A press then
+    waits up to 2 s after the permission;
+  - the plain text that stands in for the screens if they cannot be drawn has no button;
   - a stick without a driver is not in Android's list. The app leaves its stick so when it is ended, and opens it at the next start, as the permission lasts until the unplug. If the
     permission is lost too, as after a new installation, the stick has to be plugged in again;
   - the user can have the app opened without a question by "always" in Android's own pop-up; what becomes of that when the switch is turned off was not looked at.
 - To see on the tablet: with the switch on and the app open, whether "This stick is not open" comes when Android's pop-up is closed, and not before; whether the plug-in reaches the app while it is open (Android's broadcast, read in its source as sent to every app that listens); that the pop-up is gone, and comes with the
-  switch; and whether the permission has to be given at each plug-in (supposed: yes).
+  switch; whether the permission has to be given at each plug-in (supposed: yes); and with the bcachefs stick and one of Android's in a hub, that both cards have the button, and what a press on each
+  brings, allowed and refused.

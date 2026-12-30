@@ -359,6 +359,7 @@ fn for_java(action: Action, snapshot: &Snapshot) -> Option<[String; 3]> {
         Action::Read(_)
         | Action::SetAppearance(_)
         | Action::CheckEveryStick(_)
+        | Action::OpenStick(_)
         | Action::StartRescue { .. }
         | Action::RescueAll { .. }
         | Action::EndRescue(_)

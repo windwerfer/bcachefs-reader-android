@@ -186,6 +186,7 @@ impl Screen {
             }
             Some(Action::SetAppearance(appearance)) => api::set_appearance(*appearance),
             Some(Action::CheckEveryStick(on)) => api::set_every_stick(*on),
+            Some(Action::OpenStick(stick)) => api::ask_for(stick),
             Some(Action::Read(form)) => {
                 let text = api::report_to_share((*form).into());
                 self.screens.read(*form, text.into());
@@ -270,6 +271,7 @@ fn shown_stick(stick: &Stick) -> abfs_ui::Stick {
         title: stick.title().into(),
         text: stick.text(),
         device: one_line(&stick.device),
+        opens: stick.has_button().then(|| stick.device.clone()),
     }
 }
 

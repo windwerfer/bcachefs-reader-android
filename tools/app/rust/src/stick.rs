@@ -17,13 +17,16 @@ pub enum Reader {
     Android,
     /// Android has a USB disk open, and it cannot be told whether it is this one.
     Perhaps,
+    /// The same with several on one USB bus: once the user allows this one, its port tells. The screen has a button for
+    /// that.
+    OneOfSeveral,
     /// Android has not decided. We do not, or not yet.
     NotKnown,
     /// The same after the longest time that we wait for it.
     Unfinished,
     /// Another app has claimed it.
     App,
-    /// Nobody: Android itself asked the user whether this app is to open it.
+    /// Nobody: the user was asked whether this app is to open it, by Android itself or after he pressed the button.
     Offered,
     Nobody,
 }
@@ -119,6 +122,11 @@ impl Stick {
         }
     }
 
+    /// Whether the user can have himself asked for the permission.
+    pub fn has_button(&self) -> bool {
+        self.reader == Reader::OneOfSeveral
+    }
+
     pub fn title(&self) -> &'static str {
         match self.reader {
             Reader::Android | Reader::Perhaps => texts::STICK_LEFT,
@@ -127,7 +135,7 @@ impl Stick {
             Reader::NotKnown if self.known == Known::NotTouched => texts::STICK_WAITS,
             Reader::NotKnown => texts::STICK_GIVEN_BACK,
             Reader::App => texts::STICK_IN_USE,
-            Reader::Offered => texts::STICK_NOT_OPEN,
+            Reader::Offered | Reader::OneOfSeveral => texts::STICK_NOT_OPEN,
             Reader::Nobody => texts::STICK_UNREAD,
         }
     }
@@ -139,6 +147,7 @@ impl Stick {
                 let text = match self.reader {
                     Reader::Android => texts::STICK_ANDROIDS,
                     Reader::Perhaps => texts::STICK_NOT_TOUCHED,
+                    Reader::OneOfSeveral => texts::STICK_ONE_OF_SEVERAL,
                     Reader::NotKnown | Reader::Nobody => texts::STICK_CHECKED,
                     Reader::Unfinished => texts::STICK_TRY_AGAIN,
                     Reader::App => texts::STICK_APPS,
@@ -153,7 +162,8 @@ impl Stick {
             Known::Found(found) => (found.text(), found.has_bcachefs()),
         };
         let files = match self.reader {
-            Reader::NotKnown
+            Reader::OneOfSeveral
+            | Reader::NotKnown
             | Reader::Unfinished
             | Reader::App
             | Reader::Offered
@@ -197,6 +207,11 @@ mod tests {
         for (reader, title, text) in [
             (Reader::Android, texts::STICK_LEFT, texts::STICK_ANDROIDS),
             (Reader::Perhaps, texts::STICK_LEFT, texts::STICK_NOT_TOUCHED),
+            (
+                Reader::OneOfSeveral,
+                texts::STICK_NOT_OPEN,
+                texts::STICK_ONE_OF_SEVERAL,
+            ),
             (Reader::NotKnown, texts::STICK_WAITS, texts::STICK_CHECKED),
             (
                 Reader::Unfinished,
@@ -208,6 +223,7 @@ mod tests {
         ] {
             let left = Stick::left("usb:1", reader);
             assert_eq!((left.title(), left.text().as_str()), (title, text));
+            assert_eq!(left.has_button(), reader == Reader::OneOfSeveral);
         }
         let unread = Stick::looked_at("usb:1", Known::Unread("why".into()));
         assert_eq!(unread.reader, Reader::NotKnown);

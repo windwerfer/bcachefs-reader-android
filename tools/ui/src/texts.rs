@@ -272,6 +272,11 @@ pub const STICK_LEFT: &str = "This stick is left to Android";
 pub const STICK_NOT_TOUCHED: &str = "Android has opened a USB disk, so this app does not touch this stick. Look for \
     its files in the Files app. If this stick has bcachefs, unplug the other USB disks, then open this app again by \
     its icon.";
+/// The same with several on one USB bus, and the button for it (decision of 2026-12-30).
+pub const STICK_ONE_OF_SEVERAL: &str = "More than one USB stick is plugged in, and Android is using at least one of \
+    them. This app can only find out which after you allow it to use this stick. A stick that Android is using stays \
+    with Android.";
+pub const OPEN_STICK: &str = "Open this stick";
 pub const STICK_ANDROIDS: &str =
     "Android has opened this stick. Look for its files in the Files app.";
 pub const STICK_WAITS: &str = "Waiting until Android has finished with this stick";

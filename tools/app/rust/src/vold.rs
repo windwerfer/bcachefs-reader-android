@@ -123,7 +123,8 @@ pub(crate) struct History {
     listed: Option<(String, Instant)>,
     /// How long it must say that until the disk is free.
     needs: Duration,
-    had_volumes: bool,
+    /// The ports of the disks that had volumes; None: one whose port is not known.
+    had_volumes: Vec<Option<String>>,
     /// Android was seen to have a use for it, since it was plugged in or given back.
     was_in_use: bool,
     /// Since when the list cannot be read and no mount is seen.
@@ -167,7 +168,7 @@ impl History {
                 Some(age) if age <= FRESH => LATER,
                 _ => FIRST,
             },
-            had_volumes: false,
+            had_volumes: Vec::new(),
             was_in_use: false,
             silent: None,
             is_closed: false,
@@ -188,7 +189,7 @@ impl History {
         (self.there, self.from) = (now, now);
         self.limits = Limits::GIVEN_BACK;
         (self.listed, self.needs, self.silent) = (None, LATER, None);
-        (self.had_volumes, self.was_in_use) = (false, false);
+        (self.had_volumes, self.was_in_use) = (Vec::new(), false);
     }
 
     /// It is asked to be opened, which was not done before: by Java, which was told to, or by the user.
@@ -322,8 +323,17 @@ impl History {
         };
         self.listed = Some((says.clone(), since));
         self.saw(says);
-        self.had_volumes |= !volumes.is_empty();
-        let is_formatted = self.had_volumes && volumes.is_empty();
+        for disk in mine.iter().filter(|disk| !disk.volumes.is_empty()) {
+            if !self.had_volumes.contains(&disk.port) {
+                self.had_volumes.push(disk.port.clone());
+            }
+        }
+        // Not if only another stick had some, from which this one was not told apart then.
+        let had_some = |disk: &&Disk| {
+            let mut ports = self.had_volumes.iter();
+            ports.any(|port| port.is_none() || disk.port.is_none() || *port == disk.port)
+        };
+        let is_formatted = volumes.is_empty() && mine.iter().any(had_some);
         let needs = if is_formatted {
             VOLUMES_GONE
         } else {

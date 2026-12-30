@@ -55,6 +55,8 @@ pub struct Stick {
     pub title: String,
     pub text: String,
     pub device: String,
+    /// What [`Action::OpenStick`] names, if it has the button.
+    pub opens: Option<String>,
 }
 
 /// How much a line asks for the user's attention.
@@ -176,6 +178,8 @@ pub enum Action {
     SetAppearance(ThemePreference),
     /// [`Shown::every_stick`] is to be this.
     CheckEveryStick(bool),
+    /// The user asked for the permission for the stick with this [`Stick::opens`], and it opened if Android does not use it.
+    OpenStick(String),
     /// The rescue of the disk with this [`Rescue::open`] on, and then @root opened as by
     /// [`Action::OpenFiles`]; [`crate::Screens::not_rescued`] if it could not be.
     StartRescue {

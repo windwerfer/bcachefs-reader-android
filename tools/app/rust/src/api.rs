@@ -448,6 +448,9 @@ pub(crate) fn not_touched(reader: Reader) -> &'static str {
     match reader {
         Reader::Android => "not touched: Android has it open",
         Reader::Perhaps => "not touched: Android has a USB disk open that may be this one",
+        Reader::OneOfSeveral => {
+            "not touched: Android has a USB disk open, and which of several is known only once the user allows this one"
+        }
         Reader::NotKnown => "not touched: Android is not done with it",
         Reader::Unfinished => {
             "not touched, and not asked about any more: Android is still not done with it"
@@ -780,6 +783,15 @@ pub fn waiting(devices: &[String], opened: bool) {
     NOTICES_NEWS.tell();
 }
 
+/// The user pressed the button of @stick, one of the [`snapshot`] that has it: [`wait_for_next`] says that he is to be
+/// asked for the permission. Waits for no engine call.
+pub fn ask_for(stick: &str) {
+    if let Some(device) = stick.strip_prefix("usb:") {
+        plugged().press(device, CLOCK);
+        NOTICES_NEWS.tell();
+    }
+}
+
 /// As [`look_at_sticks`], for those that the user has not allowed: by Android's name, one that he is to be asked about.
 fn look_at_plugged(ask: Ask<'_>, now: Instant) -> (Option<Duration>, Option<String>) {
     if !plugged().is_asked_for() {
@@ -823,7 +835,8 @@ fn forget(device: &str) {
 }
 
 /// The USB device that Android calls @device is there and was not opened: the user did not allow it, or,
-/// if it was @allowed, Android gave no connection to it. Logged, and shown as the last failure. Waits for no
+/// if it was @allowed, Android gave no connection to it. Logged, and shown as the last failure, but not that he
+/// refused one whose button he had pressed. Waits for no
 /// engine call.
 pub fn not_opened(device: &str, allowed: bool) {
     // One that he refused is gone from the list that Java gave at once. This call can come late, when he is to be asked
@@ -834,6 +847,10 @@ pub fn not_opened(device: &str, allowed: bool) {
     let name = format!("usb:{device}");
     let e = AppError::new(Kind::Refused, not_opened_text(&name, allowed));
     e.log();
+    if !allowed && plugged().is_by_button(device) {
+        // Its card is still there, with the button.
+        return;
+    }
     let failure = Failure::other(e.unnamed(), &name, None);
     shown().opened(&name, vec![failure]);
 }
@@ -2339,6 +2356,126 @@ mod tests {
         assert!(!plugged().is_asked_for(), "it is an allowed one now");
         assert!(plugged().take("allowed").is_none());
         usb.unplug("allowed");
+    }
+
+    const PRESSED: &str = "/dev/bus/usb/001/002";
+    const BESIDE: &str = "/dev/bus/usb/001/003";
+
+    /// Android's list of two sticks on one bus with these @volumes; @attached are plugged in.
+    fn two_sticks(volumes: [&[i32]; 2], attached: &[&str]) -> Word {
+        let ports = [("1-1", "disk:8,0"), ("1-2", "disk:8,16")];
+        let disks = ports.iter().zip(volumes);
+        Word::Disks {
+            list: disks
+                .map(|((port, id), volumes)| vold::Disk {
+                    id: id.to_string(),
+                    port: Some(port.to_string()),
+                    volumes: volumes.to_vec(),
+                })
+                .collect(),
+            attached: Some(attached.iter().map(|name| name.to_string()).collect()),
+        }
+    }
+
+    /// The user is in the app with both and has pressed the button of the first, after it was there for a while: he
+    /// is asked once.
+    fn button_pressed(ask: Ask<'_>) {
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        waiting(&[PRESSED, BESIDE].map(String::from), true);
+        front(false);
+        front(true);
+        assert_eq!(next_that(asks, ask), None, "not by itself");
+        let both = [PRESSED, BESIDE].map(|name| on_the_screen(&format!("usb:{name}")));
+        assert_eq!(both, [Some(Reader::OneOfSeveral); 2]);
+        ask_for(&format!("usb:{PRESSED}"));
+        let next = next_that(asks, ask).expect("asked");
+        assert_eq!(next.to_java(), ["ask", PRESSED]);
+        assert_eq!(next_that(asks, ask), None, "once");
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn one_of_several_that_is_allowed_is_opened_only_if_android_does_not_use_it() {
+        let _one = one_at_a_time();
+        let name = format!("usb:{PRESSED}");
+        let attached = [PRESSED, BESIDE];
+        let other_open = || two_sticks([&[], &[2]], &attached);
+        button_pressed(&other_open);
+        let begun = now();
+        let usb = Fake::apfs();
+        open_usb_beside(&other_open, usb.clone(), PRESSED).unwrap_err();
+        assert_eq!(usb.counts(), (1, 1), "taken");
+        // The volumes of the other one are not some that this one had, which would be 30 s.
+        assert!(now() - begun < Duration::from_secs(3));
+        usb.unplug(PRESSED);
+
+        let this_open = || two_sticks([&[2], &[]], &attached);
+        button_pressed(&this_open);
+        let usb = Fake::exfat();
+        open_usb_beside(&this_open, usb.clone(), PRESSED).unwrap_err();
+        assert_eq!(usb.counts(), (0, 0));
+        let left = stick(&name).expect("on the screen");
+        assert_eq!(left, Stick::left(&name, Reader::Android));
+        assert_eq!(left.text(), texts::STICK_ANDROIDS);
+        usb.unplug(PRESSED);
+
+        // Android checks it: that is waited for, and nothing is taken meanwhile.
+        button_pressed(&other_open);
+        let usb = Fake::apfs();
+        let checked = || two_sticks([&[1], &[2]], &attached);
+        open_usb_beside(&checked, usb.clone(), PRESSED).unwrap_err();
+        assert_eq!(usb.counts(), (0, 0));
+        assert_eq!(on_the_screen(&name), Some(Reader::NotKnown));
+        usb.unplug(PRESSED);
+
+        // The other one is pulled out before the answer.
+        button_pressed(&other_open);
+        let alone = || Word::Disks {
+            list: vec![disk(&[])],
+            attached: Some(vec![PRESSED.into()]),
+        };
+        waiting(&[PRESSED.into()], false);
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        assert_eq!(next_that(asks, &alone), None, "no second question");
+        let usb = Fake::apfs();
+        open_usb_beside(&alone, usb.clone(), PRESSED).unwrap_err();
+        assert_eq!(usb.counts(), (1, 1));
+        usb.unplug(PRESSED);
+        waiting(&[], false);
+    }
+
+    #[test]
+    fn one_of_several_that_is_refused_keeps_its_card_and_an_unplugged_one_does_not() {
+        let _one = one_at_a_time();
+        let name = format!("usb:{PRESSED}");
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        let both = || two_sticks([&[], &[2]], &[PRESSED, BESIDE]);
+        button_pressed(&both);
+        // The two words of Java for that, which can come in either order.
+        for list_first in [true, false] {
+            let list = || waiting(&[BESIDE.into()], false);
+            if list_first {
+                list();
+            }
+            not_opened(PRESSED, false);
+            list();
+            assert_eq!(next_that(asks, &both), None, "no other question");
+            assert_eq!(on_the_screen(&name), Some(Reader::OneOfSeveral));
+            assert!(shown().failures.is_empty(), "nothing else is said");
+            ask_for(&name);
+            assert!(
+                next_that(asks, &both).is_some(),
+                "asked again by the button"
+            );
+        }
+        // Pulled out while the question is open.
+        waiting(&[BESIDE.into()], false);
+        assert_eq!(
+            next_that(asks, &|| two_sticks([&[], &[2]], &[BESIDE])),
+            None
+        );
+        assert_eq!(on_the_screen(&name), None);
+        waiting(&[], false);
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]

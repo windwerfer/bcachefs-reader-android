@@ -155,6 +155,13 @@ fn texts_of(shown: &Shown) -> Vec<String> {
     texts.extend(shown.idle.then(|| texts::NO_DISK.to_string()));
     texts.push(texts::ABOUT_EVERY_STICK.into());
     texts.extend(shown.unsaved.then(|| texts::NOT_SAVED.to_string()));
+    for stick in &shown.sticks {
+        texts.extend([
+            stick.title.clone(),
+            stick.text.clone(),
+            stick.device.clone(),
+        ]);
+    }
     for disk in &shown.disks {
         texts.extend([disk.name.clone(), disk.place.clone(), disk.access.clone()]);
         texts.extend(disk.lines.iter().map(|line| line.text.clone()));
@@ -206,7 +213,9 @@ fn every_state_is_drawn_whole_on_every_device() {
                 assert_eq!(count(of_one), on, "{at}: {of_one}");
             }
             assert_eq!(count(texts::EVERY_STICK), 1, "{at}");
-            let all = files + lists + off + 3 * on + 2;
+            let sticks = shown.sticks.iter().filter(|s| s.opens.is_some()).count();
+            assert_eq!(count(texts::OPEN_STICK), sticks, "{at}");
+            let all = files + lists + sticks + off + 3 * on + 2;
             assert_eq!(frame.controls.len(), all, "{at}");
         });
     }
@@ -246,6 +255,20 @@ fn the_button_of_a_disk_asks_for_its_files_once() {
         let asked = test.press(texts::OPEN_FILES);
         assert_eq!(asked, [Action::OpenFiles(root)], "{at}");
         test.settle();
+    });
+}
+
+#[test]
+fn the_button_of_a_stick_asks_for_that_stick_once() {
+    on_every_device(&state("sticks-with-a-button"), false, |mut test, at| {
+        let second = test.shown.sticks.remove(1);
+        for stick in [test.shown.sticks[0].clone(), second] {
+            test.shown.sticks = vec![stick.clone()];
+            let asked = test.press(texts::OPEN_STICK);
+            let device = stick.opens.expect("the button");
+            assert_eq!(asked, [Action::OpenStick(device)], "{at}");
+            test.settle();
+        }
     });
 }
 

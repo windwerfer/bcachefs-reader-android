@@ -795,6 +795,7 @@ fn java_gets_what_it_needs_for_each_action() {
         Action::EndRescue(1),
         Action::SetAppearance(abfs_ui::egui::ThemePreference::Dark),
         Action::CheckEveryStick(true),
+        Action::OpenStick("usb:1".into()),
     ] {
         assert_eq!(for_java(own, &snapshot), None);
     }
@@ -837,6 +838,7 @@ fn the_user_is_asked_for_notifications_when_a_disk_is_there_until_there_is_an_an
     for (reader, asks) in [
         (Reader::Android, false),
         (Reader::Perhaps, false),
+        (Reader::OneOfSeveral, false),
         (Reader::NotKnown, false),
         (Reader::Unfinished, false),
         (Reader::App, false),
