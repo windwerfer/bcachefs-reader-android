@@ -6,6 +6,11 @@ Newest first, append-only: an entry is never edited. One that is replaced or car
 there. Owner entries only: the manager records what the owner (Thomas) decides; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md).
 
+## 2026-12-30: a shorter text for the card with the button "Open this stick"
+
+Owner decision (Thomas, 2026-12-30): "Android is using one of the plugged-in sticks. To find out whether it is this one, the app needs your permission. If
+it is, the stick stays with Android."
+
 ## 2026-12-30: the button "Open this stick" also on the card of a refused stick
 
 Owner decision (Thomas, 2026-12-30), on the tablet: the card "This stick is not open" gets the button "Open this stick" instead of "To open it, open

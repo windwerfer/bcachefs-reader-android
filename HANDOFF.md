@@ -25,9 +25,7 @@ After that: the two messages (ROADMAP, *Now* 2; decision "two messages, for all 
 
 ## Questions to the owner
 
-1. A shorter text for the card of the button: "Android is using one of the plugged-in sticks. To find out whether it is this one, the app needs your
-   permission. If it is, the stick stays with Android." Recommended: yes.
-2. Patch 0021 (a stick pulled out while it is written to) as the next report upstream? Recommended: yes; the owner sees the text and sends it.
+1. Patch 0021 (a stick pulled out while it is written to) as the next report upstream? Recommended: yes; the owner sees the text and sends it.
 
 ## For the owner: told, no answer needed
 
