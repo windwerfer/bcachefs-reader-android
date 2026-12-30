@@ -28,6 +28,8 @@ use disks::{images, named};
 
 const TITLE: &str = "abfs-smoke";
 const MIB: u64 = 1 << 20;
+/// Of a partition what is read before the engine starts.
+const LOOKED_AT: u64 = 8192;
 /// The most reads before the engine starts: the start, a GPT's two copies, and two of each of 16 partitions.
 const LOOKS_MAX: usize = 42;
 
@@ -35,12 +37,13 @@ const LOOKS_MAX: usize = 42;
 struct Recording {
     below: Arc<dyn BlockSource>,
     reads: Mutex<Vec<Range<u64>>>,
-    /// After so many reads it is gone.
+    /// After so many reads each one fails with [`Self::fails_with`].
     gone_after: AtomicUsize,
+    fails_with: SourceError,
     /// Whether there was news for Java at the first read after that; it is taken then.
     news_before: OnceLock<bool>,
-    /// A read of these fails: a bad place on the disk.
-    bad: Option<Range<u64>>,
+    /// A read of these fails: bad places on the disk.
+    bad: Vec<Range<u64>>,
 }
 
 impl BlockSource for Recording {
@@ -62,10 +65,10 @@ impl BlockSource for Recording {
         if number > self.gone_after.load(Ordering::Relaxed) {
             let take = || api::wait_for_worse(Some(Duration::ZERO));
             self.news_before.get_or_init(take);
-            return Err(SourceError::Gone);
+            return Err(self.fails_with.clone());
         }
         let is_hit = |bad: &Range<u64>| bad.start < read.end && read.start < bad.end;
-        if self.bad.as_ref().is_some_and(is_hit) {
+        if self.bad.iter().any(is_hit) {
             return Err(SourceError::Io(IoCause::Os(5)));
         }
         self.below.read_at(offset, buf)
@@ -73,11 +76,12 @@ impl BlockSource for Recording {
 }
 
 fn recording(below: Arc<dyn BlockSource>) -> Arc<Recording> {
-    failing(below, None)
+    failing(below, Vec::new())
 }
 
-fn failing(below: Arc<dyn BlockSource>, bad: Option<Range<u64>>) -> Arc<Recording> {
+fn failing(below: Arc<dyn BlockSource>, bad: Vec<Range<u64>>) -> Arc<Recording> {
     Arc::new(Recording {
+        fails_with: SourceError::Gone,
         below,
         reads: Mutex::default(),
         gone_after: AtomicUsize::new(usize::MAX),
@@ -367,12 +371,98 @@ fn check_pulled_in_the_open(block: u32) {
     );
 }
 
+/// The stick times out at the reads of the open of the second filesystem: the first one stays open, the copy behind
+/// it is not tried.
+fn check_late_in_the_open(block: u32) {
+    let below: Arc<dyn BlockSource> = file(&format!("partitions/gpt-two-{block}.img"));
+    let open = |source: &Arc<Recording>| {
+        let dev = named(source.clone());
+        api::open_source(dev, "usb:late".into())
+    };
+    let source = recording(below.clone());
+    let root = open(&source).unwrap();
+    let reads = source.reads.lock().unwrap().clone();
+    api::close(root).unwrap();
+    let size = (below.size() - 2 * MIB) / 3;
+    let third = MIB + 2 * size;
+    let last_of = |end: u64| reads.iter().rposition(|r| r.start < end && r.start >= MIB);
+    let first = reads
+        .iter()
+        .rposition(|r| (MIB..MIB + size).contains(&r.start))
+        .unwrap();
+    let second = last_of(third).unwrap();
+    assert!(second > first + 2, "{reads:?}");
+    // The first of its reads and one in the middle; without the very last one it opens.
+    for after in [first + 1, (first + second) / 2] {
+        let mut source = recording(below.clone());
+        let late = Arc::get_mut(&mut source).unwrap();
+        late.fails_with = SourceError::Timeout;
+        late.gone_after.store(after, Ordering::Relaxed);
+        let what = format!("late after {after} reads");
+        let root = open(&source).expect(&what);
+        let snapshot = api::snapshot();
+        assert_eq!(numbers(&snapshot), [Some(1)], "{what}");
+        assert_eq!(snapshot.disks[0].access, Access::Open, "{what}");
+        let failures = failures(&snapshot);
+        assert_eq!(failures.len(), 1, "{what}: {failures:?}");
+        assert_eq!(failures[0].0, Some(2), "{what}: {failures:?}");
+        let says = "Partition 3 was not tried, because the stick did not answer in time.";
+        let text = snapshot.text();
+        assert_eq!(text.matches(says).count(), 1, "{what}: {text}");
+        let is_behind = |read: &Range<u64>| (third..third + size).contains(&read.start);
+        assert!(
+            !source.reads.lock().unwrap()[after..].iter().any(is_behind),
+            "{what}"
+        );
+        // It answers again.
+        source.gone_after.store(usize::MAX, Ordering::Relaxed);
+        api::read(a_file(&root).handle, 0, 4096).expect(&what);
+        api::close(root).unwrap();
+        check_free(&source, &what);
+    }
+    println!("partitions: late-{block}: ok: the first stays open, the third is not tried");
+}
+
+/// Five filesystems on one stick, of which four are tried: that there is a fifth is said once, also if none opens.
+fn check_five(block: u32) {
+    let below: Arc<dyn BlockSource> = file(&format!("partitions/gpt-five-{block}.img"));
+    let size = (below.size() - 2 * MIB) / 5;
+    let says = "Partition 5 has bcachefs too. This version opens only the first 4 on a stick.";
+    let source = recording(below.clone());
+    let root = api::open_source(named(source.clone()), "usb:five".into()).unwrap();
+    let snapshot = api::snapshot();
+    assert_eq!(numbers(&snapshot), [Some(1), Some(2)]);
+    let copies: Vec<_> = failures(&snapshot)
+        .into_iter()
+        .map(|(number, _)| number)
+        .collect();
+    assert_eq!(copies, [Some(3), Some(4)]);
+    let said = snapshot.disks.iter().map(|disk| disk.remarks.len());
+    assert_eq!(said.collect::<Vec<_>>(), [1, 0]);
+    assert_eq!(snapshot.text().matches(says).count(), 1);
+    api::close(root).unwrap();
+    check_free(&source, "five");
+    // With and without a superblock that can be read.
+    for from in [LOOKED_AT, MIB] {
+        let start = |number: u64| MIB + number * size;
+        let bad = (0..4).map(|number| start(number) + from..start(number + 1));
+        let source = failing(below.clone(), bad.collect());
+        api::open_source(named(source.clone()), "usb:five".into()).expect_err("four are bad");
+        let snapshot = api::snapshot();
+        assert_eq!(failures(&snapshot).len(), 4, "{from}");
+        let text = snapshot.text();
+        assert_eq!(text.matches(says).count(), 1, "{from}: {text}");
+        check_free(&source, "four of five");
+    }
+    println!("partitions: gpt-five-{block}: ok: the fifth is named, also if none opens");
+}
+
 /// A bad place in the first filesystem, at its superblocks or behind them, keeps the second one from nothing.
 fn check_damaged_first(block: u32, want: &Tree, size: u64) {
     let below: Arc<dyn BlockSource> = file(&format!("partitions/gpt-two-{block}.img"));
-    const LOOKED_AT: u64 = 8192;
     for from in [LOOKED_AT, MIB] {
-        let source = failing(below.clone(), Some(MIB + from..MIB + size));
+        let bad = std::iter::once(MIB + from..MIB + size);
+        let source = failing(below.clone(), bad.collect());
         let root = api::open_source(named(source.clone()), "usb:damaged".into()).unwrap();
         let snapshot = api::snapshot();
         // The copy of the first one is open now.
@@ -421,6 +511,8 @@ fn a_bcachefs_in_a_partition_opens_as_on_a_whole_disk() {
     for block in [512, 4096] {
         check_two(block, [&want, &second], size);
         check_pulled_in_the_open(block);
+        check_late_in_the_open(block);
+        check_five(block);
         check_damaged_first(block, &second, size);
         check_locked(block, &want);
     }

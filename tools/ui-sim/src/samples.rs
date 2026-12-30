@@ -94,6 +94,7 @@ pub fn states() -> Vec<(&'static str, Shown)> {
         idle: true,
         failures: vec![Failure {
             why: why.into(),
+            remarks: Vec::new(),
             device: DEVICE.into(),
         }],
         ..shown(Vec::new())

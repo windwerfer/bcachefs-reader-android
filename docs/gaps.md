@@ -329,7 +329,7 @@ Withdrawn: it concerned tooling outside this repository.
 - **Status:** partly closed 2026-12-29 (steps P1 to P3 of [plan-partitions](agents/plan-partitions.md)); not seen on a device yet.
 - A stick with an MBR or a GPT that Android does not open, with bcachefs in a partition, opens by itself, read-only. What is
   wrong with the table or a partition is said ([block-source](contracts/block-source.md), *A partition*).
-  Of several each is a disk of its own, up to 4; further ones are named. The engine's memory for each open filesystem is not
+  Of several each is a disk of its own, up to 4 (one that does not open counts); further ones are named, also if none opens. The engine's memory for each open filesystem is not
   measured on a device; up to 64 MiB of it can be the journal, while it opens (`WHOLE_JOURNAL_MAX`, `tools/fs-read`).
 - **Open:** the engine shortens a long device name in its own lines of the log, so these do not tell the partitions of a stick apart; the
   app's sentences name the partition.

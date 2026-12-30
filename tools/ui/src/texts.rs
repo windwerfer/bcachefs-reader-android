@@ -358,6 +358,15 @@ pub fn others_with_bcachefs(numbers: &[u32], opened: usize) -> Option<String> {
     ))
 }
 
+/// Of the partitions with bcachefs behind the one at which the stick timed out.
+pub fn partitions_not_tried(numbers: &[u32]) -> Option<String> {
+    of_partitions(
+        numbers,
+        "Partition # was not tried, because the stick did not answer in time.",
+        "Partitions # were not tried, because the stick did not answer in time.",
+    )
+}
+
 pub fn partitions_past_the_stick(numbers: &[u32]) -> Option<String> {
     of_partitions(
         numbers,
@@ -524,6 +533,11 @@ mod tests {
                 (|numbers| others_with_bcachefs(numbers, 4)) as fn(&[u32]) -> Option<String>,
                 "Partition 2 has bcachefs too. This version opens only the first 4 on a stick.",
                 "Partitions 2, 3 and 5 have bcachefs too. This version opens only the first 4 on a stick.",
+            ),
+            (
+                partitions_not_tried,
+                "Partition 2 was not tried, because the stick did not answer in time.",
+                "Partitions 2, 3 and 5 were not tried, because the stick did not answer in time.",
             ),
             (
                 partitions_past_the_stick,

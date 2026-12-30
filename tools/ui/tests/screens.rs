@@ -147,7 +147,10 @@ fn begins_with(frame: &Frame, text: &str) -> bool {
 fn texts_of(shown: &Shown) -> Vec<String> {
     let mut texts: Vec<String> = shown.stopped.iter().cloned().collect();
     let failures = shown.failures.iter();
-    texts.extend(failures.flat_map(|f| [f.why.clone(), f.device.clone()]));
+    for failure in failures {
+        texts.extend([failure.why.clone(), failure.device.clone()]);
+        texts.extend(failure.remarks.iter().cloned());
+    }
     texts.extend(shown.opening.iter().map(|d| texts::opening(d)));
     texts.extend(shown.idle.then(|| texts::NO_DISK.to_string()));
     texts.push(texts::ABOUT_EVERY_STICK.into());

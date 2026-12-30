@@ -171,7 +171,7 @@ pub struct Remark {
 }
 
 impl Remark {
-    fn new(text: impl Into<String>) -> Remark {
+    pub(crate) fn new(text: impl Into<String>) -> Remark {
         Remark {
             text: text.into(),
             is_warning: false,

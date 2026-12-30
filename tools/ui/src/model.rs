@@ -44,6 +44,8 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     pub why: String,
+    /// What else is said of the stick.
+    pub remarks: Vec<String>,
     pub device: String,
 }
 

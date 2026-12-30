@@ -144,8 +144,9 @@ impl Screen {
             idle: snapshot.is_idle(),
             failures: snapshot
                 .other_failures()
-                .map(|(why, place)| abfs_ui::Failure {
+                .map(|(why, place, remarks)| abfs_ui::Failure {
                     why: one_line(why),
+                    remarks: remarks.iter().map(|r| r.text.clone()).collect(),
                     device: one_line(&place),
                 })
                 .collect(),

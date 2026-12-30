@@ -241,11 +241,13 @@ fn what_is_known_beside_the_open_disks_is_told() {
                 why: "a\n\u{202e}b".into(),
                 device: "usb:3".into(),
                 partition: None,
+                remarks: Vec::new(),
             },
             Failure::Other {
                 why: "another".into(),
                 device: "usb:3".into(),
                 partition: Some(2),
+                remarks: Vec::new(),
             },
         ],
         ..Snapshot::default()

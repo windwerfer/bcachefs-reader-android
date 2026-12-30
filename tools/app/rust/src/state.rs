@@ -318,6 +318,8 @@ pub enum Failure {
         why: String,
         device: String,
         partition: Option<u32>,
+        /// What else is said of the stick, if no disk says it.
+        remarks: Vec<Remark>,
     },
 }
 
@@ -331,6 +333,15 @@ impl Failure {
             why: why.unwrap_or(error).to_string(),
             device: device.to_string(),
             partition,
+            remarks: Vec::new(),
+        }
+    }
+
+    /// What is said of the stick beside it.
+    pub(crate) fn remarks(&mut self) -> &mut Vec<Remark> {
+        match self {
+            Failure::Disk(disk) => &mut disk.remarks,
+            Failure::Other { remarks, .. } => remarks,
         }
     }
 
@@ -448,14 +459,19 @@ impl Snapshot {
         closed.chain(failed).collect()
     }
 
-    /// The failures that are not of a disk with a superblock: each with its reason and its place.
-    pub(crate) fn other_failures(&self) -> impl Iterator<Item = (&str, String)> {
+    /// The failures that are not of a disk with a superblock: each with its reason, its place and its remarks.
+    pub(crate) fn other_failures(&self) -> impl Iterator<Item = (&str, String, &[Remark])> {
         self.failures.iter().filter_map(|failure| match failure {
             Failure::Other {
                 why,
                 device,
                 partition,
-            } => Some((why.as_str(), Place::text_of(device, *partition))),
+                remarks,
+            } => Some((
+                why.as_str(),
+                Place::text_of(device, *partition),
+                remarks.as_slice(),
+            )),
             Failure::Disk(_) => None,
         })
     }
@@ -497,8 +513,10 @@ impl Snapshot {
         lines.extend(self.others().iter().flat_map(|d| d.lines(stopped)));
         let stick = |s: &Stick| format!("{}: {} ({})", s.title(), s.text(), s.device);
         lines.extend(self.sticks.iter().map(stick));
-        let failures = self.other_failures();
-        lines.extend(failures.map(|(why, on)| format!("{}: {why} ({on})", texts::LAST_FAILURE)));
+        for (why, on, remarks) in self.other_failures() {
+            lines.push(format!("{}: {why} ({on})", texts::LAST_FAILURE));
+            lines.extend(remarks.iter().map(|remark| remark.text.clone()));
+        }
         lines
     }
 }
@@ -983,7 +1001,7 @@ mod tests {
         assert_eq!(snapshot.failures, two);
         let others: Vec<_> = snapshot.other_failures().collect();
         let place = |number| format!("usb:1, partition {number}");
-        assert_eq!(others, [("e", place(2)), ("e", place(3))]);
+        assert_eq!(others, [("e", place(2), &[][..]), ("e", place(3), &[])]);
         // Another stick that does not open, then one that does.
         let [first, second] = two;
         let other = failed("usb:2", None);

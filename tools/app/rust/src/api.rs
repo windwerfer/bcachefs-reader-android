@@ -22,7 +22,7 @@ use crate::error::{AppError, Kind, Result};
 use crate::losses::{Lists, Losses, Part, locked};
 use crate::news::News;
 use crate::notices::{Next, Notice, Notices};
-use crate::partitions::{Chosen, Layout, Looked, Place};
+use crate::partitions::{Chosen, Layout, Looked, Place, Remark};
 use crate::plugged::Plugged;
 pub use crate::registry::Opened;
 use crate::registry::{Holds, PROBE_BYTES, Refused, Registry};
@@ -143,6 +143,10 @@ struct Roots {
     open: Vec<String>,
     /// Of the others the numbers of their partitions, and why.
     refused: Vec<(u32, Refused)>,
+    /// The partitions behind the last of [`Self::refused`], at which the stick timed out.
+    not_tried: Vec<u32>,
+    /// What is said of the stick.
+    remarks: Vec<Remark>,
 }
 
 /// The first root of the disk @device, by which all of it is closed, or the first failure if none opened: the
@@ -166,6 +170,14 @@ fn first_of(device: &str, roots: Roots) -> Result<String> {
         } else {
             refused.error.log();
         }
+    }
+    if !is_said && let Some(failure) = failures.first_mut() {
+        failure.remarks().extend(roots.remarks);
+    }
+    if let Some(text) = texts::partitions_not_tried(&roots.not_tried)
+        && let Some(failure) = failures.last_mut()
+    {
+        failure.remarks().push(Remark::new(text));
     }
     shown().opened(device, failures);
     let nothing = || AppError::new(Kind::Internal, format!("{device}: nothing to open"));
@@ -212,7 +224,8 @@ fn look(dev: NamedSource, device: &str, is_free: bool) -> std::result::Result<Ch
 }
 
 /// As [`open_source`], of what was chosen by [`look`], in an open already shown and with its outcome not remembered.
-/// One that does not open keeps no other from it, unless the device is gone: then none stays open.
+/// One that does not open keeps no other from it, unless the device is gone: then none stays open. A stick that timed
+/// out is not asked for further ones, as each would wait as long again.
 fn register(chosen: Chosen) -> std::result::Result<Roots, Refused> {
     let parts = match chosen {
         Chosen::Whole(dev, place, layout) => {
@@ -225,6 +238,10 @@ fn register(chosen: Chosen) -> std::result::Result<Roots, Refused> {
         Chosen::Partitions(parts) => parts,
     };
     let mut roots = Roots::default();
+    if let Some((_, place)) = parts.first() {
+        roots.remarks = place.remarks.clone();
+    }
+    let numbers: Vec<u32> = parts.iter().filter_map(|(_, at)| at.partition).collect();
     let last = parts.len().saturating_sub(1);
     for (at, (dev, mut place)) in parts.into_iter().enumerate() {
         let source = Arc::clone(&dev.source);
@@ -255,7 +272,12 @@ fn register(chosen: Chosen) -> std::result::Result<Roots, Refused> {
                         ..refused
                     });
                 }
+                let is_late = refused.error.kind == Kind::Timeout;
                 roots.refused.push((number, refused));
+                if is_late {
+                    roots.not_tried = numbers[at + 1..].to_vec();
+                    break;
+                }
             }
         }
     }
@@ -1206,7 +1228,6 @@ mod tests {
 
     #[cfg(any(target_os = "android", target_os = "linux"))]
     use super::*;
-    use crate::partitions::Remark;
     use crate::state::{Access, Disk, DiskState};
 
     #[test]
@@ -1298,6 +1319,7 @@ mod tests {
             let roots = Roots {
                 open: open.iter().map(|root| root.to_string()).collect(),
                 refused: vec![refused(1, false), refused(2, true), refused(3, true)],
+                ..Roots::default()
             };
             let first = first_of("usb:told", roots);
             let failures = std::mem::take(&mut shown().failures);
@@ -1321,6 +1343,34 @@ mod tests {
         assert_eq!(first.as_deref(), Ok("a"));
         assert_eq!(remarks, [1, 1]);
         assert_eq!(is_logged(), [true; 3]);
+    }
+
+    #[test]
+    fn what_is_said_of_the_stick_is_shown_if_no_disk_can_say_it() {
+        let _one = one_at_a_time();
+        let failed = |numbers: &[u32], open: &[&str]| {
+            let refused = |number: &u32| {
+                let error = AppError::new(Kind::Timeout, "late");
+                (*number, error.into())
+            };
+            let roots = Roots {
+                open: open.iter().map(|root| root.to_string()).collect(),
+                refused: numbers.iter().map(refused).collect(),
+                not_tried: vec![3, 4],
+                remarks: vec![Remark::new("of the stick")],
+            };
+            let _ = first_of("usb:said", roots);
+            let mut failures = std::mem::take(&mut shown().failures);
+            let texts = failures.iter_mut().map(|failure| {
+                let remarks = failure.remarks().iter();
+                remarks.map(|remark| remark.text.clone()).collect()
+            });
+            texts.collect::<Vec<Vec<_>>>()
+        };
+        let late = "Partitions 3 and 4 were not tried, because the stick did not answer in time.";
+        assert_eq!(failed(&[1], &[]), [["of the stick", late]]);
+        assert_eq!(failed(&[1, 2], &[]), [["of the stick"], [late]]);
+        assert_eq!(failed(&[2], &["a"]), [[late]]);
     }
 
     #[test]
