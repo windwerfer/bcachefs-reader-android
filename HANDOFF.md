@@ -20,12 +20,11 @@ After that: ROADMAP, *Now*, from 2 on.
 
 ## Questions to the owner
 
-1. The list around damaged files in ROADMAP, *Later*: keep, later or drop? The suggestions stand there.
-2. A shorter text for the card of the button: "Android is using one of the plugged-in sticks. To find out whether it is this one, the app needs your
+1. A shorter text for the card of the button: "Android is using one of the plugged-in sticks. To find out whether it is this one, the app needs your
    permission. If it is, the stick stays with Android." Recommended: yes.
-3. The notification of a refused file without a sound? Built so, recommended: yes.
-4. Patch 0021 (a stick pulled out while it is written to) as the next report upstream? Recommended: yes; the owner sees the text and sends it.
-5. When is there time for the tablet (G42)?
+2. The notification of a refused file without a sound? Built so, recommended: yes.
+3. Patch 0021 (a stick pulled out while it is written to) as the next report upstream? Recommended: yes; the owner sees the text and sends it.
+4. When is there time for the tablet (G42)?
 
 ## For the owner: told, no answer needed
 

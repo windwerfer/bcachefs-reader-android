@@ -1,6 +1,6 @@
 # Roadmap
 
-Now, later, dropped. Only what stands under *Now* is built, in this order. Only the owner moves something to another part
+Now, later, parked, dropped. Only what stands under *Now* is built, in this order. Only the owner moves something to another part
 ([decision](docs/agents/decisions.md), 2026-12-30). Nothing that needs root, and no long shots. No time estimates.
 A goal is met when its gate has run and passed, recorded in [docs/works.md](docs/works.md) with the command.
 
@@ -41,15 +41,17 @@ Wanted, but not begun without the owner's word. A new idea goes here, also a sma
   cases (`links`). Subvolumes, snapshots and older on-disk versions (G19) are there already.
 - If the owner formats the test stick again, it is made 5 GB ([usb-stick](docs/usb-stick.md)).
 
-**Around damaged files, decided on 2026-12-23, before "small, and like Linux" (2026-12-28 and 29).** The owner is asked once what becomes of each; until then nothing
-is built. In brackets the manager's suggestion.
+- "Check this disk", which reads the whole disk.
+- An older state of the disk, and getting deleted files back, by `journal_rewind`. Linux has it, but nobody has tried it read-only.
 
-- The rescue, a place of its own for damaged files: built and on `main` (keep as it is, add nothing).
-- "Check this disk", which reads the whole disk (later).
-- The list of damaged files with "view" and "download" for each (drop: the list is there, the rescue gives the files).
-- Ignoring checksums as a choice of its own (drop).
-- All rescued files as one zip (drop).
-- An older state of the disk, and getting deleted files back, by `journal_rewind` (later: Linux has it, but nobody has tried it read-only).
+## Parked
+
+Ideas the owner likes, kept with their plans ([plan-damage](docs/agents/plan-damage.md)) and not built now: first the app behaves like bcachefs on Linux
+([decision](docs/agents/decisions.md), 2026-12-30). The rescue that is on `main` stays as it is; nothing is added to it.
+
+- "View" and "download" for each file in the list of damaged files.
+- Ignoring checksums as a choice of its own.
+- All rescued files as one zip.
 
 ## Dropped
 

@@ -36,8 +36,8 @@ reasons. Open a single entry there when the work touches it: `grep -n '^## ' doc
 - A file that cannot be verified opens under its own name; that is said once, with a list apart from the damaged ones.
 - "..., and files may be missing" only if the index of names, inodes, subvolumes or snapshots is damaged (2026-12-30).
 - No advice "copy your files first" on the screen; the guide may explain it (2026-12-30).
-- The rescue is a place of its own, offered only when files are damaged or unread. Its files are called `NAME.incomplete`. Nothing is added
-  to it until the owner has answered (ROADMAP, *Later*).
+- The rescue is a place of its own, offered only when files are damaged or unread. Its files are called `NAME.incomplete`. It stays as it is;
+  ideas beyond it are parked, not deleted (ROADMAP, *Parked*).
 - "Lost" is said only if something was really lost.
 
 ## Code, tests, GitHub

@@ -6,6 +6,15 @@ Newest first, append-only: an entry is never edited. One that is replaced or car
 there. Owner entries only: the manager records what the owner (Thomas) decides; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md).
 
+## 2026-12-30: ideas around damaged files are parked, not deleted
+
+Owner decision (Thomas, 2026-12-30), on the manager's list. First the app behaves like bcachefs on Linux; what goes beyond that waits.
+
+- The rescue that is built stays as it is; nothing is added to it.
+- Later: "check this disk"; an older state of the disk and deleted files.
+- Parked: "view" and "download" in the list of damaged files, ignoring checksums, all rescued files as one zip. The owner likes these ideas, so their plans are
+  kept. They are not built now.
+
 ## 2026-12-30: two messages, for all three readers
 
 Owner decision (Thomas, 2026-12-30), made with the managers of the other two readers and taken over from their notes:
