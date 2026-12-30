@@ -662,6 +662,11 @@ Withdrawn: it concerned tooling outside this repository.
 
 ## G42: what is built but was not seen on the tablet, and small open points
 - **Status:** open. Collected from HANDOFF on 2026-12-30. Everything here needs the owner present; say before what will show on the screen.
+- **Seen on 2026-12-30** (Android 17, kernel 6.18; devlog tablet-g42): Android's list of disks can still be read; the bcachefs stick opened, pulled out, refused, with the switch on and off, and
+  opened at once after the app was ended with the stick in; a stick with one bcachefs partition; one with exFAT and NTFS, not touched; the notification of a refused file; the messages, the list and the
+  rescue of a damaged file, light and dark. What follows is as it was written before that day.
+- **Found that day, not built:** the card of a refused stick gets the button "Open this stick" (decision 2026-12-30); the icon of the notification of an open disk looks like a broken card on this
+  tablet, and our disks have no icon in the Files app; `scripts/ui-smoke.sh`: Android's warning (G43) covers the app at each start, and part d looks for a line that a log of 256 KiB has lost by then.
 - **To see, with the sticks at hand** (the bcachefs stick, one with exFAT and NTFS, the second stick, a hub):
   - the second stick with layout 1 of [plan-partitions](agents/plan-partitions.md) (the owner runs the script on it), then layout 2;
   - several bcachefs partitions on one stick; the memory with several open is not measured;
@@ -673,3 +678,8 @@ Withdrawn: it concerned tooling outside this repository.
   known). An ejected stick stays in Android's list and reachable (devlog tablet-eject).
 - **Small, open:** the engine's messages with file paths may reach logcat in release builds; `report.txt` on the tablet; jni-boundary.md says that an `Internal` error is logged with its
   message, a release build leaves out a panic's text; `ui-smoke.sh` has no row among the gates of AGENTS.md; whether a btree node that arrives wrong once is read again (end of G38).
+
+## G43: the app's library is aligned for pages of 4 KiB only
+- **Status:** open, seen 2026-12-30. Android 17 shows "This app isn't 16 KB compatible" at each start of the debug app, until "Don't Show Again" is pressed. The `LOAD` segments of `libabfs_app.so` have an alignment of
+  0x1000, in the release build too. The owner's tablet has pages of 4 KiB and is not concerned. On a device with pages of 16 KiB the app may not start, or only in Android's compatible mode: not tried, no such device here.
+- To do: link with a maximum page size of 16 KiB, have `scripts/android-build.sh` check it, and look whether the engine or our code takes a page to be 4 KiB.

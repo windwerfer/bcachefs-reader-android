@@ -23,7 +23,7 @@ reasons. Open a single entry there when the work touches it: `grep -n '^## ' doc
   alone. **What is not certain is not taken.** Times and cases: decisions 2026-12-28, G30.
 - The app is quiet at a plug-in: Android does not offer it unless the switch on the main screen is on (off by default), and it does not
   ask by itself for the permission for a stick that Android can read; only after the user pressed a button.
-- Several sticks on one bus: the card has the button "Open this stick" (2026-12-30).
+- Several sticks on one bus: the card has the button "Open this stick" (2026-12-30). So has the card of a stick that was refused, instead of the advice to open the app again.
 - A stick with a bcachefs partition beside one that Android reads: the card says so and has a button to look for bcachefs; the user ejects the stick
   in Android, we never do. "Always do this with this stick" is a checkbox; the settings list the known drives (ask, ignore, always).
 - One notification for an open disk, one for a stick that nobody can read; none for a stick that Android reads. That of a refused file has no sound and no vibration (2026-12-30).

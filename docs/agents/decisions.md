@@ -6,6 +6,11 @@ Newest first, append-only: an entry is never edited. One that is replaced or car
 there. Owner entries only: the manager records what the owner (Thomas) decides; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md).
 
+## 2026-12-30: the button "Open this stick" also on the card of a refused stick
+
+Owner decision (Thomas, 2026-12-30), on the tablet: the card "This stick is not open" gets the button "Open this stick" instead of "To open it, open
+this app again by its icon.", which reads strangely to somebody who is in the app. Not a new way of taking a stick: Android still asks.
+
 ## 2026-12-30: the notification of a refused file is quiet
 
 Owner decision (Thomas, 2026-12-30), after seeing it on the tablet: it stays as built, among the normal notifications, with no sound and no
