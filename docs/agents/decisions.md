@@ -6,6 +6,12 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-30: a button "Open this stick" when it is unclear which stick Android has
+
+Owner decision (Thomas, 2026-12-30), on the manager's proposal: with several sticks on one USB bus the app cannot tell before the permission which of them Android uses, and
+does not ask by itself. The card of such a stick gets the button "Open this stick": Android then asks for the permission, which takes nothing from Android; once allowed, the
+port tells which stick it is. One that Android uses is left alone, and the app says so; else it is opened. The rule of 2026-12-28 stays: what is not certain is not taken.
+
 ## 2026-12-29: up to 100 more lines of Java for the partitions
 
 Owner decision (Thomas, 2026-12-29): the Java part must not get bloated, but as long as the partition work, the quiet app at a plug-in (G41) included, adds no more than 100 lines to the 1072 of today,
