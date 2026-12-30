@@ -124,6 +124,8 @@ jobs:
   sonarcloud:
     name: SonarCloud
     needs: audit
+    # Our plan there shows no results for other branches.
+    if: ${{ !startsWith(github.ref, 'refs/heads/test/') }}
     permissions:
       contents: read
     uses: ./.github/workflows/sonarcloud.yml

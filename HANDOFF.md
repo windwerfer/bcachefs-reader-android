@@ -41,7 +41,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 
 ## Next pieces, in this order, each for a fresh worker
 1. **The button "Open this stick"** (decision of 2026-12-30; `tools/app/rust/src/plugged.rs`, `seen_for`; `screen.rs`; `UsbVolumes.java` has the permission question): on the card of a stick when several are on one bus. 45 of the 100 lines of Java are left. To be seen with a hub, the bcachefs stick and the exFAT stick.
-2. **GitHub's checks on test branches** (trial, worked on 2026-12-30 with `test/several`: all passed, 19 minutes). Open: SonarCloud runs there, but its results for other branches than `main` cannot be read (our plan there); leaving it out on `test/**` makes a run about 13 minutes. Then finished work goes `test/TOPIC` first, `main` after all passed; the cloud computers do deliberate faults and special jobs.
+2. After a push to `main`: look at SonarCloud's result once it is done, and mend what it finds in the next piece. Finished work goes to `test/TOPIC` first (AGENTS.md section 3); the cloud computers do deliberate faults and special jobs.
 3. P5, P6, P7, P8 of the plan, the page of tested sticks, the log in the app, then the trial of the engine in a process of its own.
 
 ## Questions to the owner
