@@ -1,5 +1,7 @@
 # Plan: telling the user about damage, and rescue
 
+> **On hold, 2026-12-30:** what is not built of this plan waits for the owner's word (ROADMAP, *Later*).
+
 > **Changed by the owner, 2026-12-29** ([decision](decisions.md)): a file that cannot be verified opens under its own name and is said
 > once beside the disk. So the option of D12, its warnings and `STEM.unverified.EXT` (D8) are gone; what is said of them below is history.
 

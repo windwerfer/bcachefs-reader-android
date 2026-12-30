@@ -662,3 +662,17 @@ Withdrawn: it concerned tooling outside this repository.
 - To see on the tablet: with the switch on and the app open, whether "This stick is not open" comes when Android's pop-up is closed, and not before; whether the plug-in reaches the app while it is open (Android's broadcast, read in its source as sent to every app that listens); that the pop-up is gone, and comes with the
   switch; whether the permission has to be given at each plug-in (supposed: yes); and with the bcachefs stick and one of Android's in a hub, that both cards have the button, and what a press on each
   brings, allowed and refused.
+
+## G42: what is built but was not seen on the tablet, and small open points
+- **Status:** open. Collected from HANDOFF on 2026-12-30. Everything here needs the owner present; say before what will show on the screen.
+- **To see, with the sticks at hand** (the bcachefs stick, one with exFAT and NTFS, the second stick, a hub):
+  - the second stick with layout 1 of [plan-partitions](agents/plan-partitions.md) (the owner runs the script on it), then layout 2;
+  - several bcachefs partitions on one stick; the memory with several open is not measured;
+  - the list at the end of G30, and that of G41 with the button "Open this stick" and the quiet app;
+  - the notification of a refused file; that of the disk was seen on 2026-12-28.
+- **To see with a damaged image:** what the Files app shows of damage and of the rescue (D5, D8), light and dark, and the messages of 2026-12-29.
+- **Not at hand:** a card reader with five slots (the app reads LUN 0 only, G28), a hub with a card reader in it, a USB hard disk; no Apple stick. The owner has the first three.
+- `scripts/ui-smoke.sh`: 10 of 11 parts passed under the new package name on 2026-12-28 (d, the screen off and on: not unlocked in time; it failed once before that morning, cause not
+  known). An ejected stick stays in Android's list and reachable (devlog tablet-eject).
+- **Small, open:** the engine's messages with file paths may reach logcat in release builds; `report.txt` on the tablet; jni-boundary.md says that an `Internal` error is logged with its
+  message, a release build leaves out a panic's text; `ui-smoke.sh` has no row among the gates of AGENTS.md; whether a btree node that arrives wrong once is read again (end of G38).

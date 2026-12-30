@@ -1,10 +1,62 @@
 # Roadmap
 
-Goals as checkable gates, in order. A goal is met when its gate has run and passed, recorded in
-[docs/works.md](docs/works.md) with the command. Only these goals; nothing that needs root, and no
-long shots. No time estimates.
+Now, later, dropped. Only what stands under *Now* is built, in this order. Only the owner moves something to another part
+([decision](docs/agents/decisions.md), 2026-12-30). Nothing that needs root, and no long shots. No time estimates.
+A goal is met when its gate has run and passed, recorded in [docs/works.md](docs/works.md) with the command.
 
-## Goals
+## Now
+
+1. [ ] **The button "Open this stick"**, for several sticks on one bus: the four faults its review found are cured, all checks pass on GitHub, it is on
+   `main` ([gaps](docs/gaps.md) G41).
+2. [ ] **Two messages as on the other two readers** ([decision](docs/agents/decisions.md), 2026-12-30): the advice to copy the files first goes; "files may be
+   missing" is said also for damaged subvolumes and snapshots, and for nothing beyond names and inodes.
+3. [ ] **Sticks with partitions** ([plan-partitions](docs/agents/plan-partitions.md), G27): P1 to P3 are on `main`. The tablet with the owner's second stick (P4),
+   then the stick that Android has too (P5), the known drives (P6), logical partitions (P7), the fuzz target (P8).
+4. [ ] **What is built is seen on the tablet**, with the owner: the list in [gaps](docs/gaps.md) G42. It closes goal 6 below.
+5. [ ] **The page of tested sticks** ([plan-stick-page](docs/agents/plan-stick-page.md)): one table of what the app does with which stick.
+
+Goal 6, the app's own screens (owner, 2026-12-20), is built and on `main`: the name of a foreign filesystem, the report to share, the settings, the button to the file
+browser, the last changes of a stick that was not removed safely. Each is ticked off when it was seen on the tablet (4).
+
+## Later
+
+Wanted, but not begun without the owner's word. A new idea goes here, also a small one.
+
+- The log in the app, with a search box (decision 2026-12-29).
+- The languages English, German, Spanish; the screen reader (decisions 2026-12-22).
+- The engine in a process of its own, a trial.
+- The next move of the upstream pin, and one test run without patches 0011 to 0021, after which the owner decides which stay.
+- From one picture on the stick to the next in the picture viewer (owner, 2026-12-28).
+- Sticks tried on the owner's second device, a phone.
+- **Shared test images**: the generator moves to the shared repository
+  `windwerfer/bcachefs-test-images` (made by the winbcachefs project). Our
+  `scripts/make-test-image.sh` kinds map to its rows: smoke to `smoke`, compressed to
+  `smoke-zstd`, encrypted to `smoke-encrypted`, many to `smoke-many`, usb-stick to `usb-stick`
+  (`links` has no row yet). Adopted later, by its own session. State read there on 2026-12-22 at
+  aa73c5c: the five rows and a profile `android` exist, and their manifests in our format
+  (`bti manifest --format abfs`) equal ours byte for byte. For the switch: `clear-key.img` is
+  `ROW-clear-key.img`, `KIND.manifest` is `ROW.abfs.manifest`, and the image's sha256 is in
+  `index.json`. Rows we asked for that are still to come there: partitioned images (GPT and MBR,
+  for G27 and the detection of goal 6), a directory with one damaged entry (G35), symlink edge
+  cases (`links`). Subvolumes, snapshots and older on-disk versions (G19) are there already.
+- If the owner formats the test stick again, it is made 5 GB ([usb-stick](docs/usb-stick.md)).
+
+**Around damaged files, decided on 2026-12-23, before "small, and like Linux" (2026-12-28 and 29).** The owner is asked once what becomes of each; until then nothing
+is built. In brackets the manager's suggestion.
+
+- The rescue, a place of its own for damaged files: built and on `main` (keep as it is, add nothing).
+- "Check this disk", which reads the whole disk (later).
+- The list of damaged files with "view" and "download" for each (drop: the list is there, the rescue gives the files).
+- Ignoring checksums as a choice of its own (drop).
+- All rescued files as one zip (drop).
+- An older state of the disk, and getting deleted files back, by `journal_rewind` (later: Linux has it, but nobody has tried it read-only).
+
+## Dropped
+
+- The status "clean or damaged" of a disk: if no damage is recorded, nothing is said (decision 2026-12-29).
+- Never goals: root, Shizuku, FUSE, kernel modules, reading other filesystems.
+
+## Met
 
 ### 1. The engine compiles for Android
 - [x] `scripts/android-check.sh` exits 0: bcachefs-kernel type-checks for `aarch64-linux-android`
@@ -67,61 +119,3 @@ project better before contacting upstream; the canary script is built now and ru
   lint, `cargo test` in tools/ (158 passed, 2 ignored), android-check, android-build (Android lint
   no issues), host-smoke, docs-check all exit 0. The fixes of A and B have not run on the tablet
   (`Provider.release` runs only there); G26 closed.
-
-### 6. Minimal GUI
-Owner decision 2026-12-20 ([decisions](docs/agents/decisions.md), "after goal 5"). The gate
-commands are set by the goal 6 plan, not yet written.
-- [ ] The app shows each volume's filesystem status: clean or damaged.
-- [ ] It names an NTFS or exFAT filesystem or a partition table on the stick, if this is small;
-  otherwise this becomes a roadmap item of its own. Detection only: reading other filesystems is
-  no goal.
-- [ ] The log and the errors can be exported.
-- [ ] A settings gear at the top right.
-- [ ] A button opens the volume in the system file picker.
-- [x] The last changes of a stick that was not removed safely: said only if some are known to be lost (owner decision 2026-12-29).
-
-### Beside goal 6
-- [ ] Partition tables ([gaps](docs/gaps.md) G27): the MVP reads whole-disk sticks only (E6);
-  read-only MBR and GPT parsing comes later.
-- [ ] The app opens only a stick that Android has looked at and cannot use (G30; owner decision 2026-12-28, which replaces
-  that of 2026-12-20): it asks Android's own list of volumes, waits while Android checks a stick, and leaves alone what is
-  mounted or in use. No NotificationListenerService.
-- [ ] One table of all cases with sticks that we know of (wanted by the owner, 2026-12-28; after partitions are built and seen on the tablet): what is on the
-  stick, what Android does, what our app does and at what stage, what the user sees, and whether that was seen on a device, only simulated, or is planned.
-  Notes and a short explanation for each special case below it, each with a link of its own; linked from the README, for people who want to know what the app does
-  with their stick. Then the owner and the manager go through it together, with which part of the app does what. Today this is spread over the decisions, the choices,
-  G30 and [plan-partitions](docs/agents/plan-partitions.md). This page becomes the one place that says how it behaves (owner, 2026-12-28), each row
-  names its test, and the others keep only the reasons and link to it. Below the table, first of all, a short explanation why there are so many cases: only one can have
-  a stick at a time, Android or our app, for the whole stick and not for a partition. The owner likes this text (2026-12-28):
-  > Only one can use a USB stick at a time: Android or bcachefs reader. This always applies to the whole stick, not to a single partition. If a stick has an exFAT and a
-  > bcachefs partition, Android opens the exFAT one and has the whole stick. So before our app touches a stick, it has to find out whether Android is using it, checking
-  > it or can't read it. We never take a stick away while Android is using it, because that could damage your files.
-  >
-  > Android doesn't make this easy. Once you allow an app to use a stick, Android lets it take over, even while Android itself is still using the stick, and it doesn't tell
-  > the app so. There is no official way to ask, so our app finds out in a roundabout way: it looks at Android's own list of disks, waits until that list has settled, and
-  > leaves the stick alone if it isn't sure.
-
-  Then a second, short table of what is not tested yet, so that everybody sees what is
-  missing: a hub with several sticks, a card reader (one slot is read, G28), a USB hard disk or SSD, two sticks at once, other devices than the owner's tablet.
-- [ ] Shared test images: the generator moves to the shared repository
-  `windwerfer/bcachefs-test-images` (made by the winbcachefs project). Our
-  `scripts/make-test-image.sh` kinds map to its rows: smoke to `smoke`, compressed to
-  `smoke-zstd`, encrypted to `smoke-encrypted`, many to `smoke-many`, usb-stick to `usb-stick`
-  (`links` has no row yet). Adopted later, by its own session. State read there on 2026-12-22 at
-  aa73c5c: the five rows and a profile `android` exist, and their manifests in our format
-  (`bti manifest --format abfs`) equal ours byte for byte. For the switch: `clear-key.img` is
-  `ROW-clear-key.img`, `KIND.manifest` is `ROW.abfs.manifest`, and the image's sha256 is in
-  `index.json`. Rows we asked for that are still to come there: partitioned images (GPT and MBR,
-  for G27 and the detection of goal 6), a directory with one damaged entry (G35), symlink edge
-  cases (`links`). Subvolumes, snapshots and older on-disk versions (G19) are there already.
-- If the owner formats the test stick again, it is made 5 GB ([usb-stick](docs/usb-stick.md)).
-- [ ] Damaged files ([plan-damage](docs/agents/plan-damage.md), decisions of 2026-12-23), in this order: files that are damaged
-  and files that cannot be verified are recognised, fail in the normal entry and are counted apart; the rescue entry with
-  zeroes, then with ignored checksums; "check this disk"; the list with view and download; all of it as one zip.
-- Later, wanted by the owner (2026-12-23), no goal of its own yet: read an older state of the disk when the newest is
-  damaged; its files are named `photo.recovered-DATE.jpg` ([decision](docs/agents/decisions.md)). First to find out: how
-  far back `journal_rewind` goes and whether it works read-only.
-- Later, wanted by the owner (2026-12-23), after the recovery of damaged files, no priority: getting deleted files back,
-  by the same way as the older state ([decision](docs/agents/decisions.md)). Read only, like everything else.
-- Later, wanted by the owner (2026-12-28), no priority: from one picture on the stick to the next in the picture viewer. First to find out: what a viewer
-  that the Files app opens gets to see of the folder, and whether our app can help without a viewer of its own.
