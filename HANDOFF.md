@@ -15,7 +15,7 @@ History: [devlog](docs/agents/devlog.md).
 ## The next step
 
 **What the tablet test of 2026-12-30 found** (devlog tablet-g42 to tablet-card; G42, G43). Most of the list was seen, on Android 17. One fault was cured: behind a hub no stick was found in Android's list (58ae50c); it has
-no review and did not run on GitHub yet. So: a review of 58ae50c, `test/TOPIC`, then `main`; with it go the small changes the owner decided or that were found:
+no review yet; all is on `test/hub-port`, look there how the checks ended. So: a review of 58ae50c, then `main`; with it go the small changes the owner decided or that were found:
 the shorter text and the button on the card of a refused stick (decisions 2026-12-30, twice); no question for a card reader whose slots are all empty (size -1 in Android's list); 16 KiB pages (G43);
 the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
