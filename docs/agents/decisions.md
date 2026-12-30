@@ -6,6 +6,11 @@ Newest first, append-only: an entry is never edited. One that is replaced or car
 there. Owner entries only: the manager records what the owner (Thomas) decides; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md).
 
+## 2026-12-30: the notification of a refused file is quiet
+
+Owner decision (Thomas, 2026-12-30), after seeing it on the tablet: it stays as built, among the normal notifications, with no sound and no
+vibration. Later, together with the log in the app, it may get a button that shows the log.
+
 ## 2026-12-30: ideas around damaged files are parked, not deleted
 
 Owner decision (Thomas, 2026-12-30), on the manager's list. First the app behaves like bcachefs on Linux; what goes beyond that waits.

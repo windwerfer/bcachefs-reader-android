@@ -14,6 +14,7 @@ A goal is met when its gate has run and passed, recorded in [docs/works.md](docs
 4. [ ] **What is built is seen on the tablet**, with the owner: the list in [gaps](docs/gaps.md) G42. It closes goal 6 below.
 5. [ ] **The page of tested sticks** ([plan-stick-page](docs/agents/plan-stick-page.md)): one table of what the app does with which stick.
 6. [ ] **The log in the app** (decision 2026-12-29: after the partitions). Its search box needs a text input: first tell the owner the lines of Java.
+   With it, perhaps a button "show log" in the notification of a refused file (owner, 2026-12-30).
 
 Goal 6, the app's own screens (owner, 2026-12-20), is built and on `main`: the name of a foreign filesystem, the report to share, the settings, the button to the file
 browser, the last changes of a stick that was not removed safely. Each is ticked off when it was seen on the tablet (4).
