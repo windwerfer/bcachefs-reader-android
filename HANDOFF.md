@@ -8,14 +8,13 @@ History: [devlog](docs/agents/devlog.md).
 - A normal app reads a bcachefs USB stick on the owner's tablet and shows it to other apps, read-only (goals 1 to 5). Its own screens, the
   notifications, the rescue and up to 4 bcachefs partitions on a stick are on `main`, tested on GitHub or in the cloud.
 - The button "Open this stick" is on `main` (a3fa564): reviewed, its four faults cured, all checks passed on GitHub.
-- Not pushed yet: a small change to `scripts/make-partitioned-image.py` and `lib.sh` for SonarCloud's one finding (python:S5443, a public folder named as the default;
-  it alone makes the quality gate fail). Tried by hand here; it goes out with the next piece.
+- On `main` since 2026-12-30 too: the small change for SonarCloud's one finding (python:S5443). Whether its quality gate passes now was not looked at.
 - What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. The debug app of 58ae50c is still on it.
 
 ## The next step
 
 **What the tablet test of 2026-12-30 found** (devlog tablet-g42 to tablet-card; G42, G43). Most of the list was seen, on Android 17. One fault was cured: behind a hub no stick was found in Android's list (58ae50c); it has
-no review yet; all is on `test/hub-port`, look there how the checks ended. So: a review of 58ae50c, then `main`; with it go the small changes the owner decided or that were found:
+no review yet. All is on `main`: GitHub's checks passed on 3de60ea, and the owner let it go there before the review. So first: a review of 58ae50c; with it go the small changes the owner decided or that were found:
 the shorter text and the button on the card of a refused stick (decisions 2026-12-30, twice); no question for a card reader whose slots are all empty (size -1 in Android's list); 16 KiB pages (G43);
 the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
