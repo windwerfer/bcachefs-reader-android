@@ -200,3 +200,10 @@ One such failure alone is no reason to change the test.
 - **Cause:** the test takes one extent out of a btree node and makes the checksum right. In that image, new for each run, it was the only
   key of its set, and the engine reports an empty set as damage, as it should.
 - **Fix:** `extent_gone` in `tools/app/rust/tests/nodes/mod.rs` leaves such an extent alone.
+
+## `DiskInfo.toString()` breaks its lines after 80 characters, in the middle of a path
+
+- **Seen** 2026-12-30: behind a hub on the TB336FU no stick was found in Android's list of disks ("Android's list does not have it"), and the app waited for Android until it gave up. Plugged in directly, all worked.
+- **Cause:** `toString` prints into an `IndentingPrintWriter` of 80 columns, which cuts a long value hard: `.../usb1/1-1/1-1`, a new line, `.2/1-1.2:1.0/...`. `port_in` took the path up to the first white space and read
+  `1-1` for each stick of the hub. `dumpsys mount` prints the same text unbroken, so it does not show this.
+- **Fix:** all pieces after `sysPath=` are joined; a unit test has the broken text (`tools/app/rust/src/vold.rs`).

@@ -431,10 +431,11 @@ fn state_in_words(state: i32) -> String {
 }
 
 /// The port in @text, what Android's `DiskInfo` says of itself: the last part of the path of the disk in the
-/// kernel's /sys that names one (`/sys//devices/.../usb1/1-1/1-1:1.0/host0/.../block/sda`).
+/// kernel's /sys that names one (`/sys//devices/.../usb1/1-1/1-1:1.0/host0/.../block/sda`). Android ends a line after 80
+/// characters, in the middle of the path, which is the last that it says.
 pub(crate) fn port_in(text: &str) -> Option<String> {
     let (_, path) = text.split_once("sysPath=")?;
-    let path = path.split_whitespace().next()?;
+    let path: String = path.split_whitespace().collect();
     let is_number = |s: &str| !s.is_empty() && s.bytes().all(|byte| byte.is_ascii_digit());
     let is_port = |part: &&str| {
         part.split_once('-')
@@ -833,5 +834,10 @@ mod tests {
             assert_eq!(port_in(&says(path)).as_deref(), port, "{path}");
         }
         assert_eq!(port_in("DiskInfo{disk:8,48}:"), None);
+        // Behind a hub on the owner's tablet, as `DiskInfo.toString` breaks it.
+        let broken = "DiskInfo{disk:8,80}:\n    flags=USB size=62914560000 label=Generic \n    \
+                      sysPath=/sys//devices/platform/soc/11201000.usb0/11200000.xhci0/usb1/1-1/1-1\n    \
+                      .2/1-1.2:1.0/host2/target2:0:0/2:0:0:0/block/sdf \n";
+        assert_eq!(port_in(broken).as_deref(), Some("1-1.2"));
     }
 }
