@@ -24,6 +24,7 @@ The repository and the brief are all there is.
    works, a shortfall in gaps, a choice of yours in choices. One entry in the devlog at the end.
 7. **Stop and report** when you are done, or when the brief is wrong, contradicts the code or needs an
    owner decision. A clear "this cannot work because" is a good result.
+   End every report with a reading list: the files and places that somebody needs who goes on with this, and what to watch out for.
 
 The report has at most 30 lines: result first, commits, what ran and where, surprises, open questions, and
 every change to a contract or growth of the Java glue. No logs, no code listings; give paths instead. Say

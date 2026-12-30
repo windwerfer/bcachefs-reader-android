@@ -82,8 +82,8 @@ Report:    at most 30 lines: result, commits, what ran, surprises, open question
   work, its own `bcachefs-tools/` (it is git-ignored, so a new worktree has none).
 - **Give a worker the facts it needs, not the history.** Do not paste chat, old reports or rejected ideas.
   Briefs are not kept as files.
-- **Continue a worker** only for a small correction of what it just did. For anything new, start a fresh
-  one.
+- **Continue a worker** only for about 3 steps, within 5 minutes of its report, or if only it understands something difficult. Else start a fresh one, also if the old one knows the code: it reads
+  all it has at every step. One piece of work is at most about 50 to 80 steps; split a bigger one (owner, 2026-12-30, on trial).
 - **A worker that fails twice at the same thing** gets no third try with the same brief. Find out what the
   brief got wrong, then write a new one.
 - **How:** the Agent tool with the general-purpose type, in the background, on your own model unless the
