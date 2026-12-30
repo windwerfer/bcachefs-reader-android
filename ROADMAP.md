@@ -28,6 +28,7 @@ Wanted, but not begun without the owner's word. A new idea goes here, also a sma
 - The next move of the upstream pin, and one test run without patches 0011 to 0021, after which the owner decides which stay.
 - From one picture on the stick to the next in the picture viewer (owner, 2026-12-28).
 - Sticks tried on the owner's second device, a phone.
+- The maker and the name of a stick on its card, as "SanDisk 3.2 Gen1": two cards with "Open this stick" look the same (owner, 2026-12-30: once the sticks work).
 - **Shared test images**: the generator moves to the shared repository
   `windwerfer/bcachefs-test-images` (made by the winbcachefs project). Our
   `scripts/make-test-image.sh` kinds map to its rows: smoke to `smoke`, compressed to
