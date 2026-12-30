@@ -10,15 +10,14 @@ History: [devlog](docs/agents/devlog.md).
 - The button "Open this stick" is on `main` (a3fa564): reviewed, its four faults cured, all checks passed on GitHub.
 - Not pushed yet: a small change to `scripts/make-partitioned-image.py` and `lib.sh` for SonarCloud's one finding (python:S5443, a public folder named as the default;
   it alone makes the quality gate fail). Tried by hand here; it goes out with the next piece.
-- What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. No app of ours is on it now.
+- What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. The debug app of 58ae50c is still on it.
 
 ## The next step
 
-**The tablet with the owner** (G42; the owner put it first on 2026-12-30). Nothing of it has run yet, and no app of ours is installed. Ready: the debug app of 7981cee
-(`$ABFS/build/app/gradle/outputs/apk/debug/`), and `$ABFS/images/g42/damaged.img`, the smoke image with one byte of `random-1m.bin` inverted (`make.py` beside it).
-**The tablet has Android 17 and kernel 6.18 now;** all we know of sticks (G30) was measured on Android 16: look first whether Android's list of disks can still be read.
-Part 1, no stick, the tablet on its charger and unlocked: `scripts/ui-smoke.sh`, then the damaged image, seen by the owner in the app and the Files app, light and dark. Part 2, each step in
-the chat: the bcachefs stick; the second stick as it is (exFAT and bcachefs); the hub with the button "Open this stick"; the card reader and the USB hard disk; last the other layouts.
+**What the tablet test of 2026-12-30 found** (devlog tablet-g42 to tablet-card; G42, G43). Most of the list was seen, on Android 17. One fault was cured: behind a hub no stick was found in Android's list (58ae50c); it has
+no review and did not run on GitHub yet. So: a review of 58ae50c, `test/TOPIC`, then `main`; with it go the small changes the owner decided or that were found:
+the shorter text and the button on the card of a refused stick (decisions 2026-12-30, twice); no question for a card reader whose slots are all empty (size -1 in Android's list); 16 KiB pages (G43);
+the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
 After that: the two messages (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`, `ADVICE` in the tests of
 `tools/app/rust/src/state.rs`. (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and `trust.rs`.
