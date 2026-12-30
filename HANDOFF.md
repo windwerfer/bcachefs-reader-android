@@ -41,7 +41,7 @@ Look at GitHub's own checks and SonarCloud for the newest push.
 
 ## Next pieces, in this order, each for a fresh worker
 1. **The button "Open this stick"** (decision of 2026-12-30; `tools/app/rust/src/plugged.rs`, `seen_for`; `screen.rs`; `UsbVolumes.java` has the permission question): on the card of a stick when several are on one bus. 45 of the 100 lines of Java are left. To be seen with a hub, the bcachefs stick and the exFAT stick.
-2. After a push to `main`: look at SonarCloud's result once it is done, and mend what it finds in the next piece. With the next push of code: `save-if: ${{ github.ref == 'refs/heads/main' }}` at rust-cache (`.github/actions/setup-rust`), so that test branches save no cache; and `scripts/licences.sh` as a step behind android-build in `build.yml`, the one part of `ci.sh` that GitHub does not run yet.
+2. After a push to `main`: look at SonarCloud's result once it is done, and mend what it finds in the next piece. For 91fb59e: one finding, "Path Traversal via command-line argument", `scripts/make-partitioned-image.py:49`, a script for test images; it alone makes the quality gate fail (coverage of new code 96.4 %). With the next push of code: `save-if: ${{ github.ref == 'refs/heads/main' }}` at rust-cache (`.github/actions/setup-rust`), so that test branches save no cache; and `scripts/licences.sh` as a step behind android-build in `build.yml`, the one part of `ci.sh` that GitHub does not run yet.
 3. P5, P6, P7, P8 of the plan, the page of tested sticks, the log in the app, then the trial of the engine in a process of its own.
 
 ## Questions to the owner
