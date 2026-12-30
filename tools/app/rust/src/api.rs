@@ -886,11 +886,15 @@ fn check_image_name(name: &str) -> Result<()> {
 }
 
 /// The volume @root_id closed and its root removed, and all others that were opened of the same device, which is free
-/// after the last of them; logged, as the one sign of it over adb.
+/// after the last of them; logged, as the one sign of it over adb. Why others of that device did not open is no longer
+/// shown.
 pub fn close(root_id: String) -> Result<()> {
     let first = root_id.clone();
     let disks = snapshot().disks;
     let closed = on_engine(move |r| r.close(&root_id))?;
+    if let Some(disk) = disks.iter().find(|disk| disk.root_id == first) {
+        shown().no_failures_of(&disk.device);
+    }
     let_go(&disks, &first);
     for root in closed {
         log(Priority::Info, &format!("root {root}: closed"));

@@ -470,6 +470,11 @@ impl Snapshot {
         self.failures.extend(failures);
     }
 
+    /// The device @device was closed: nothing is said any more of what did not open on it.
+    pub(crate) fn no_failures_of(&mut self, device: &str) {
+        self.failures.retain(|old| old.device() != device);
+    }
+
     /// @table kept, in place of the one that its device had.
     pub(crate) fn keep(&mut self, table: Timetable) {
         keep(&mut self.timetables, table);
@@ -985,7 +990,13 @@ mod tests {
         snapshot.opened("usb:2", vec![other.clone()]);
         assert_eq!(snapshot.failures, [first.clone(), second.clone(), other]);
         snapshot.opened("usb:3", Vec::new());
+        assert_eq!(snapshot.failures, [first.clone(), second.clone()]);
+        // A close ends those of its own device only.
+        snapshot.no_failures_of("usb:3");
         assert_eq!(snapshot.failures, [first, second]);
+        let mut closed = snapshot.clone();
+        closed.no_failures_of("usb:1");
+        assert_eq!(closed.failures, []);
         snapshot.disks[0].access = Access::Gone("why".into());
         snapshot.opened("usb:3", Vec::new());
         assert_eq!(snapshot.failures, []);

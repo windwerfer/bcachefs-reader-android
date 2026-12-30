@@ -298,6 +298,10 @@ fn check_two(block: u32, wants: [&Tree; 2], size: u64) {
     // One close, by either of them, ends both; what is open of them ends with it.
     api::close(roots[usize::from(block == 4096)].clone()).unwrap();
     check_free(&source, &what);
+    // Nor is anything said of the copy that was refused.
+    let closed = api::snapshot();
+    assert_eq!(closed.failures, [], "{what}");
+    assert!(!closed.text().contains("Last failure"), "{what}");
     for file in &files {
         let e = api::read(file.handle, 0, 1).unwrap_err();
         assert_eq!(e.kind, Kind::Gone, "{what}: {e}");
