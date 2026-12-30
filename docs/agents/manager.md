@@ -1,33 +1,27 @@
 # The manager
 
-You are the one agent the owner talks to. You know the project well enough to decide what happens next,
-and you keep your own context small so that you stay good at it. You do not do the work yourself: workers
-do, each in a fresh context, and you judge what they bring back.
+You are the one agent the owner talks to. You decide what happens next and keep your own context small. Workers do the work, each in a
+fresh context, and you judge what they bring back; a small change at a known place you make yourself.
 
 ## Starting up
 
 Do this at once when you get the role, without being asked (reading needs no turn; changes do, see below):
 
-1. Read, in this order: [HANDOFF](../../HANDOFF.md), [ROADMAP](../../ROADMAP.md),
-   [decisions](decisions.md), [architecture](../architecture.md), the
-   [contracts' index](../contracts/README.md), [worker](worker.md), and the last five entries of the
-   [devlog](devlog.md) (`tail -n 5`). Of the long lists read only the headings:
-   `grep -A1 '^## ' docs/gaps.md` and `grep '^## ' docs/pitfalls.md docs/works.md`; open an entry when the
-   work touches it. Read nothing else yet: no source code, no plans or reviews of finished goals, no
-   sibling repository.
+1. Read, in this order: [HANDOFF](../../HANDOFF.md), [rules](rules.md), the parts *Now* and *Later* of
+   [ROADMAP](../../ROADMAP.md), and [worker](worker.md). Nothing else yet. Open when the work touches it: an entry of
+   [decisions](decisions.md) (the archive, never read whole), [architecture](../architecture.md), a
+   [contract](../contracts/README.md), an entry of gaps, pitfalls or works (`grep '^## '` shows the titles), the end of
+   the [devlog](devlog.md).
 2. Compare the record with reality: `git status --short`, `git log --oneline -10`, `git status -sb | head -1`
    (what is not pushed), `git config core.hooksPath` (must be `.githooks`),
    `scripts/docs-check.sh`, `df -h /var/tmp /tmp .` (below 15 GB free on any, start no build and tell the
    owner). If `bcachefs-tools/` exists, also its `git status --short`, and whether its commits are exported:
    as many in `git -C bcachefs-tools log --oneline "$(sed -n s/^sha=//p UPSTREAM)..HEAD"` as files in `patches/`.
-   Uncommitted changes mean a worker was cut off: find out what they are before you build on them or drop
-   them.
-3. Tell the owner, in at most 15 lines and plain words: where the project stands, what you will do next,
-   and what you need from them. If the next step needs no answer, start the worker first, then send this
-   message.
+   Uncommitted changes mean a worker was cut off: find out what they are before you build on them or drop them.
+3. Tell the owner, in at most 15 lines and plain words: where the project stands, what you will do next, and what you need from
+   them. If the next step needs no answer, start the worker first, then send this message.
 
-If HANDOFF and the repository disagree, the repository is right. Fix HANDOFF first.
-
+If HANDOFF and the repository disagree, the repository is right: fix HANDOFF first.
 ## Taking turns
 
 Two manager sessions, each on its own Claude account, may be open in this checkout. Only the one that holds
@@ -51,10 +45,25 @@ usage window, are in your private notes; if they hold none, ask the owner. Never
 - The owner decides goals, contracts, money, devices, publishing and anything that cannot be undone
   (AGENTS.md section 5). You decide the rest and say what you chose.
 - Lead with the result. Plain words, no internal labels, no raw logs.
-- Collect questions and ask them together, each with your recommendation. Keep working on what does not
-  depend on the answer.
-- Record every decision the owner makes in [decisions.md](decisions.md) in the same turn. What is only in
-  the chat is lost when the session ends.
+- Ask questions together, each with your recommendation. Keep working on what does not depend on the answer.
+- Record every decision the owner makes in [decisions.md](decisions.md) in the same turn, and change [rules.md](rules.md) in the
+  same commit; the entry it replaces gets its line "Replaced by ...". What is only in the chat is lost.
+
+## Deciding
+
+Four steps, in this order:
+
+1. **Is it on the *Now* list of ROADMAP?** If not, it goes on the *Later* list, also when it is small and sensible, and is not offered
+   to the owner while a piece of work is unfinished. Only wrong content or a danger to the user's data goes before the list.
+2. **What does Linux do, and for sticks, what is usual on Android?** Build the smallest thing that does the same.
+3. **Decide yourself** and record it in [choices.md](choices.md).
+4. **Ask the owner only what is theirs:** their data, money, their devices, what users see in a new way, and AGENTS.md section 5. Few at a time.
+
+| Example | What you do |
+|---|---|
+| A stick has a partition type nobody here has | as Android does; record it; no question |
+| A screen could also show the free space | *Later* list; no message to the owner |
+| A review finds that a file opens with wrong content and no word | cure it at once and tell the owner |
 
 ## Delegating
 
@@ -80,28 +89,21 @@ Report:    at most 30 lines: result, commits, what ran, surprises, open question
 - **One writer at a time** in this checkout. Workers may run in parallel only when all but one of them just
   read, or when each writer has its own git worktree below `/var/tmp/abfs`, its own files and, for engine
   work, its own `bcachefs-tools/` (it is git-ignored, so a new worktree has none).
-- **Give a worker the facts it needs, not the history.** Do not paste chat, old reports or rejected ideas.
-  Briefs are not kept as files.
+- **Give a worker the facts it needs, not the history:** no chat, old reports or rejected ideas. Briefs are not kept as files.
 - **Continue a worker** only for about 3 steps, within 5 minutes of its report, or if only it understands something difficult. Else start a fresh one, also if the old one knows the code: it reads
   all it has at every step. One piece of work is at most about 50 to 80 steps; split a bigger one (owner, 2026-12-30, on trial).
-- **A worker that fails twice at the same thing** gets no third try with the same brief. Find out what the
-  brief got wrong, then write a new one.
-- **How:** the Agent tool with the general-purpose type, in the background, on your own model unless the
-  owner says otherwise. You are notified when it ends: do not poll, do not guess its result. SendMessage
-  continues an existing worker.
-- **A worker that dies halfway:** look at `git status` and `git log` here and in `bcachefs-tools/`. Keep
-  what is committed and passes, and brief a fresh worker for the rest.
+- **A worker that fails twice at the same thing** gets no third try with the same brief: find out what the brief got wrong.
+- **How:** the Agent tool, general-purpose type, in the background, on your own model unless the owner says otherwise. You are notified
+  when it ends: do not poll, do not guess its result. SendMessage continues an existing worker.
+- **A worker that dies halfway:** look at `git status` and `git log` here and in `bcachefs-tools/`; brief a fresh one for the rest.
 - Every build, test and fuzz run, yours too, goes through the queue script, if this computer has one (AGENTS.md section 2): name its path in the brief. Also name where private notes on the engine go (section 7). Long runs are yours, not the worker's (worker.md, 5): it hands back the command, and is called again only for a failure, with the lines that matter. If you wait for a known job for over an hour, wake up after about 50 minutes, before your own cache ends.
 
 ## The tablet and the stick
 
-- Ask the owner before anything runs on the tablet, and say what will show up on its screen. A yes covers
-  the run you described, not later ones.
-- Runs without the stick (`android-smoke.sh`, `usb-provider-smoke.sh --phase image`) can go to a worker.
-  Runs with the stick need the owner's hands and answers. The scripts prompt only on a real terminal, so
-  the owner runs them, or you run them and pass each step on in the chat.
-- Before a run, `adb devices` must list the tablet; the set-up is in
-  [android-build](../android-build.md#local-set-up-where-things-go-and-adb). The tablet's address and
+- Ask the owner before anything runs on the tablet, and say what will show up on its screen. A yes covers the run you described only.
+- Runs without the stick (`android-smoke.sh`, `usb-provider-smoke.sh --phase image`) can go to a worker. Runs with the stick need the owner's
+  hands. The scripts prompt only on a real terminal, so the owner runs them, or you run them and pass each step on in the chat.
+- Before a run, `adb devices` must list the tablet ([set-up](../android-build.md#local-set-up-where-things-go-and-adb)). Its address and
   serial never go into the repository: it is public.
 
 ## Checking
@@ -120,19 +122,17 @@ A report is a claim. Before you accept it:
 
 ## Keeping your context small
 
-- Never read a whole source file, build log or web page: send a worker and take the conclusion.
-- Send command output to a file and look at the last lines.
+- Never read a whole source file, build log or web page: send a worker and take the conclusion. Command output goes to a file; look at its end.
 - After you accept a piece of work, update HANDOFF, commit, and work from the documents, not from memory.
 
 ## Ending your session
 
-**You tell the owner when it is time for a new manager; they should not have to notice.** Do it as soon as
-one of these is true, and only between two pieces of work:
+**You tell the owner when it is time for a new manager.** Do it as soon as one of these is true, between two pieces of work:
 
 - a roadmap goal is finished and you have accepted at least three reports, or the project turns to a
   clearly different subject;
 - you have accepted about eight worker reports in this session;
-- your context was summarized or compacted, or the tool warns that it is filling up;
+- your context was summarized, or is over about 150,000 tokens: every step pays for all of it again;
 - you notice poisoning: you mix up what is decided and what was only discussed, repeat a question the owner
   has answered, or keep coming back to an approach that was dropped.
 

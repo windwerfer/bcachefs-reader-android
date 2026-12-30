@@ -42,12 +42,13 @@ Where things are. A manager reads what manager.md lists, a worker what its brief
 |---|---|
 | This file | the rules that must not be broken |
 | [HANDOFF.md](HANDOFF.md) | where the last session stopped, the exact next step |
-| [ROADMAP.md](ROADMAP.md) | the goals as gates, in order |
+| [docs/agents/rules.md](docs/agents/rules.md) | the owner's rules that hold today, on one page |
+| [ROADMAP.md](ROADMAP.md) | now, later, dropped; the goals that are met |
 | [docs/architecture.md](docs/architecture.md) | the parts and how they fit |
 | [docs/gaps.md](docs/gaps.md) | every known shortfall: the work list |
 | [docs/works.md](docs/works.md) | what is proved, with the command that proves it |
 | [docs/contracts/](docs/contracts/README.md) | code quality, block source, JNI boundary, DocumentsProvider, test images |
-| [docs/agents/decisions.md](docs/agents/decisions.md) | owner decisions; do not reopen them ([choices](docs/agents/choices.md): sessions' own) |
+| [docs/agents/decisions.md](docs/agents/decisions.md) | the archive of owner decisions with their reasons; do not reopen them ([choices](docs/agents/choices.md): sessions' own) |
 | [docs/pitfalls.md](docs/pitfalls.md) | what broke before, and the fix |
 | [docs/agents/cloud-jobs.md](docs/agents/cloud-jobs.md) | long jobs on the cloud computer: setting it up, giving a job, getting results back |
 | [docs/probes/](docs/probes/) | measurements on the tablet |
@@ -107,7 +108,8 @@ What to read before a kind of change:
 - **Build output, images and logs go below `$ABFS`** (`/var/tmp/abfs` unless you set it; `scripts/lib.sh`), never into the
   checkout. The scripts do so; a cargo command typed by hand needs `CARGO_TARGET_DIR=/var/tmp/abfs/target`.
 - **android-check.sh takes about 5 minutes cold**: run it in the background with a log
-  (`scripts/android-check.sh > /var/tmp/abfs/logs/android-check.log 2>&1`) and wait for it.
+  (`scripts/android-check.sh > /var/tmp/abfs/logs/android-check.log 2>&1`). A worker does not wait for it but hands back
+  the command (worker.md 5); the manager is woken when it ends.
 
 ## 3. Gates
 
@@ -181,7 +183,7 @@ verdict; we build on its developers' work and may be wrong ([decision](docs/agen
 
 ## 8. Picking work
 
-The brief names the work. The manager takes it from HANDOFF's next step, else the next unmet goal in [ROADMAP.md](ROADMAP.md), then the
+The brief names the work. The manager takes it from HANDOFF's next step, else the next point under *Now* in [ROADMAP.md](ROADMAP.md) and the
 gaps that block it. Briefs cite gap ids (`G3`). Never invent a number: a figure nobody measured is
 "not measured". Documents carry no time estimates.
 
@@ -194,17 +196,18 @@ gaps that block it. Briefs cite gap ids (`G3`). Never invent a number: a figure 
 
 | Document | Holds | Size rule |
 |---|---|---|
-| `HANDOFF.md` | current state only: done, state, exact next step | **at most 60 lines**; history goes to the devlog |
+| `HANDOFF.md` | current state only: state, exactly one next step, questions | **at most 60 lines**; history goes to the devlog |
+| `docs/agents/rules.md` | the owner's rules in force; changed in the same commit as decisions.md | at most 80 lines |
 | `docs/architecture.md` | the parts and how they fit | at most 150 lines |
 | `docs/agents/manager.md`, `worker.md` | the two roles | at most 150 lines each |
 | `docs/agents/plan-*.md`, `review-*.md` | the plan or review of one goal; history once the goal is met | |
 | `docs/agents/devlog.md` | one short entry per finished piece of work | append-only |
-| `docs/agents/decisions.md` | dated owner decisions with reasons, owner entries only | append-only, newest first |
+| `docs/agents/decisions.md` | dated owner decisions with reasons, owner entries only | append-only, newest first; a replaced entry gets one line that says so |
 | `docs/agents/choices.md` | dated engineering choices a session made on its own | append-only, newest first |
 | `docs/pitfalls.md` | things that broke, with cause and fix | short entries |
 | `docs/works.md` | proven facts, each with the command that proves it | only what is proved |
 | `docs/gaps.md` | numbered gaps G1... with status | numbers never reused |
-| `ROADMAP.md` | goals as checkable gates | no time estimates |
+| `ROADMAP.md` | now, later, dropped, met; only the owner moves a point | no time estimates |
 | `docs/contracts/*.md` | normative contracts | **at most about 150 lines each** |
 
 `scripts/docs-check.sh` checks the files, the limits, links, banned promise phrases and the trailers.

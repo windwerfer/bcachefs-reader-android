@@ -1,10 +1,30 @@
 # Decisions
 
-Dated owner decisions, with the reason. Newest first, append-only: an entry is never edited; a new
-entry supersedes it and says so. Owner entries only: the manager records what the owner (Thomas)
+Dated owner decisions, with the reason: the archive. **What holds today is on one page, [rules.md](rules.md).** Newest first,
+append-only: an entry is never edited; a new entry supersedes it and says so, and the old one gets one line, "Replaced by ...". Owner entries only: the manager records what the owner (Thomas)
 decides, or the owner adds it; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
+
+## 2026-12-30: two messages, for all three readers
+
+Owner decision (Thomas, 2026-12-30), made with the managers of the other two readers and taken over from their notes:
+
+- A damaged index no longer brings the advice to copy or rescue the files first and to repair only a copy. Reason: whoever has such a disk plugs it
+  into Linux anyway, where they expect better tools. The guide may still explain it.
+- ", and files may be missing" is said if the index of the names, inodes, subvolumes or snapshots is damaged, and for no other.
+
+## 2026-12-30: one page with the rules that hold, and a roadmap in three parts
+
+Owner decision (Thomas, 2026-12-30), on a proposal by the managers of this project and of macosbcachefs. Reason: the owner had to steer too much, as old
+and valid rules stood side by side.
+
+- [rules.md](rules.md) holds the rules in force and is read at every start; this file stays complete, as the archive. If they differ, the newest dated
+  decision wins. A new decision changes the page in the same commit.
+- An entry here is still never changed, but one that is replaced gets one line, "Replaced by ...". This is the only exception.
+- ROADMAP has the parts now, later and dropped. Only the owner drops something or moves it.
+- Before anything is built: is it on the *now* list? Then: what does Linux do, and what is usual on Android? The manager decides and records it; the owner
+  is asked only what is really theirs ([manager.md](manager.md), *Deciding*).
 
 ## 2026-12-30: tests run on GitHub, on a test branch first
 
@@ -53,6 +73,8 @@ possible: no warnings of our own about what might be wrong; what bcachefs itself
 - "Part of this folder could not be read, and files may be missing." instead of "Entries of this folder may be missing: a part of it could not be read."
 
 ## 2026-12-29: nine messages say what happened, and only when it matters
+
+*Replaced by "the messages assume a healthy disk", 2026-12-29, for message 6, and "two messages, for all three readers", 2026-12-30, for message 5.*
 
 Owner decision (Thomas, 2026-12-29), after a look at all messages of the app. "Index" is the disk's index of files.
 
@@ -103,6 +125,8 @@ had opened it: at that moment nobody knows what is on the stick, so a pop-up onl
   sticks allows: one that Android has is left alone also then. Below it stands that Android then asks at every stick.
 
 ## 2026-12-28: the app is quiet when a stick is plugged in
+
+*Replaced by "the switch for the pop-up is on the main screen", 2026-12-28, for the place of the switch only.*
 
 Owner decision (Thomas, 2026-12-28). Reason: a file manager that asked at every plug-in whether to open the stick was so annoying that the owner removed it, and our app does the
 same today: it is registered for every USB stick, so Android offers it for each, and it asks for the permission also for sticks that Android reads.
@@ -195,6 +219,8 @@ before the first release, as it cannot change after one.
 
 ## 2026-12-28: a notification for a stick that nobody can read, the name, and the order of the next work
 
+*Replaced by "the repository will be called bcachefs-reader-android", 2026-12-28, for the names; the order of the work is in ROADMAP.*
+
 Owner decisions (Thomas, 2026-12-28):
 
 - **A stick that Android itself reads, exFAT for example, is left to Android:** no notification of ours, and we do not interfere.
@@ -211,6 +237,8 @@ we find goes to upstream first, by the owner.
 
 ## 2026-12-25: a page to read the full report, a clearer advice, the rescue behind the last warning
 
+*Replaced by "two messages, for all three readers", 2026-12-30, for the advice.*
+
 Owner decision (Thomas, 2026-12-25), the open questions of plan-goal6 S4 to S6:
 
 - **The full report can be read on a page of the app before it is shared.** No search in it for now: the owner looks through the app first,
@@ -221,6 +249,8 @@ Owner decision (Thomas, 2026-12-25), the open questions of plan-goal6 S4 to S6:
 - **The history of `main` on GitHub is never overwritten**, unless the owner agrees to that one time. The backup server follows this computer.
 
 ## 2026-12-24: unverified files open only when the user has allowed it, by a warning with a button
+
+*Replaced by "files that cannot be verified open, and it is said once", 2026-12-29.*
 
 Owner decision (Thomas, 2026-12-24), adds to "an option Open unverified files too" (2026-12-23):
 
@@ -238,6 +268,8 @@ the open fails and a notification leads to our screen with the warning; then the
 
 ## 2026-12-24: more than one cloud computer
 
+*Replaced by "tests run on GitHub, on a test branch first", 2026-12-30.*
+
 Owner decision (Thomas, 2026-12-24), adds to "a cloud environment for each project" (2026-12-22): this project may use two or three cloud
 computers at once, if that speeds up the work. The rules are the same for each.
 
@@ -248,6 +280,8 @@ branch of its own, so that the cloud computer can test it early. Its name says w
 passed `scripts/ci.sh`.
 
 ## 2026-12-24: the cloud computer is kept busy
+
+*Replaced by "tests run on GitHub, on a test branch first", 2026-12-30.*
 
 Owner decision (Thomas, 2026-12-24), adds to "long jobs may run on a cloud computer" (2026-12-22): it does not sit idle. After each
 push the manager looks for its next job: long tests that need no device, fuzzing, reading many damaged images, a try on
@@ -260,6 +294,8 @@ Owner decision (Thomas, 2026-12-24): where testing is not important or not neces
 manager may exclude the code from SonarCloud's coverage, so that its gate can pass. The manager decides which.
 
 ## 2026-12-24: the notes on the engine are kept outside the repository
+
+*Replaced by "what of a fault in bcachefs may be public", 2026-12-30.*
 
 Owner decision (Thomas, 2026-12-24): what we note about the engine is kept outside the repository, new notes too. The engine changes
 in `patches/` stay. The wording of some older entries was adapted; what they decide is the same.
@@ -284,6 +320,8 @@ command runs directly. On the owner's computer nothing changes.
 
 ## 2026-12-24: the manager pushes to GitHub
 
+*Replaced by "tests run on GitHub, on a test branch first", 2026-12-30, for what has to pass before a push.*
+
 Owner decision (Thomas, 2026-12-24), replaces "the owner pushes": the managers of the three projects push to GitHub themselves, `main`
 included, with an account of their own that is a collaborator. Only what passed the project's checks, only the project's own
 repository, never by force and never rewriting what is pushed; look at GitHub's checks afterwards. A push is public at once: no
@@ -298,6 +336,8 @@ on 2026-12-23 after another drive was plugged in. For this project: whatever can
 
 ## 2026-12-23: an option "Open unverified files too"
 
+*Replaced by "files that cannot be verified open, and it is said once", 2026-12-29.*
+
 Owner decision (Thomas, 2026-12-23): yes, the Android app gets this option; where it stands in the GUI is decided later. It comes
 from an idea of the owner's (shared notes of the three projects). With it, files that *cannot be verified* open in the
 normal entry under their own names; *damaged* files still fail there. The strict rule stays the default.
@@ -307,6 +347,8 @@ wrong. Reason: one bad place in the index can hold back thousands of good files;
 wrong (small images, its own reader).
 
 ## 2026-12-23: the guide says: rescue first, repair only a copy
+
+*Replaced by "two messages, for all three readers", 2026-12-30, for the message on the screen; the guide may still say it.*
 
 Agreed for all three systems (Thomas, 2026-12-23); fills in what "two kinds of doubtful files" below left open. The app's
 message and the guide say: copy your files first, and repair only a copy of the disk. For a disk that keeps two copies of its index the
@@ -319,6 +361,8 @@ it starts, an unfinished one is deleted) and to the rest of the design as told t
 below mark as "filled in by the manager" is the owner's decision too.
 
 ## 2026-12-23: two kinds of doubtful files, a stick not removed safely, all rescued files as one zip
+
+*Replaced by "files that cannot be verified open, and it is said once" and "nine messages say what happened", 2026-12-29, for files that cannot be verified and for the stick not removed safely.*
 
 Owner decisions (Thomas, 2026-12-23), the first four made for all three systems; they change the entries below.
 
@@ -397,6 +441,8 @@ depends on how much was written since; nobody has measured it.
 
 ## 2026-12-23: damaged files: strict by default, only the damaged ones, an older state later
 
+*Replaced by "files that cannot be verified open, and it is said once", 2026-12-29, for files with only a doubtful index entry.*
+
 Owner decisions (Thomas, 2026-12-23), made with the manager of winbcachefs for all three systems; add to R1 to R8 below.
 
 - **Strict (to R2):** a file under its own name must be trustworthy; nobody can search thousands of files for the few bad
@@ -467,12 +513,16 @@ checked, tested and committed here. If GitHub becomes more practical, the owner 
 
 ## 2026-12-22: no encoded code, only what a person can read
 
+*Replaced by "nothing encoded, only what a person can read (the full rule)", 2026-12-22.*
+
 Owner decision (Thomas, 2026-12-22), a hard rule: no encrypted or encoded code, not even base64. Code, scripts and
 patches are passed on and stored as plain text. This replaces "comes back as text (base64)" in the entry on the
 cloud computer below. A damaged test image comes back as a recipe in words and numbers (which image, which byte,
 old and new value), not as an encoded file. Checksums stay allowed: they carry no code.
 
 ## 2026-12-22: damaged files: an error by default, two rescue modes in the settings
+
+*Replaced by "the rescue entry and its choices on the screen", 2026-12-23, for the two modes in the settings.*
 
 Owner decision (Thomas, 2026-12-22): do what users expect from the main file tools.
 
@@ -496,6 +546,8 @@ asking first; what is uncertain is said there.
 
 ## 2026-12-22: a cloud environment for each project, set up by a script
 
+*Replaced by "tests run on GitHub, on a test branch first", 2026-12-30: the cloud computers are used only after asking.*
+
 Owner decision (Thomas, 2026-12-22), adding to "long jobs may run on a cloud computer" below.
 
 - **Each project gets its own cloud environment.** The one in use now is this project's alone; another manager
@@ -510,6 +562,8 @@ Owner decision (Thomas, 2026-12-22): English, German and Spanish. As for Q7 belo
 lines of code before this is built.
 
 ## 2026-12-22: goal 6, a notification for the connected stick, and the settings
+
+*Replaced by "a notification for a stick that nobody can read", 2026-12-28, in part: none for a stick that Android reads.*
 
 Owner decision (Thomas, 2026-12-22), the two answers still missing for [plan-goal6](plan-goal6.md) section 8.
 
@@ -555,6 +609,8 @@ background) and 8 (settings) are not answered yet.
   exFAT stick may be read in it as well (read only, as in E12).
 
 ## 2026-12-22: long jobs may run on a cloud computer
+
+*Replaced by "tests run on GitHub, on a test branch first", 2026-12-30: only after asking the owner.*
 
 Owner decision (Thomas, 2026-12-22): the manager may give long jobs to a cloud session that the owner set up
 for this project. Each project uses only its own; if none is listed, the manager says so and goes on without it.
@@ -710,6 +766,8 @@ as Total Commander store a root or document id as a saved location, and that loc
 work after the stick is unplugged and plugged in again, and after the app restarts.
 
 ## 2026-12-20: after goal 5: goal 6, G27, G30, shared test images, the stick's size
+
+*Replaced by "nine messages say what happened", 2026-12-29, for the status "clean or damaged", and "a stick is opened only when Android has looked and found nothing", 2026-12-28, for G30.*
 
 Owner decisions (Thomas, 2026-12-20; recorded 2026-12-21 from the brief of session
 docs-cli-ready), carried into [ROADMAP.md](../../ROADMAP.md).
@@ -868,6 +926,8 @@ so a source-backed device must not panic on `fd()`.
 
 ## 2026-12-16: the Kotlin layer stays thin, and its growth is reported
 
+*Replaced by "drop Kotlin", 2026-12-17.*
+
 Owner addition to the review-1 answers. Any new Kotlin file, any growth of the Kotlin layer beyond
 the thin smoke activity, and any new AndroidX or Apache-2.0 dependency in the APK is reported in
 HANDOFF.md's "For the owner" section. Reason: the Apache-2.0 question (G17) is open, and the layer
@@ -876,12 +936,16 @@ Kotlin line count and the APK's libraries, and `scripts/ci.sh` prints that at it
 
 ## 2026-12-16: licences: if the app leaves Kotlin, Rust with egui
 
+*Replaced by "drop Kotlin", 2026-12-17.*
+
 Owner addition to the "licences" answer below (G17). If the app leaves Kotlin because of the
 Apache-2.0 question, the UI becomes Rust with egui plus a minimal Java glue (USB permission, file
 picker), not Java Views. Kotlin stays while it is a thin layer and easy to replace. Recorded in
 gaps.md G17.
 
 ## 2026-12-16: CI runner: a local script first
+
+*Replaced by "tests run on GitHub, on a test branch first", 2026-12-30.*
 
 Owner decision, answering review-1 R25. First a local `scripts/ci.sh` that runs every gate that needs
 no device, in the dev container, and exits non-zero on the first failure; it is in the AGENTS.md
@@ -936,6 +1000,8 @@ cannot meet a contract, gets a line in HANDOFF.md's "For the owner" section with
 owner wants to know of every such change.
 
 ## 2026-12-16: commit trailers: a pattern, not two fixed lines
+
+*Replaced by "a manager runs the project", 2026-12-22, for the two fixed lines.*
 
 Owner decision, answering review-1 R6. The two `Assisted-by` lines stay as they are for now, but
 the rule and `scripts/docs-check.sh` accept zero or more `Assisted-by: <tool> (<role>)` lines that
