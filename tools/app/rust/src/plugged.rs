@@ -569,6 +569,11 @@ mod tests {
         let no_port = word(&[("1-1", &[]), ("", &[OPEN])], &BOTH);
         assert_eq!(has(&no_port, &BOTH), [false; 2]);
         assert_eq!(has(&Word::Mounted(true), &BOTH), [false; 2]);
+        // Only one is plugged in, and the list still has the other one.
+        assert_eq!(
+            has(&word(&[("1-1", &[]), ("1-2", &[OPEN])], &[STICK]), &[STICK]),
+            [false]
+        );
         // The other one is ours.
         let alone = word(&[("1-2", &[OPEN])], &[OTHER]);
         assert_eq!(has(&alone, &[OTHER]), [false]);
@@ -590,6 +595,15 @@ mod tests {
         test.0.front(false, now);
         test.0.front(true, now);
         assert!(test.look(&one_open(), MINUTE).is_empty(), "he had left");
+        // The press begins the two minutes anew.
+        let mut test = Test::opened(&BOTH);
+        assert!(test.look(&one_open(), 5 * MINUTE).is_empty());
+        test.0.press(STICK, now);
+        assert_eq!(test.look(&one_open(), LOOK_NOW), [STICK]);
+        let this_open = word(&[("1-1", &[OPEN])], &[STICK]);
+        test.tell(&[STICK], false, false);
+        assert!(test.look(&this_open, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Android]);
     }
 
     #[test]
@@ -604,12 +618,13 @@ mod tests {
             assert_eq!(test.readers(), [Reader::OneOfSeveral; 2]);
         }
         test.0.press(STICK, now);
-        assert_eq!(test.look(&one_open(), MINUTE), [STICK]);
+        assert_eq!(test.look(&one_open(), 5 * MINUTE), [STICK]);
         // Unplugged, which Java tells in the same way.
         test.tell(&[OTHER], false, false);
         assert!(test.0.is_asked_for(), "though it was decided");
         // Android's list can be from right before that.
-        assert!(test.look(&one_open(), LOOK_NOW).is_empty());
+        let answer = test.0.look(&one_open(), now());
+        assert_eq!(answer, (Some(LOOK_SLOWLY), None), "looks again");
         let gone = word(&[("1-2", &[OPEN])], &[OTHER]);
         assert!(test.look(&gone, LOOK_NOW).is_empty());
         assert_eq!(test.0.sticks().count(), 1);
