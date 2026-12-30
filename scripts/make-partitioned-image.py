@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Make a disk image with a partition table from bcachefs images that exist (docs/contracts/test-images.md, rule 4):
 # a new sparse file, each field of the table written here by its name. It reads and writes regular files only, and
-# DISK must not exist: never a device. The kinds, each image whole in a partition:
+# DISK must not exist: never a device. All of them are below $ABFS (/var/tmp/abfs unless it is set). The kinds, each image whole in a partition:
 #   gpt-one        a GPT; partition 1 is EFI's, with the boot sector of a FAT, partition 2 has IMAGE
 #   mbr-one        an MBR; partition 1 has IMAGE, under the type 07, which is that of NTFS and exFAT
 #   mbr-old-super  an MBR; partition 1 has IMAGE, and before it is what the image OLD has there, its superblock
@@ -41,6 +41,15 @@ GPT_ENTRY_BYTES = 128
 
 def refuse(why):
     sys.exit("make-partitioned-image: " + why)
+
+
+def below_abfs(path):
+    """@path without links, if it is below $ABFS, where scripts/lib.sh puts every image."""
+    base = os.path.realpath(os.environ.get("ABFS") or "/var/tmp/abfs")
+    real = os.path.realpath(path)
+    if not real.startswith(base + os.sep):
+        refuse("%s: not below %s" % (path, base))
+    return real
 
 
 def open_image(path):
@@ -166,8 +175,8 @@ def main():
     if (kind in KINDS_WITH_ANOTHER) != (len(arguments) == 5):
         sys.exit("make-partitioned-image: mbr-old-super takes OLD, gpt-two and gpt-five SECOND, the others nothing; " + USAGE)
     sector = int(sector)
-    image = open_image(image_path)
-    another = open_image(arguments[4]) if len(arguments) == 5 else None
+    image = open_image(below_abfs(image_path))
+    another = open_image(below_abfs(arguments[4])) if len(arguments) == 5 else None
     length = whole_blocks(image)
     images = [(image, length)]
     if kind in ("gpt-two", "gpt-five"):
@@ -175,6 +184,7 @@ def main():
         images += [second, (image, length)]
     if kind == "gpt-five":
         images += [(image, length), second]
+    disk_path = below_abfs(disk_path)
     # "x": a new file, so never a device or anything else that is there.
     with open(disk_path, "xb") as disk:
         start = 2 * MIB if kind == "gpt-one" else MIB
