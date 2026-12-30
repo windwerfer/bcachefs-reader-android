@@ -82,8 +82,8 @@ Report:    at most 30 lines: result, commits, what ran, surprises, open question
   work, its own `bcachefs-tools/` (it is git-ignored, so a new worktree has none).
 - **Give a worker the facts it needs, not the history.** Do not paste chat, old reports or rejected ideas.
   Briefs are not kept as files.
-- **Continue a worker** only for a small correction of what it just did. For anything new, start a fresh
-  one.
+- **Continue a worker** only for about 3 steps, within 5 minutes of its report, or if only it understands something difficult. Else start a fresh one, also if the old one knows the code: it reads
+  all it has at every step. One piece of work is at most about 50 to 80 steps; split a bigger one (owner, 2026-12-30, on trial).
 - **A worker that fails twice at the same thing** gets no third try with the same brief. Find out what the
   brief got wrong, then write a new one.
 - **How:** the Agent tool with the general-purpose type, in the background, on your own model unless the
@@ -91,7 +91,7 @@ Report:    at most 30 lines: result, commits, what ran, surprises, open question
   continues an existing worker.
 - **A worker that dies halfway:** look at `git status` and `git log` here and in `bcachefs-tools/`. Keep
   what is committed and passes, and brief a fresh worker for the rest.
-- Every build, test and fuzz run, yours too, goes through the queue script, if this computer has one (AGENTS.md section 2): name its path in the brief. Also name where notes on the engine go: never into this repository (section 7).
+- Every build, test and fuzz run, yours too, goes through the queue script, if this computer has one (AGENTS.md section 2): name its path in the brief. Also name where notes on the engine go: never into this repository (section 7). Long runs are yours, not the worker's (worker.md, 5): it hands back the command, and is called again only for a failure, with the lines that matter. If you wait for a known job for over an hour, wake up after about 50 minutes, before your own cache ends.
 
 ## The tablet and the stick
 

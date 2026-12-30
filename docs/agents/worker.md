@@ -17,10 +17,14 @@ The repository and the brief are all there is.
 5. **Prove it.** Run the brief's "done when" command. If it fails, report the failure and its output; never
    weaken a check to make it pass. Every build, test and fuzz run goes through the queue script your brief names, if any, in the background
    with a log (AGENTS.md section 2).
+   **Do not wait for long runs** (owner, 2026-12-30): your cache lasts 5 minutes, and after it your whole context is loaded again. Check with short commands, put all long builds and
+   tests into one script, and hand back with its command: the manager runs it and calls again only for a failure. If you must wait for less than about 45 minutes, wait in pieces of at most
+   4 minutes, each one command that ends as soon as the job does.
 6. **Leave what you learned** where it belongs, in the same commit: a trap in pitfalls, a proved fact in
    works, a shortfall in gaps, a choice of yours in choices. One entry in the devlog at the end.
 7. **Stop and report** when you are done, or when the brief is wrong, contradicts the code or needs an
    owner decision. A clear "this cannot work because" is a good result.
+   End every report with a reading list: the files and places that somebody needs who goes on with this, and what to watch out for.
 
 The report has at most 30 lines: result first, commits, what ran and where, surprises, open questions, and
 every change to a contract or growth of the Java glue. No logs, no code listings; give paths instead. Say
