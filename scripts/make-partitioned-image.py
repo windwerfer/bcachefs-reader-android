@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Make a disk image with a partition table from bcachefs images that exist (docs/contracts/test-images.md, rule 4):
 # a new sparse file, each field of the table written here by its name. It reads and writes regular files only, and
-# DISK must not exist: never a device. All of them are below $ABFS (/var/tmp/abfs unless it is set). The kinds, each image whole in a partition:
+# DISK must not exist: never a device. All of them are below $ABFS, which has to be set. The kinds, each image whole in a partition:
 #   gpt-one        a GPT; partition 1 is EFI's, with the boot sector of a FAT, partition 2 has IMAGE
 #   mbr-one        an MBR; partition 1 has IMAGE, under the type 07, which is that of NTFS and exFAT
 #   mbr-old-super  an MBR; partition 1 has IMAGE, and before it is what the image OLD has there, its superblock
@@ -10,7 +10,7 @@
 #                  the same UUID
 #   gpt-five       a GPT with five partitions: IMAGE, SECOND, IMAGE, IMAGE, SECOND
 # SECTOR: the bytes of the disk's logical blocks, 512 or 4096, in which the table counts.
-# usage: python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD|SECOND]
+# usage: ABFS=DIR python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD|SECOND]
 import os
 import stat
 import struct
@@ -45,7 +45,9 @@ def refuse(why):
 
 def below_abfs(path):
     """@path without links, if it is below $ABFS, where scripts/lib.sh puts every image."""
-    base = os.path.realpath(os.environ.get("ABFS") or "/var/tmp/abfs")
+    if not os.environ.get("ABFS"):
+        refuse("ABFS is not set; scripts/lib.sh does it")
+    base = os.path.realpath(os.environ["ABFS"])
     real = os.path.realpath(path)
     if not real.startswith(base + os.sep):
         refuse("%s: not below %s" % (path, base))

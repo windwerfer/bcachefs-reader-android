@@ -6,7 +6,7 @@
 # ANDROID_SMOKE_OUT and ANDROID_SMOKE_APK, APP_OUT, APP_APK_DEBUG and APP_APK_RELEASE, and defines
 # the functions below.
 
-ABFS=${ABFS:-/var/tmp/abfs}
+export ABFS=${ABFS:-/var/tmp/abfs}
 
 # upstream_field sha|url: that field of the pin in UPSTREAM; fails when it is missing.
 upstream_field() {
