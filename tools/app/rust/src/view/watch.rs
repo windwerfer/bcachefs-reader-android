@@ -83,7 +83,7 @@ pub(super) fn screen(
         window.density,
         window.text_scale,
         snapshot.opening.len(),
-        u8::from(snapshot.failure.is_some()),
+        u8::from(!snapshot.failures.is_empty()),
         u8::from(snapshot.stopped.is_some()),
     );
     let disks = snapshot.disks.iter().map(|disk| {

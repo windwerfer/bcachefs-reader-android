@@ -16,15 +16,16 @@ use abfs_block_source::{FileSource, OpenError as FileOpenError};
 use abfs_fs_read::{Damage, Doubt, NamedSource};
 use abfs_ui::egui::ThemePreference;
 use abfs_ui::texts;
+use bcachefs_kernel::os::block_source::{BlockSource, SourceError};
 
 use crate::error::{AppError, Kind, Result};
 use crate::losses::{Lists, Losses, Part, locked};
 use crate::news::News;
 use crate::notices::{Next, Notice, Notices};
-use crate::partitions::{Chosen, Looked};
+use crate::partitions::{Chosen, Layout, Looked, Place, Remark};
 use crate::plugged::Plugged;
 pub use crate::registry::Opened;
-use crate::registry::{Holds, Refused, Registry};
+use crate::registry::{Holds, PROBE_BYTES, Refused, Registry};
 use crate::report::{self, Form};
 use crate::rescue::{Rescue, Switches, locked as switches_of};
 use crate::rows::{Table, doc_table, root_table};
@@ -57,7 +58,7 @@ static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot {
     opening: Vec::new(),
     disks: Vec::new(),
     closed: Vec::new(),
-    failure: None,
+    failures: Vec::new(),
     sticks: Vec::new(),
     stopped: None,
     settings: Settings::DEFAULT,
@@ -119,26 +120,68 @@ fn on_engine<T: Send + 'static, E: From<AppError> + Send + 'static>(
     done.map_err(AppError::from)?
 }
 
-/// @result of a step of an open of @device, its outcome remembered for the screen: see [`noted`].
+/// @result of a step of an open of @device, its outcome remembered for the screen: a step that succeeds clears an
+/// earlier open's failure ([`Snapshot::opened`]), and the open's last step leaves its own outcome.
 fn remembered<T>(device: &str, result: std::result::Result<T, Refused>) -> Result<T> {
-    noted(&mut shown().failure, device, result)
+    let failure = result.as_ref().err().map(|e| failure(e, device, None));
+    shown().opened(device, failure.into_iter().collect());
+    result.map_err(|refused| refused.error)
 }
 
-/// @result, its failure kept in @slot, or @slot emptied if it is Ok: a step that succeeds clears
-/// an earlier open's failure, and the open's last step leaves its own outcome.
-fn noted<T>(
-    slot: &mut Option<Failure>,
-    device: &str,
-    result: std::result::Result<T, Refused>,
-) -> Result<T> {
-    *slot = None;
-    result.map_err(|refused| {
-        *slot = Some(match refused.disk {
-            Some(disk) => Failure::Disk(*disk),
-            None => Failure::other(refused.error.unnamed(), device),
-        });
-        refused.error
-    })
+/// @refused for the screen, of @device or of its partition @partition.
+fn failure(refused: &Refused, device: &str, partition: Option<u32>) -> Failure {
+    match &refused.disk {
+        Some(disk) => Failure::Disk(Disk::clone(disk)),
+        None => Failure::other(refused.error.unnamed(), device, partition),
+    }
+}
+
+/// What became of the filesystems of one disk.
+#[derive(Default)]
+struct Roots {
+    /// Of those that are open, in the order of the disk's partitions.
+    open: Vec<String>,
+    /// Of the others the numbers of their partitions, and why.
+    refused: Vec<(u32, Refused)>,
+    /// The partitions behind the last of [`Self::refused`], at which the stick timed out.
+    not_tried: Vec<u32>,
+    /// What is said of the stick.
+    remarks: Vec<Remark>,
+}
+
+/// The first root of the disk @device, by which all of it is closed, or the first failure if none opened: the
+/// outcome of its open, remembered for the screen.
+fn first_of(device: &str, roots: Roots) -> Result<String> {
+    let first = roots.open.into_iter().next();
+    let mut failures = Vec::new();
+    let mut error = None;
+    let mut is_said = first.is_some();
+    for (number, mut refused) in roots.refused {
+        if let Some(disk) = &mut refused.disk {
+            if is_said {
+                disk.remarks.retain(|remark| remark.is_warning);
+            }
+            is_said = true;
+        }
+        failures.push(failure(&refused, device, Some(number)));
+        if first.is_none() && error.is_none() {
+            // Whoever gets it logs it.
+            error = Some(refused.error);
+        } else {
+            refused.error.log();
+        }
+    }
+    if !is_said && let Some(failure) = failures.first_mut() {
+        failure.remarks().extend(roots.remarks);
+    }
+    if let Some(text) = texts::partitions_not_tried(&roots.not_tried)
+        && let Some(failure) = failures.last_mut()
+    {
+        failure.remarks().push(Remark::new(text));
+    }
+    shown().opened(device, failures);
+    let nothing = || AppError::new(Kind::Internal, format!("{device}: nothing to open"));
+    first.ok_or_else(|| error.unwrap_or_else(nothing))
 }
 
 /// A device in the snapshot as being opened, as long as this lives.
@@ -160,12 +203,13 @@ impl Drop for Opening {
     }
 }
 
-/// The filesystem on @dev, or in the first of its partitions that has bcachefs, opened read-only and registered, named
-/// @device in its root's summary; its root id; logged, as the one sign of an open over adb.
+/// The filesystem on @dev, or those in its partitions, opened read-only and registered, named @device in the summary
+/// of each root; the root id of the first that opened, with which [`close`] closes all of them; logged, as the one sign
+/// of an open over adb. Only if none opened it is an error; why others did not is in the [`snapshot`].
 pub fn open_source(dev: NamedSource, device: String) -> Result<String> {
     let _opening = Opening::new(&device);
     let opened = look(dev, &device, true).and_then(register);
-    remembered(&device, opened)
+    first_of(&device, remembered(&device, opened)?)
 }
 
 /// What is to be opened of the disk @dev, named @device; its table is kept for the report. @is_free: see
@@ -180,16 +224,82 @@ fn look(dev: NamedSource, device: &str, is_free: bool) -> std::result::Result<Ch
 }
 
 /// As [`open_source`], of what was chosen by [`look`], in an open already shown and with its outcome not remembered.
-fn register((dev, place, layout): Chosen) -> std::result::Result<String, Refused> {
-    let (name, is_partition) = (place.text(), place.partition.is_some());
-    let root = on_engine(move |r| r.open(dev, place, layout)).map_err(|refused| {
-        if is_partition {
-            // Its mark was seen, whatever failed since.
-            let holds = Holds::Bcachefs;
-            return Refused { holds, ..refused };
+/// One that does not open keeps no other from it, unless the device is gone: then none stays open. A stick that timed
+/// out is not asked for further ones, as each would wait as long again.
+fn register(chosen: Chosen) -> std::result::Result<Roots, Refused> {
+    let parts = match chosen {
+        Chosen::Whole(dev, place, layout) => {
+            let open = vec![register_one(dev, place, layout)?];
+            return Ok(Roots {
+                open,
+                ..Roots::default()
+            });
         }
-        refused
-    })?;
+        Chosen::Partitions(parts) => parts,
+    };
+    let mut roots = Roots::default();
+    if let Some((_, place)) = parts.first() {
+        roots.remarks = place.remarks.clone();
+    }
+    let numbers: Vec<u32> = parts.iter().filter_map(|(_, at)| at.partition).collect();
+    let last = parts.len().saturating_sub(1);
+    for (at, (dev, mut place)) in parts.into_iter().enumerate() {
+        let source = Arc::clone(&dev.source);
+        let number = place.partition.unwrap_or_default();
+        if !roots.open.is_empty() {
+            // What is said of the stick is said once.
+            place.remarks.retain(|remark| remark.is_warning);
+        }
+        match register_one(dev, place, None) {
+            Ok(root) => {
+                roots.open.push(root);
+                if at < last {
+                    // Java tells other apps of the roots only at the end of the open: this one can be used now.
+                    WORSE.tell();
+                }
+            }
+            Err(refused) => {
+                // Its mark was seen, whatever failed since.
+                let holds = Holds::Bcachefs;
+                let refused = Refused { holds, ..refused };
+                if is_gone(&refused.error, &*source) {
+                    if let Some(root) = roots.open.first() {
+                        close(root.clone())?;
+                        WORSE.tell();
+                    }
+                    return Err(Refused {
+                        error: refused.error.gone(),
+                        ..refused
+                    });
+                }
+                let is_late = refused.error.kind == Kind::Timeout;
+                roots.refused.push((number, refused));
+                if is_late {
+                    roots.not_tried = numbers[at + 1..].to_vec();
+                    break;
+                }
+            }
+        }
+    }
+    Ok(roots)
+}
+
+/// Whether the open of @source failed with @e as its device is gone: asked again, as that is so for good, and an error
+/// does not always say it.
+fn is_gone(e: &AppError, source: &dyn BlockSource) -> bool {
+    let may_be = matches!(e.kind, Kind::Gone | Kind::Io | Kind::Unread);
+    may_be && source.read_at(0, &mut [0; PROBE_BYTES]) == Err(SourceError::Gone)
+}
+
+/// The filesystem on @dev, which is at @place, opened and registered; its root id. Each has its own call of the
+/// engine, so that others can read between two of them.
+fn register_one(
+    dev: NamedSource,
+    place: Place,
+    layout: Option<Layout>,
+) -> std::result::Result<String, Refused> {
+    let name = place.text();
+    let root = on_engine(move |r| r.open(dev, place, layout))?;
     log(Priority::Info, &format!("{name}: opened, root {root}"));
     Ok(root)
 }
@@ -292,6 +402,7 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
             refused
         }
         opened => {
+            let opened = remembered(&name, opened).and_then(|roots| first_of(&name, roots));
             let what = if opened.is_ok() {
                 "opened"
             } else {
@@ -301,7 +412,7 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
             if opened.is_err() && usb.is_gone_within(Duration::ZERO) {
                 is_no_longer_ours(device);
             }
-            return remembered(&name, opened);
+            return opened;
         }
     };
     // Dropped with the refusal, the disk is claimed no more.
@@ -358,7 +469,7 @@ fn is_no_longer_ours(device: &str) {
     ours().retain(|name| name != device);
 }
 
-/// The one of @disks with the root @root_id is closed, as Java does when it was unplugged.
+/// The device of the one of @disks with the root @root_id is closed, as Java does when it was unplugged.
 fn let_go(disks: &[Disk], root_id: &str) {
     let closed = disks.iter().find(|disk| disk.root_id == root_id);
     if let Some(device) = closed.and_then(|disk| disk.device.strip_prefix("usb:")) {
@@ -430,16 +541,16 @@ fn for_whom(
     }
 }
 
-/// The filesystem on @disk, a USB disk that is ours to read now, opened and registered as @name. @is_free: see
+/// The filesystems on @disk, a USB disk that is ours to read now, opened and registered as @name. @is_free: see
 /// [`Looked::choose`].
 #[cfg(any(target_os = "android", target_os = "linux"))]
 fn open_taken(
     disk: impl Transport + 'static,
     name: &str,
     is_free: bool,
-) -> std::result::Result<String, Refused> {
+) -> std::result::Result<Roots, Refused> {
     use abfs_block_source::usb::disk::{InitError, UsbDisk};
-    use bcachefs_kernel::os::block_source::{Aligned, BlockSource};
+    use bcachefs_kernel::os::block_source::Aligned;
 
     use crate::error::source_kind;
 
@@ -512,7 +623,7 @@ fn follow(usb: impl Device, stick: Stick, port: Option<String>, history: History
     let mut followed = followed();
     {
         let mut shown = shown();
-        shown.failure = None;
+        shown.opened(&device, Vec::new());
         shown.sticks.retain(|other| other.device != device);
         shown.sticks.push(stick);
     }
@@ -723,7 +834,8 @@ pub fn not_opened(device: &str, allowed: bool) {
     let name = format!("usb:{device}");
     let e = AppError::new(Kind::Refused, not_opened_text(&name, allowed));
     e.log();
-    shown().failure = Some(Failure::other(e.unnamed(), &name));
+    let failure = Failure::other(e.unnamed(), &name, None);
+    shown().opened(&name, vec![failure]);
 }
 
 fn not_opened_text(name: &str, allowed: bool) -> String {
@@ -795,13 +907,20 @@ fn check_image_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The volume @root_id closed and its root removed; logged, as the one sign of it over adb.
+/// The volume @root_id closed and its root removed, and all others that were opened of the same device, which is free
+/// after the last of them; logged, as the one sign of it over adb. Why others of that device did not open is no longer
+/// shown.
 pub fn close(root_id: String) -> Result<()> {
-    let shown = root_id.clone();
+    let first = root_id.clone();
     let disks = snapshot().disks;
-    on_engine(move |r| r.close(&root_id))?;
-    let_go(&disks, &shown);
-    log(Priority::Info, &format!("root {shown}: closed"));
+    let closed = on_engine(move |r| r.close(&root_id))?;
+    if let Some(disk) = disks.iter().find(|disk| disk.root_id == first) {
+        shown().no_failures_of(&disk.device);
+    }
+    let_go(&disks, &first);
+    for root in closed {
+        log(Priority::Info, &format!("root {root}: closed"));
+    }
     Ok(())
 }
 
@@ -1173,14 +1292,97 @@ mod tests {
     }
 
     #[test]
+    fn of_several_failures_each_is_told_and_what_is_said_of_the_stick_once() {
+        let _one = one_at_a_time();
+        let refused = |number: u32, has_disk: bool| {
+            let mut disk = open_disk("usb:told");
+            disk.access = Access::CannotOpen("why".into());
+            disk.partition = Some(number);
+            disk.remarks = vec![
+                Remark {
+                    text: "of the stick".into(),
+                    is_warning: false,
+                },
+                Remark {
+                    text: "of each".into(),
+                    is_warning: true,
+                },
+            ];
+            let msg = format!("usb:told, partition {number}: why");
+            let refused = Refused {
+                disk: has_disk.then(|| Box::new(disk)),
+                ..AppError::new(Kind::Io, msg).into()
+            };
+            (number, refused)
+        };
+        let told = |open: &[&str]| {
+            let roots = Roots {
+                open: open.iter().map(|root| root.to_string()).collect(),
+                refused: vec![refused(1, false), refused(2, true), refused(3, true)],
+                ..Roots::default()
+            };
+            let first = first_of("usb:told", roots);
+            let failures = std::mem::take(&mut shown().failures);
+            assert_eq!(failures[0], Failure::other("why", "usb:told", Some(1)));
+            let remarks = failures[1..].iter().map(|failure| match failure {
+                Failure::Disk(disk) => disk.remarks.len(),
+                other => panic!("{other:?}"),
+            });
+            (first, remarks.collect::<Vec<_>>())
+        };
+        let (first, remarks) = told(&[]);
+        assert_eq!(first.unwrap_err().msg, "usb:told, partition 1: why");
+        assert_eq!(remarks, [2, 1]);
+        let is_logged = || {
+            let report = report(Form::Full);
+            [1, 2, 3].map(|n| report.contains(&format!("usb:told, partition {n}: why")))
+        };
+        // The one that is given back is logged by who gets it.
+        assert_eq!(is_logged(), [false, true, true]);
+        let (first, remarks) = told(&["a", "b"]);
+        assert_eq!(first.as_deref(), Ok("a"));
+        assert_eq!(remarks, [1, 1]);
+        assert_eq!(is_logged(), [true; 3]);
+    }
+
+    #[test]
+    fn what_is_said_of_the_stick_is_shown_if_no_disk_can_say_it() {
+        let _one = one_at_a_time();
+        let failed = |numbers: &[u32], open: &[&str]| {
+            let refused = |number: &u32| {
+                let error = AppError::new(Kind::Timeout, "late");
+                (*number, error.into())
+            };
+            let roots = Roots {
+                open: open.iter().map(|root| root.to_string()).collect(),
+                refused: numbers.iter().map(refused).collect(),
+                not_tried: vec![3, 4],
+                remarks: vec![Remark::new("of the stick")],
+            };
+            let _ = first_of("usb:said", roots);
+            let mut failures = std::mem::take(&mut shown().failures);
+            let texts = failures.iter_mut().map(|failure| {
+                let remarks = failure.remarks().iter();
+                remarks.map(|remark| remark.text.clone()).collect()
+            });
+            texts.collect::<Vec<Vec<_>>>()
+        };
+        let late = "Partitions 3 and 4 were not tried, because the stick did not answer in time.";
+        assert_eq!(failed(&[1], &[]), [["of the stick", late]]);
+        assert_eq!(failed(&[1, 2], &[]), [["of the stick"], [late]]);
+        assert_eq!(failed(&[2], &["a"]), [[late]]);
+    }
+
+    #[test]
     fn a_failure_is_kept_until_a_success() {
-        let mut slot = None;
-        let first = Refused::from(AppError::new(Kind::Io, "usb:1: first"));
-        let e = noted::<()>(&mut slot, "usb:1", Err(first)).unwrap_err();
+        let _one = one_at_a_time();
+        let first = Refused::from(AppError::new(Kind::Io, "usb:kept: first"));
+        let e = remembered::<()>("usb:kept", Err(first)).unwrap_err();
         assert_eq!(e.kind, Kind::Io);
-        assert_eq!(slot, Some(Failure::other("first", "usb:1")));
-        assert_eq!(noted(&mut slot, "usb:1", Ok(3)).unwrap(), 3);
-        assert_eq!(slot, None);
+        let first = Failure::other("first", "usb:kept", None);
+        assert_eq!(shown().failures, [first]);
+        assert_eq!(remembered("usb:kept", Ok(3)).unwrap(), 3);
+        assert_eq!(shown().failures, []);
     }
 
     #[test]
@@ -1189,11 +1391,9 @@ mod tests {
             (false, "access to the device was not allowed"),
             (true, "Android gave no connection to the device"),
         ] {
-            let mut slot = None;
             let device = "usb:/dev/bus/usb/001/002";
-            let e = AppError::new(Kind::Refused, not_opened_text(device, allowed));
-            noted::<()>(&mut slot, device, Err(e.into())).unwrap_err();
-            assert_eq!(slot, Some(Failure::other(why, device)));
+            let is = Failure::other(&not_opened_text(device, allowed), device, None);
+            assert_eq!(is, Failure::other(why, device, None));
         }
     }
 
@@ -1461,6 +1661,12 @@ mod tests {
                     is_unplugged: false,
                 })),
             }
+        }
+
+        /// It with @mark at @at.
+        fn with(mut self, at: usize, mark: &[u8]) -> Fake {
+            self.image[at..at + mark.len()].copy_from_slice(mark);
+            self
         }
 
         fn exfat() -> Fake {
@@ -1754,6 +1960,24 @@ mod tests {
         assert_eq!(table.device, "usb:part");
         let line = "partition 1: type 0x83, start 32768, 131072 bytes, in it: bcachefs";
         assert_eq!(table.lines, ["MBR", line]);
+
+        // Of two each says its own; what is said of the stick is not said by both.
+        let both = Fake::with_partitions(&[(0x83, 64, 256), (0x83, 512, 256)]);
+        let both = both
+            .with(512 * 512, &[0; 512])
+            .with(512 * 512 + 4096 + 24, &bcachefs_kernel::sb::io::BCHFS_MAGIC);
+        let e = open_usb_beside(&free, both.clone(), "both").unwrap_err();
+        assert!(e.msg.contains("usb:both, partition 1"), "{e}");
+        assert_eq!((both.counts(), stick("usb:both")), ((1, 0), None));
+        let failures = shown().failures.clone();
+        let numbers = failures.iter().map(|failure| match failure {
+            Failure::Other {
+                device, partition, ..
+            } => (device.as_str(), *partition),
+            Failure::Disk(disk) => panic!("{disk:?}"),
+        });
+        let numbers: Vec<_> = numbers.collect();
+        assert_eq!(numbers, [("usb:both", Some(1)), ("usb:both", Some(2))]);
 
         let past = Fake::with_partitions(&[(0x83, 64, 4096)]);
         open_usb_beside(&free, past.clone(), "past").unwrap_err();
@@ -2143,7 +2367,7 @@ mod tests {
         // Allowed, and Android gives no connection to it.
         not_opened("behind", true);
         assert!(plugged().take("behind").is_none());
-        shown().failure = None;
+        shown().failures.clear();
     }
 
     #[test]
@@ -2166,7 +2390,7 @@ mod tests {
         not_opened("refused", false);
         assert!(next_that(asks, &unmountable).is_some());
         waiting(&[], false);
-        shown().failure = None;
+        shown().failures.clear();
     }
 
     #[cfg(any(target_os = "android", target_os = "linux"))]

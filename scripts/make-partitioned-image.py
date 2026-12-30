@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Make a disk image with a partition table from bcachefs images that exist (docs/contracts/test-images.md, rule 4):
 # a new sparse file, each field of the table written here by its name. It reads and writes regular files only, and
-# DISK must not exist: never a device. The kinds, all with IMAGE whole in one partition:
+# DISK must not exist: never a device. The kinds, each image whole in a partition:
 #   gpt-one        a GPT; partition 1 is EFI's, with the boot sector of a FAT, partition 2 has IMAGE
 #   mbr-one        an MBR; partition 1 has IMAGE, under the type 07, which is that of NTFS and exFAT
 #   mbr-old-super  an MBR; partition 1 has IMAGE, and before it is what the image OLD has there, its superblock
 #                  among it: a disk that was bcachefs as a whole and got its table later
+#   gpt-two        a GPT; partition 1 has IMAGE, partition 2 has SECOND, partition 3 has IMAGE again: a copy, with
+#                  the same UUID
+#   gpt-five       a GPT with five partitions: IMAGE, SECOND, IMAGE, IMAGE, SECOND
 # SECTOR: the bytes of the disk's logical blocks, 512 or 4096, in which the table counts.
-# usage: python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD]
+# usage: python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD|SECOND]
 import os
 import stat
 import struct
@@ -15,7 +18,9 @@ import sys
 import uuid
 import zlib
 
-USAGE = "usage: python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD]"
+USAGE = "usage: python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD|SECOND]"
+KINDS = ("gpt-one", "mbr-one", "mbr-old-super", "gpt-two", "gpt-five")
+KINDS_WITH_ANOTHER = ("mbr-old-super", "gpt-two", "gpt-five")
 MIB = 1 << 20
 
 LINUX_DATA = uuid.UUID("0fc63daf-8483-4772-8e79-3d69d8477de4")
@@ -41,7 +46,7 @@ def refuse(why):
 def open_image(path):
     """The regular file @path, to be read."""
     # O_NONBLOCK: the open of a FIFO would wait.
-    image = os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb")
+    image = open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK))
     if not stat.S_ISREG(os.fstat(image.fileno()).st_mode):
         refuse("%s: not a regular file" % path)
     return image
@@ -143,33 +148,52 @@ def copy(image, disk, at, length):
             disk.write(piece)
 
 
+def whole_blocks(image):
+    """The length of @image."""
+    length = os.fstat(image.fileno()).st_size
+    if length == 0 or length % 4096:
+        refuse("%s: %d bytes, not whole blocks of 4096" % (image.name, length))
+    return length
+
+
 def main():
     arguments = sys.argv[1:]
     if len(arguments) not in (4, 5):
         sys.exit(USAGE)
     kind, sector, image_path, disk_path = arguments[:4]
-    if kind not in ("gpt-one", "mbr-one", "mbr-old-super") or sector not in ("512", "4096"):
+    if kind not in KINDS or sector not in ("512", "4096"):
         sys.exit(USAGE)
-    if (kind == "mbr-old-super") != (len(arguments) == 5):
-        sys.exit("make-partitioned-image: mbr-old-super takes OLD, the others do not; " + USAGE)
+    if (kind in KINDS_WITH_ANOTHER) != (len(arguments) == 5):
+        sys.exit("make-partitioned-image: mbr-old-super takes OLD, gpt-two and gpt-five SECOND, the others nothing; " + USAGE)
     sector = int(sector)
     image = open_image(image_path)
-    old = open_image(arguments[4]) if len(arguments) == 5 else None
-    length = os.fstat(image.fileno()).st_size
-    if length == 0 or length % 4096:
-        refuse("%s: %d bytes, not whole blocks of 4096" % (image_path, length))
+    another = open_image(arguments[4]) if len(arguments) == 5 else None
+    length = whole_blocks(image)
+    images = [(image, length)]
+    if kind in ("gpt-two", "gpt-five"):
+        second = (another, whole_blocks(another))
+        images += [second, (image, length)]
+    if kind == "gpt-five":
+        images += [(image, length), second]
     # "x": a new file, so never a device or anything else that is there.
     with open(disk_path, "xb") as disk:
         start = 2 * MIB if kind == "gpt-one" else MIB
-        disk_bytes = start + length + MIB
+        disk_bytes = start + sum(length for _, length in images) + MIB
         disk.truncate(disk_bytes)
-        if old:
-            copy(old, disk, 0, MIB)
-        copy(image, disk, start, length)
+        if kind == "mbr-old-super":
+            copy(another, disk, 0, MIB)
+        partitions = []
+        at = start
+        for one, bytes_of_it in images:
+            copy(one, disk, at, bytes_of_it)
+            partitions.append((LINUX_DATA, at, bytes_of_it))
+            at += bytes_of_it
         if kind == "gpt-one":
             disk.seek(MIB)
             disk.write(fat_boot_sector(sector, MIB))
-            put_gpt(disk, sector, disk_bytes, [(EFI_SYSTEM, MIB, MIB), (LINUX_DATA, start, length)])
+            partitions.insert(0, (EFI_SYSTEM, MIB, MIB))
+        if kind.startswith("gpt-"):
+            put_gpt(disk, sector, disk_bytes, partitions)
         else:
             put_mbr(disk, mbr_entry(MBR_TYPE_NTFS_OR_EXFAT, start // sector, length // sector))
     print("make-partitioned-image: %s (%s, blocks of %d): partition from %d on" % (disk_path, kind, sector, start))

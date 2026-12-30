@@ -308,23 +308,47 @@ impl Disk {
     }
 }
 
-/// The failure of the last open.
+/// Why the last open failed, or that of one of the partitions of a disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     /// Of a disk whose superblock was read: [`Access::CannotOpen`].
     Disk(Disk),
     /// Any other: no such device, no bcachefs, open already.
-    Other { why: String, device: String },
+    Other {
+        why: String,
+        device: String,
+        partition: Option<u32>,
+        /// What else is said of the stick, if no disk says it.
+        remarks: Vec<Remark>,
+    },
 }
 
 impl Failure {
-    /// @error of the open of @device, which stands by itself, not also before the reason.
-    pub(crate) fn other(error: &str, device: &str) -> Failure {
-        let why = error.strip_prefix(device);
+    /// @error of the open of @device, or of its partition @partition; the place stands by itself, not also before
+    /// the reason.
+    pub(crate) fn other(error: &str, device: &str, partition: Option<u32>) -> Failure {
+        let why = error.strip_prefix(Place::text_of(device, partition).as_str());
         let why = why.and_then(|rest| rest.strip_prefix(": "));
         Failure::Other {
             why: why.unwrap_or(error).to_string(),
             device: device.to_string(),
+            partition,
+            remarks: Vec::new(),
+        }
+    }
+
+    /// What is said of the stick beside it.
+    pub(crate) fn remarks(&mut self) -> &mut Vec<Remark> {
+        match self {
+            Failure::Disk(disk) => &mut disk.remarks,
+            Failure::Other { remarks, .. } => remarks,
+        }
+    }
+
+    fn device(&self) -> &str {
+        match self {
+            Failure::Disk(disk) => &disk.device,
+            Failure::Other { device, .. } => device,
         }
     }
 }
@@ -365,8 +389,8 @@ pub struct Snapshot {
     pub disks: Vec<Disk>,
     /// Those closed since the process began and not opened again, as they were then.
     pub closed: Vec<Disk>,
-    /// None once an open succeeds.
-    pub failure: Option<Failure>,
+    /// Of the last open, and of each device that has an open disk beside.
+    pub failures: Vec<Failure>,
     /// The USB disks that are plugged in and not ours.
     pub sticks: Vec<Stick>,
     /// Why no call runs any more, until the app starts again.
@@ -413,32 +437,58 @@ impl Snapshot {
     /// The disks of which something is to be told though they are not open: those closed, then the
     /// one that could not be opened.
     pub(crate) fn others(&self) -> Vec<Disk> {
-        // The disk that could not be opened again is not also one that was closed: once, with its list.
-        let failed = match &self.failure {
-            Some(Failure::Disk(disk)) => disk.listed.map(|l| l.list),
-            _ => None,
-        };
-        let is_failed = |disk: &&Disk| failed.is_some() && disk.listed.map(|l| l.list) == failed;
+        let failed = self.failures.iter().filter_map(|failure| match failure {
+            Failure::Disk(disk) => Some(disk),
+            Failure::Other { .. } => None,
+        });
+        let list = |disk: &Disk| disk.listed.map(|l| l.list);
+        // A disk that could not be opened again is not also one that was closed: once, with its list.
+        let lists: Vec<u64> = failed.clone().filter_map(list).collect();
+        let is_failed = |disk: &Disk| list(disk).is_some_and(|list| lists.contains(&list));
         let closed = self.closed.iter().filter(|disk| disk.has_losses());
-        let mut others: Vec<Disk> = closed.filter(|d| !is_failed(d)).cloned().collect();
-        if let Some(Failure::Disk(disk)) = &self.failure {
+        let closed = closed.filter(|disk| !is_failed(disk)).cloned();
+        let failed = failed.map(|disk| {
             // The list may have grown since.
-            let now = self.closed.iter().find(is_failed);
-            let listed = now.map_or(disk.listed, |disk| disk.listed);
-            others.push(Disk {
-                listed,
+            let is_it = |closed: &&Disk| disk.listed.is_some() && list(closed) == list(disk);
+            let now = self.closed.iter().find(is_it);
+            Disk {
+                listed: now.map_or(disk.listed, |now| now.listed),
                 ..disk.clone()
-            });
-        }
-        others
+            }
+        });
+        closed.chain(failed).collect()
     }
 
-    /// Why the last open failed, if that was no disk with bcachefs, and of which device.
-    pub(crate) fn other_failure(&self) -> Option<(&str, &str)> {
-        match &self.failure {
-            Some(Failure::Other { why, device }) => Some((why, device)),
-            Some(Failure::Disk(_)) | None => None,
-        }
+    /// The failures that are not of a disk with a superblock: each with its reason, its place and its remarks.
+    pub(crate) fn other_failures(&self) -> impl Iterator<Item = (&str, String, &[Remark])> {
+        self.failures.iter().filter_map(|failure| match failure {
+            Failure::Other {
+                why,
+                device,
+                partition,
+                remarks,
+            } => Some((
+                why.as_str(),
+                Place::text_of(device, *partition),
+                remarks.as_slice(),
+            )),
+            Failure::Disk(_) => None,
+        })
+    }
+
+    /// An open of @device has ended, or a step of it, with @failures. Those of before go, but for those of another
+    /// device that is still there with a disk that is open.
+    pub(crate) fn opened(&mut self, device: &str, failures: Vec<Failure>) {
+        let is_of = |of: &str, disk: &Disk| disk.device == of && disk.is_reached();
+        let is_open = |of: &str| self.disks.iter().any(|disk| is_of(of, disk));
+        self.failures
+            .retain(|old| old.device() != device && is_open(old.device()));
+        self.failures.extend(failures);
+    }
+
+    /// The device @device was closed: nothing is said any more of what did not open on it.
+    pub(crate) fn no_failures_of(&mut self, device: &str) {
+        self.failures.retain(|old| old.device() != device);
     }
 
     /// @table kept, in place of the one that its device had.
@@ -463,8 +513,10 @@ impl Snapshot {
         lines.extend(self.others().iter().flat_map(|d| d.lines(stopped)));
         let stick = |s: &Stick| format!("{}: {} ({})", s.title(), s.text(), s.device);
         lines.extend(self.sticks.iter().map(stick));
-        let failure = self.other_failure();
-        lines.extend(failure.map(|(why, on)| format!("{}: {why} ({on})", texts::LAST_FAILURE)));
+        for (why, on, remarks) in self.other_failures() {
+            lines.push(format!("{}: {why} ({on})", texts::LAST_FAILURE));
+            lines.extend(remarks.iter().map(|remark| remark.text.clone()));
+        }
         lines
     }
 }
@@ -920,7 +972,7 @@ mod tests {
         let text = |failed: &Disk| {
             let snapshot = Snapshot {
                 closed: vec![closed.clone()],
-                failure: Some(Failure::Disk(failed.clone())),
+                failures: vec![Failure::Disk(failed.clone())],
                 ..Snapshot::default()
             };
             let text = snapshot.text();
@@ -936,22 +988,70 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_stays_as_long_as_a_disk_of_its_device_is_open() {
+        let failed = |device: &str, partition| Failure::other("e", device, partition);
+        let mut open = disk(Access::Open, DiskState::NoDamageRecorded, false);
+        open.device = "usb:1".into();
+        let mut snapshot = Snapshot {
+            disks: vec![open],
+            ..Snapshot::default()
+        };
+        let two = [failed("usb:1", Some(2)), failed("usb:1", Some(3))];
+        snapshot.opened("usb:1", two.to_vec());
+        assert_eq!(snapshot.failures, two);
+        let others: Vec<_> = snapshot.other_failures().collect();
+        let place = |number| format!("usb:1, partition {number}");
+        assert_eq!(others, [("e", place(2), &[][..]), ("e", place(3), &[])]);
+        // Another stick that does not open, then one that does.
+        let [first, second] = two;
+        let other = failed("usb:2", None);
+        snapshot.opened("usb:2", vec![other.clone()]);
+        assert_eq!(snapshot.failures, [first.clone(), second.clone(), other]);
+        snapshot.opened("usb:3", Vec::new());
+        assert_eq!(snapshot.failures, [first.clone(), second.clone()]);
+        // A close ends those of its own device only.
+        snapshot.no_failures_of("usb:3");
+        assert_eq!(snapshot.failures, [first, second]);
+        let mut closed = snapshot.clone();
+        closed.no_failures_of("usb:1");
+        assert_eq!(closed.failures, []);
+        snapshot.disks[0].access = Access::Gone("why".into());
+        snapshot.opened("usb:3", Vec::new());
+        assert_eq!(snapshot.failures, []);
+    }
+
+    #[test]
+    fn a_reason_does_not_begin_with_its_place() {
+        for (error, partition, is) in [
+            ("usb:1: e", None, "e"),
+            ("usb:1, partition 2: e", Some(2), "e"),
+            ("usb:1, partition 3: e", Some(2), "usb:1, partition 3: e"),
+            ("e", Some(2), "e"),
+        ] {
+            let Failure::Other { why, .. } = Failure::other(error, "usb:1", partition) else {
+                panic!("{error}");
+            };
+            assert_eq!(why, is);
+        }
+    }
+
+    #[test]
     fn the_text_has_every_part() {
         let mut snapshot = Snapshot::default();
         let none = NO_DISK;
         assert_eq!(snapshot.text(), none);
-        snapshot.failure = Some(Failure::other("usb:1: e", "usb:1"));
+        snapshot.failures = vec![Failure::other("usb:1: e", "usb:1", None)];
         assert_eq!(snapshot.text(), format!("{none}\nLast failure: e (usb:1)"));
         snapshot.opening.push("usb:1".into());
         assert_eq!(
             snapshot.text(),
             "Opening usb:1 ...\nLast failure: e (usb:1)"
         );
-        snapshot.failure = Some(Failure::Disk(disk(
+        snapshot.failures = vec![Failure::Disk(disk(
             Access::CannotOpen("why".into()),
             DiskState::DamageRecorded,
             false,
-        )));
+        ))];
         snapshot
             .disks
             .push(disk(Access::Open, DiskState::NoDamageRecorded, false));

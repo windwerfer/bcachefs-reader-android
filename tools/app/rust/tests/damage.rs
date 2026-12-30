@@ -3303,7 +3303,7 @@ fn check_whose_list(smoke: &Path, bytes: &[u8], other: &Path) {
             .find_map(|after| {
                 let dev = overlay(smoke, faults.clone(), Some(after), &Arc::default());
                 api::open_source(dev, "refused".into()).expect_err("gone");
-                match api::snapshot().failure {
+                match api::snapshot().failures.pop() {
                     Some(Failure::Disk(disk)) => Some(disk),
                     _ => None,
                 }

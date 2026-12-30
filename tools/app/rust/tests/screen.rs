@@ -216,7 +216,7 @@ fn what_is_known_beside_the_open_disks_is_told() {
     let mut test = Test::new(Snapshot {
         opening: vec!["usb:2".into()],
         closed: vec![closed],
-        failure: Some(Failure::Disk(refused)),
+        failures: vec![Failure::Disk(refused)],
         ..Snapshot::default()
     });
     let frame = test.settle();
@@ -236,10 +236,20 @@ fn what_is_known_beside_the_open_disks_is_told() {
     assert_eq!(advised, 1, "not of the one that does not open");
 
     let mut test = Test::new(Snapshot {
-        failure: Some(Failure::Other {
-            why: "a\n\u{202e}b".into(),
-            device: "usb:3".into(),
-        }),
+        failures: vec![
+            Failure::Other {
+                why: "a\n\u{202e}b".into(),
+                device: "usb:3".into(),
+                partition: None,
+                remarks: Vec::new(),
+            },
+            Failure::Other {
+                why: "another".into(),
+                device: "usb:3".into(),
+                partition: Some(2),
+                remarks: Vec::new(),
+            },
+        ],
         ..Snapshot::default()
     });
     let frame = test.settle();
@@ -248,6 +258,8 @@ fn what_is_known_beside_the_open_disks_is_told() {
         texts::LAST_FAILURE,
         "a\u{fffd}\u{fffd}b",
         "usb:3",
+        "another",
+        "usb:3, partition 2",
     ] {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
@@ -729,7 +741,7 @@ fn a_disk_that_does_not_open_again_is_told_once_with_its_list() {
     closed.listed = listed(counts(2, 0));
     let mut test = Test::new(Snapshot {
         closed: vec![closed],
-        failure: Some(Failure::Disk(refused)),
+        failures: vec![Failure::Disk(refused)],
         ..Snapshot::default()
     });
     test.losses = list_of(2);

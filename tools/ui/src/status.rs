@@ -51,10 +51,13 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: Option<Warning>) -> Option
         });
         ui.add_space(GAP);
     }
-    if let Some(failure) = &shown.failure {
+    for failure in &shown.failures {
         card(ui, |ui| {
             title(ui, texts::LAST_FAILURE);
             text(ui, failure.why.as_str());
+            for remark in &failure.remarks {
+                text(ui, remark.as_str());
+            }
             small(ui, &failure.device);
         });
         ui.add_space(GAP);

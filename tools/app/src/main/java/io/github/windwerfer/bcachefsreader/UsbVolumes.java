@@ -33,10 +33,10 @@ import java.util.function.Supplier;
  * G21: one owner of the work, outliving any activity); the provider's run on the binder threads that call it.
  */
 final class UsbVolumes {
-    /** The USB device open on fd, named device, opened and registered; its root id. */
+    /** The USB device open on fd, named device, opened and registered; the root id of its first filesystem. */
     private static native String open(int fd, String device) throws IOException;
 
-    /** The volume rootId closed and its root removed. */
+    /** All volumes of the device of rootId closed and their roots removed. */
     private static native void close(String rootId) throws IOException;
 
     /** device is there but not opened: not allowed, or allowed and without a connection. */
@@ -61,7 +61,7 @@ final class UsbVolumes {
     private static final ExecutorService FRONT =
             Executors.newSingleThreadExecutor(r -> new Thread(r, "abfs-front"));
 
-    /** An open device: its connection, closed after its root. */
+    /** An open device: its connection, closed after its roots. */
     private static final class Opened {
         final UsbDeviceConnection connection;
         final String rootId;
@@ -294,7 +294,7 @@ final class UsbVolumes {
         });
     }
 
-    /** The device named name gone: its root closed, then its connection. */
+    /** The device named name gone: its roots closed, then its connection. */
     private static void detached(Context app, String name) {
         change(() -> {
             Opened opened = OPEN.remove(name);

@@ -92,10 +92,11 @@ pub fn states() -> Vec<(&'static str, Shown)> {
     let unchecked = texts::copy_first(&texts::opened_unchecked(false, 312, false, false));
     let failed = |why: &str| Shown {
         idle: true,
-        failure: Some(Failure {
+        failures: vec![Failure {
             why: why.into(),
+            remarks: Vec::new(),
             device: DEVICE.into(),
-        }),
+        }],
         ..shown(Vec::new())
     };
     let stick = |title: &str, text: String| Shown {

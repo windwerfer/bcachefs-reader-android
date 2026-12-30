@@ -8,7 +8,7 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'test/**']
     paths-ignore:
       - 'docs/**'
       - '**/*.md'

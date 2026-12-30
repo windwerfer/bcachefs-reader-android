@@ -8,7 +8,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'test/**']
     tags: ['v*']
     # Docs-only pushes don't need a build. GitHub never applies path filters
     # to tag pushes, so v* tags always build.
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 
-# A newer push to main cancels the older build; tag builds always finish.
+# A newer push to a branch cancels its older build; tag builds always finish.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}

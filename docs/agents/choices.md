@@ -5,6 +5,21 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-29: several filesystems on one stick (session several, G27)
+
+- **At most the first 4 partitions with bcachefs are tried.** The engine can keep up to 64 MiB of a journal for each while it opens, and its index beside that; how much on a device is not
+  measured. One that does not open counts, a copy too, so that the sentence about the limit is true. Further ones are named, also if none opens.
+- **What belongs together is known by the device's name,** which each disk has already: no new id. Java keeps one root id for a stick, the first, and closes all by it, so it did not grow.
+- **An unplug is asked for, not believed:** when a read of one finds the stick gone, the start of each of the others is read once; only those that find the same end with it. An error that one
+  filesystem alone reports ends no other.
+- **Unplugged while the second or a later one opens:** what is open already is closed again and the open fails as a whole, as for a stick with one filesystem.
+- **The first can be used while the next one opens:** each open is an engine call of its own, and Java is told of the new root by `UsbVolumes.worse`, as of other changes. A call of one still waits for
+  the engine call of another, as with two sticks.
+- **A stick that times out at one partition is not asked for the next ones,** as each would wait as long again. What is open stays open; those not tried are named.
+- **What is said of the stick is said at its first disk,** a warning about what is shown at each; at the first failure if no partition gives a disk.
+- **A close ends what was said of the partitions that did not open.** If the stick was pulled out while it was opened, there is nothing to close, and that stays.
+- **The images of `gpt-two` have UUIDs of their own** (`make-test-image.sh --uuid`): all others have the same one.
+
 ## 2026-12-29: the app is quiet at a plug-in, after a review (session quiet, G41)
 
 - **A stick that Android's own pop-up was about, and that was not opened, has a card** ("This stick is not open"). The pop-up is a window of Android over the app, so the app is resumed when it

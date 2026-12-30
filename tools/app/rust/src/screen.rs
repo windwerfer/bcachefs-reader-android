@@ -142,12 +142,14 @@ impl Screen {
             stopped: snapshot.stopped.as_deref().map(one_line),
             opening: snapshot.opening.iter().map(|d| one_line(d)).collect(),
             idle: snapshot.is_idle(),
-            failure: snapshot
-                .other_failure()
-                .map(|(why, device)| abfs_ui::Failure {
+            failures: snapshot
+                .other_failures()
+                .map(|(why, place, remarks)| abfs_ui::Failure {
                     why: one_line(why),
-                    device: one_line(device),
-                }),
+                    remarks: remarks.iter().map(|r| r.text.clone()).collect(),
+                    device: one_line(&place),
+                })
+                .collect(),
             sticks: snapshot.sticks.iter().map(shown_stick).collect(),
             list,
             again_in,
@@ -308,7 +310,7 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
     });
     let listed = disk.listed.filter(|l| l.counts.any());
     abfs_ui::Disk {
-        key: (disk.root_id.clone(), disk.listed.map(|l| l.list)),
+        key: (place(disk), disk.listed.map(|l| l.list)),
         name: one_line(&disk.title),
         place: place(disk),
         access: one_line(&disk.access_text(stopped)),
@@ -366,5 +368,32 @@ fn shown_entry(entry: &Entry) -> abfs_ui::Entry {
                 None => what.to_string(),
             },
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_partitions_of_a_stick_do_not_share_the_key_of_their_buttons() {
+        // A copy has the root id of the first one.
+        let disk = |partition| Disk {
+            root_id: "id".into(),
+            title: "Stick".into(),
+            device: "usb:1".into(),
+            size: 4096,
+            access: Access::Open,
+            state: DiskState::NoDamageRecorded,
+            recorded: false,
+            unread: Default::default(),
+            cut_off: false,
+            partition: Some(partition),
+            remarks: Vec::new(),
+            listed: None,
+        };
+        let key = |partition| shown_disk(&disk(partition), &Snapshot::default()).key;
+        assert_ne!(key(1), key(2));
+        assert_eq!(key(1), key(1));
     }
 }
