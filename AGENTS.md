@@ -174,8 +174,9 @@ record the choice in [choices.md](docs/agents/choices.md), keep going.
 ## 7. Upstream
 
 Do not contact upstream (bcachefs-tools, or a crate such as linux-keyutils) until the owner asks.
-Bring tested results, not only a proposal. Notes on the engine go where the brief says, never into this
-repository, commit messages included ([decision](docs/agents/decisions.md), 2026-12-24). Write about bcachefs with respect: what we did and saw, not a
+Bring tested results, not only a proposal. What of a fault in the engine may stand in this
+repository, its branches and commit messages: a crash, a hang, wrong or missing data, a wrong message. **Private, only where the brief says:** a prepared disk could read or write memory that it should not, run code or get
+around the encryption, and anything where that is not clear yet ([decision](docs/agents/decisions.md), 2026-12-30). Write about bcachefs with respect: what we did and saw, not a
 verdict; we build on its developers' work and may be wrong ([decision](docs/agents/decisions.md), 2026-12-24).
 
 ## 8. Picking work

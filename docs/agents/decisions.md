@@ -6,6 +6,12 @@ decides, or the owner adds it; a worker only reports that one is needed. Enginee
 choices a session makes on its own are in [choices.md](choices.md) (moved there on 2026-12-16, owner
 decision "decisions and contracts").
 
+## 2026-12-30: what of a fault in bcachefs may be public
+
+Owner decision (Thomas, 2026-12-30), for all three readers; it replaces "not public until reported" of 2026-12-24. A crash, a hang, wrong or missing data or a wrong message may be named at once: in notes,
+tests, commits and on test branches. If a prepared disk could read or write memory that it should not, run code or get around the encryption, it stays private: the owner tells Kent first, and it is public
+once it is fixed. If that is not clear, it is private until somebody has looked. The wording is friendly: "this input makes it stop here". Public in our notes is not reported: reports go as before, one at a time, only by the owner.
+
 ## 2026-12-30: a button "Open this stick" when it is unclear which stick Android has
 
 Owner decision (Thomas, 2026-12-30), on the manager's proposal: with several sticks on one USB bus the app cannot tell before the permission which of them Android uses, and
