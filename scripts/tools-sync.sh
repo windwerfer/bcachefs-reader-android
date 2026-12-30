@@ -10,7 +10,7 @@
 # - every package of the engine's dependency tree (bcachefs-kernel, all targets) that both
 #   lockfiles resolve has the same versions and sources in both. A package only one tree has is
 #   allowed: features unify per workspace, so tools/ can pull in an optional dependency.
-# Offline; needs bcachefs-tools/ applied (scripts/apply-patches.sh). Exits 1 on a difference.
+# Downloads only a crate that is missing; needs bcachefs-tools/ applied (scripts/apply-patches.sh). Exits 1 on a difference.
 # usage: scripts/tools-sync.sh
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,7 +23,7 @@ UP=$ROOT/bcachefs-tools
 
 # engine_tree DIR: "name version source" of each package of the engine's tree in DIR's workspace.
 engine_tree() {
-  (cd "$1" && cargo tree --locked --offline -p bcachefs-kernel --target all -e normal,build \
+  (cd "$1" && cargo tree --locked -p bcachefs-kernel --target all -e normal,build \
     --prefix none --format '{p}') | sed 's/ (\*)$//; s/ (proc-macro)//' | sort -u
 }
 up_tree=$(engine_tree "$UP")
