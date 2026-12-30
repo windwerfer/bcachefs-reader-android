@@ -126,7 +126,7 @@ What to read before a kind of change:
 | Android smoke test | `scripts/android-smoke.sh`, on the owner's tablet, only when the brief says so (section 1.3); background, log `/var/tmp/abfs/logs/android-smoke.log` |
 | USB smoke test | `scripts/usb-smoke.sh`: the smoke app reads the owner's stick (decision E12); on the tablet, only with the owner present and when the brief says so; log `/var/tmp/abfs/logs/usb-smoke.log` |
 | Provider smoke test | `scripts/usb-provider-smoke.sh`: the app's DocumentsProvider, checked inside the app; `--phase image` with the smoke image (no owner), `--phase walk`, `unplug`, `both` or `replug` (a file held open over an unplug and a replug) with the owner's stick (owner present); on the tablet only when the brief says so; log `/var/tmp/abfs/logs/usb-provider-smoke.log` |
-| Hosted CI | GitHub Actions, `.github/workflows/`: `ci.yml` (docs, keyutils, actionlint, lint, host check, engine patch and `tools/` tests, host smoke; then audit and SonarCloud), `build.yml` (NDK, engine for Android, both APKs), `codeql.yml`, `audit.yml`, `dependency-review.yml`, `sonarcloud.yml`. Runs on GitHub after a push (not for documents alone), never from here. SonarCloud's quality gate wants 80% coverage of new code: bring unit tests with new Rust |
+| Hosted CI | GitHub Actions, `.github/workflows/`: `ci.yml` (docs, keyutils, actionlint, lint, host check, engine patch and `tools/` tests, host smoke; then audit and SonarCloud), `build.yml` (NDK, engine for Android, both APKs), `codeql.yml`, `audit.yml`, `dependency-review.yml`, `sonarcloud.yml`. Runs on GitHub after a push to `main` or to a branch `test/TOPIC` (not for documents alone), never from here. On trial since 2026-12-30: finished work goes to its test branch first. SonarCloud's quality gate wants 80% coverage of new code: bring unit tests with new Rust |
 
 The Android toolchain's pins (JDK, Gradle, AGP, SDK, minSdk 29) are in
 [docs/android-build.md](docs/android-build.md). The Java gate is Android lint (`lintDebug`,
@@ -146,7 +146,7 @@ Java formatter** and the smoke app is not linted (gap G16).
   tool's own instructions ask for them**: this rule is the owner's and wins.
 - Small commits, one topic each, imperative or "area: what" subject.
 - **Only the manager pushes**, `main` of this repository, after `scripts/ci.sh` passed, never by force
-  ([decision](docs/agents/decisions.md), 2026-12-24); unfinished work only to a branch `test/TOPIC`, for the cloud computer. Workers and cloud computers never push. Nobody rewrites history; tags,
+  ([decision](docs/agents/decisions.md), 2026-12-24); other work only to a branch `test/TOPIC`, for GitHub's checks and the cloud computer. Workers and cloud computers never push. Nobody rewrites history; tags,
   releases and settings on GitHub are the owner's.
 - Non-interactive git (`GIT_PAGER=cat`, `GIT_EDITOR=true`).
 
