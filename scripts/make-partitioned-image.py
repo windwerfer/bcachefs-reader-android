@@ -8,6 +8,7 @@
 #                  among it: a disk that was bcachefs as a whole and got its table later
 #   gpt-two        a GPT; partition 1 has IMAGE, partition 2 has SECOND, partition 3 has IMAGE again: a copy, with
 #                  the same UUID
+#   gpt-five       a GPT with five partitions: IMAGE, SECOND, IMAGE, IMAGE, SECOND
 # SECTOR: the bytes of the disk's logical blocks, 512 or 4096, in which the table counts.
 # usage: python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD|SECOND]
 import os
@@ -18,8 +19,8 @@ import uuid
 import zlib
 
 USAGE = "usage: python3 -I scripts/make-partitioned-image.py KIND SECTOR IMAGE DISK [OLD|SECOND]"
-KINDS = ("gpt-one", "mbr-one", "mbr-old-super", "gpt-two")
-KINDS_WITH_ANOTHER = ("mbr-old-super", "gpt-two")
+KINDS = ("gpt-one", "mbr-one", "mbr-old-super", "gpt-two", "gpt-five")
+KINDS_WITH_ANOTHER = ("mbr-old-super", "gpt-two", "gpt-five")
 MIB = 1 << 20
 
 LINUX_DATA = uuid.UUID("0fc63daf-8483-4772-8e79-3d69d8477de4")
@@ -163,14 +164,17 @@ def main():
     if kind not in KINDS or sector not in ("512", "4096"):
         sys.exit(USAGE)
     if (kind in KINDS_WITH_ANOTHER) != (len(arguments) == 5):
-        sys.exit("make-partitioned-image: mbr-old-super takes OLD and gpt-two SECOND, the others nothing; " + USAGE)
+        sys.exit("make-partitioned-image: mbr-old-super takes OLD, gpt-two and gpt-five SECOND, the others nothing; " + USAGE)
     sector = int(sector)
     image = open_image(image_path)
     another = open_image(arguments[4]) if len(arguments) == 5 else None
     length = whole_blocks(image)
     images = [(image, length)]
-    if kind == "gpt-two":
-        images += [(another, whole_blocks(another)), (image, length)]
+    if kind in ("gpt-two", "gpt-five"):
+        second = (another, whole_blocks(another))
+        images += [second, (image, length)]
+    if kind == "gpt-five":
+        images += [(image, length), second]
     # "x": a new file, so never a device or anything else that is there.
     with open(disk_path, "xb") as disk:
         start = 2 * MIB if kind == "gpt-one" else MIB
@@ -188,7 +192,7 @@ def main():
             disk.seek(MIB)
             disk.write(fat_boot_sector(sector, MIB))
             partitions.insert(0, (EFI_SYSTEM, MIB, MIB))
-        if kind in ("gpt-one", "gpt-two"):
+        if kind.startswith("gpt-"):
             put_gpt(disk, sector, disk_bytes, partitions)
         else:
             put_mbr(disk, mbr_entry(MBR_TYPE_NTFS_OR_EXFAT, start // sector, length // sector))

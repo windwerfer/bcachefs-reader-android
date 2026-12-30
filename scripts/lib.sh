@@ -146,7 +146,7 @@ APP_APK_RELEASE=$APP_OUT/gradle/outputs/apk/release/abfs-app-release-unsigned.ap
 
 # make_partitioned_images DIR IMAGE OLD: the disks of scripts/make-partitioned-image.py with IMAGE in a partition, in
 # the new DIR, each for blocks of 512 and 4096 bytes: DIR/KIND-BLOCK.img. OLD: the image whose superblock is on the
-# whole disk before. The second one of gpt-two is a compressed image, that of gpt-locked, which else is the same, an
+# whole disk before. The second one of gpt-two and gpt-five is a compressed image, that of gpt-locked, which else is the same, an
 # encrypted one; both are made in DIR, as all other images have the UUID of IMAGE.
 make_partitioned_images() {
   local dir=$1 image=$2 old=$3 block make=$ROOT/scripts/make-partitioned-image.py
@@ -161,6 +161,8 @@ make_partitioned_images() {
     python3 -I "$make" mbr-one "$block" "$image" "$dir/mbr-one-$block.img"
     python3 -I "$make" mbr-old-super "$block" "$image" "$dir/mbr-old-super-$block.img" "$old"
     python3 -I "$make" gpt-two "$block" "$image" "$dir/gpt-two-$block.img" \
+      "$dir/compressed/compressed.img"
+    python3 -I "$make" gpt-five "$block" "$image" "$dir/gpt-five-$block.img" \
       "$dir/compressed/compressed.img"
     python3 -I "$make" gpt-two "$block" "$image" "$dir/gpt-locked-$block.img" \
       "$dir/encrypted/encrypted.img"
