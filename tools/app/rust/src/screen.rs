@@ -369,3 +369,30 @@ fn shown_entry(entry: &Entry) -> abfs_ui::Entry {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_partitions_of_a_stick_do_not_share_the_key_of_their_buttons() {
+        // A copy has the root id of the first one.
+        let disk = |partition| Disk {
+            root_id: "id".into(),
+            title: "Stick".into(),
+            device: "usb:1".into(),
+            size: 4096,
+            access: Access::Open,
+            state: DiskState::NoDamageRecorded,
+            recorded: false,
+            unread: Default::default(),
+            cut_off: false,
+            partition: Some(partition),
+            remarks: Vec::new(),
+            listed: None,
+        };
+        let key = |partition| shown_disk(&disk(partition), &Snapshot::default()).key;
+        assert_ne!(key(1), key(2));
+        assert_eq!(key(1), key(1));
+    }
+}
