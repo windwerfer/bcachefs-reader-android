@@ -14,11 +14,14 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-Two messages as on the other two readers (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`,
-`ADVICE` in the tests of `tools/app/rust/src/state.rs`. (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and
-`trust.rs` name both btrees; what the code says of them today was not looked at. Then `test/TOPIC`, `main`, SonarCloud.
+**The tablet with the owner** (G42; the owner put it first on 2026-12-30). Nothing of it has run yet, and no app of ours is installed. Ready: the debug app of 7981cee
+(`$ABFS/build/app/gradle/outputs/apk/debug/`), and `$ABFS/images/g42/damaged.img`, the smoke image with one byte of `random-1m.bin` inverted (`make.py` beside it).
+**The tablet has Android 17 and kernel 6.18 now;** all we know of sticks (G30) was measured on Android 16: look first whether Android's list of disks can still be read.
+Part 1, no stick, the tablet on its charger and unlocked: `scripts/ui-smoke.sh`, then the damaged image, seen by the owner in the app and the Files app, light and dark. Part 2, each step in
+the chat: the bcachefs stick; the second stick as it is (exFAT and bcachefs); the hub with the button "Open this stick"; the card reader and the USB hard disk; last the other layouts.
 
-After that: ROADMAP, *Now* 3, the tablet with the owner.
+After that: the two messages (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`, `ADVICE` in the tests of
+`tools/app/rust/src/state.rs`. (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and `trust.rs`.
 
 ## Questions to the owner
 
@@ -26,7 +29,6 @@ After that: ROADMAP, *Now* 3, the tablet with the owner.
    permission. If it is, the stick stays with Android." Recommended: yes.
 2. The notification of a refused file without a sound? Built so, recommended: yes.
 3. Patch 0021 (a stick pulled out while it is written to) as the next report upstream? Recommended: yes; the owner sees the text and sends it.
-4. When is there time for the tablet (G42)?
 
 ## For the owner: told, no answer needed
 
