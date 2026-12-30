@@ -5,6 +5,14 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-30: the button "Open this stick", after its review (session button-cure, G41)
+
+- **Whenever the waits begin anew, what Android was seen to do with the stick still counts:** in which ports there were volumes (30 s once they went), and that it was in use (then never free by the mounts alone).
+  That is so after a press, after a return to the app, and when it is opened by its icon, which lost it in the same way. Waits only get longer by it.
+- **A stick that Java names again, without the user having come by the icon, is a new one.** Java leaves out a refused stick until it is unplugged, so the name comes back only with another plug-in.
+- **After a stay in the background a pressed stick is looked at anew,** also if it was decided before, as all others are. Its card and button stay until the first look says something else, and no question comes.
+- **While Android's list fails, a pressed stick keeps card and button;** it goes only when the list says that it is unplugged. One that leaves Java's list after a press but before the question was not refused, so it is gone at once.
+
 ## 2026-12-30: the button "Open this stick" (session button, G41)
 
 - **Both sticks have the button,** also the one that Android uses, as they cannot be told apart. Pressed on that one, Android's question comes and then the words there are already: "Android has opened this stick."

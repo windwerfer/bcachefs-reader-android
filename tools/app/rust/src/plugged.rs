@@ -54,6 +54,14 @@ impl One {
         one
     }
 
+    /// The user came to the app: looked at as a new one, but for what its history keeps.
+    fn begin_anew(&mut self) {
+        self.history.begin_anew();
+        self.reader = Reader::NotKnown;
+        (self.asked, self.is_pressed) = (false, false);
+        (self.is_by_button, self.is_unnamed) = (false, false);
+    }
+
     fn name(&self) -> String {
         format!("usb:{}", self.device)
     }
@@ -61,6 +69,11 @@ impl One {
     /// What Android's @word means for it at the time @now: in which time to look again (None: not any more), and
     /// whether the user is to be asked, if that @may be.
     fn look(&mut self, word: &Word, now: Instant, may: bool) -> (Option<Duration>, bool) {
+        // Its button stays as long as nothing tells whether it is still there: Android's list can fail once.
+        let has_button = self.is_by_button && self.reader == Reader::OneOfSeveral;
+        if has_button && attached_in(word).is_none() {
+            return (Some(LOOK_SLOWLY), false);
+        }
         let (word, port, is_one_of_several) = seen_for(word, &self.device);
         let verdict = self.history.judge(&word, port.as_deref(), now);
         if let Verdict::Free { .. } = verdict
@@ -139,18 +152,26 @@ impl Plugged {
     /// @devices are those that are there and not allowed. @opened: the user has come to the app, which begins anew with
     /// each that was decided. Else one was plugged in or out, or refused, or the app is in front of another window again: a
     /// new one is left to Android's own question if that is @offered, and shown the next time, as that window was the
-    /// question. One whose button was pressed stays if it is still plugged in, which each look tells.
+    /// question. One whose button was pressed stays if it is still plugged in, which each look tells. If it is named
+    /// again though the user has not come to the app, it was unplugged, and this is another one.
     pub fn tell(&mut self, devices: &[String], opened: bool, offered: bool, clock: Clock) {
+        self.all.retain(|one| {
+            if devices.contains(&one.device) {
+                opened || !one.is_unnamed
+            } else {
+                // Not refused if he was not asked yet: unplugged.
+                one.is_by_button && (one.is_unnamed || !one.is_pressed)
+            }
+        });
         for one in &mut self.all {
             one.is_unnamed = !devices.contains(&one.device);
         }
-        self.all.retain(|one| !one.is_unnamed || one.is_by_button);
         for device in devices {
             match self.all.iter_mut().find(|one| one.device == *device) {
                 Some(one)
                     if opened && (one.asked || one.is_by_button || one.history.is_closed()) =>
                 {
-                    *one = One::new(device, clock);
+                    one.begin_anew();
                 }
                 Some(one) if one.reader == Reader::Offered => one.asked = false,
                 Some(_) => {}
@@ -160,15 +181,16 @@ impl Plugged {
         }
     }
 
-    /// Whether the app is on the screen; once it comes there, everything begins anew.
-    pub fn front(&mut self, in_front: bool, clock: Clock) {
+    /// Whether the app is on the screen; once it comes there, everything begins anew, but that a button was pressed.
+    pub fn front(&mut self, in_front: bool) {
         if in_front && !self.in_front {
             for one in &mut self.all {
                 if one.is_by_button {
                     // Too late for a question that he did not see.
                     one.is_pressed = false;
+                    one.history.begin_anew();
                 } else {
-                    *one = One::new(&one.device, clock);
+                    one.begin_anew();
                 }
             }
         }
@@ -176,12 +198,12 @@ impl Plugged {
     }
 
     /// The user pressed the button of @device: he is to be asked, once, if it still has that button.
-    pub fn press(&mut self, device: &str, clock: Clock) {
+    pub fn press(&mut self, device: &str) {
         let mut all = self.all.iter_mut();
         let one = all.find(|one| one.device == device && one.reader == Reader::OneOfSeveral);
         let Some(one) = one else { return };
         if one.history.is_closed() {
-            one.history = History::new(None, clock);
+            one.history.begin_anew();
         }
         (one.is_pressed, one.is_by_button) = (true, true);
     }
@@ -207,7 +229,7 @@ impl Plugged {
     /// be asked about; one at a time.
     pub fn look(&mut self, word: &Word, now: Instant) -> (Option<Duration>, Option<String>) {
         self.all
-            .retain(|one| !one.is_unnamed || has(word, &one.device));
+            .retain(|one| !one.is_unnamed || !is_gone(word, &one.device));
         if let Some(one) = self.all.iter_mut().find(|one| one.is_pressed) {
             one.is_pressed = false;
             one.history.note("the user pressed its button and is asked");
@@ -256,15 +278,17 @@ fn bus_of_port(port: &str) -> Option<u32> {
     port.split_once('-')?.0.parse().ok()
 }
 
-/// Whether @word has @device among those that are plugged in.
-fn has(word: &Word, device: &str) -> bool {
+/// Those that are plugged in, if @word tells it.
+fn attached_in(word: &Word) -> Option<&[String]> {
     match word {
-        Word::Disks {
-            attached: Some(attached),
-            ..
-        } => attached.iter().any(|name| name == device),
-        _ => false,
+        Word::Disks { attached, .. } => attached.as_deref(),
+        Word::Mounted(_) | Word::Nothing => None,
     }
+}
+
+/// Whether @word tells that @device is not plugged in.
+fn is_gone(word: &Word, device: &str) -> bool {
+    attached_in(word).is_some_and(|attached| !attached.iter().any(|name| name == device))
 }
 
 /// What of @word can be about @device, and where that is plugged in, if this tells it. Only an allowed device says so
@@ -343,7 +367,7 @@ mod tests {
         fn opened(devices: &[&str]) -> Test {
             let mut test = Test(Plugged::NONE);
             test.tell(devices, true, false);
-            test.0.front(true, now);
+            test.0.front(true);
             test
         }
 
@@ -453,18 +477,18 @@ mod tests {
         assert!(test.look(&free, 5 * MINUTE).is_empty());
         // The time in the background does not count.
         TIME.set(now() + 5 * MINUTE);
-        test.0.front(true, now);
-        test.0.front(true, now);
+        test.0.front(true);
+        test.0.front(true);
         assert!(test.look(&free, Duration::from_millis(1900)).is_empty());
         assert_eq!(test.look(&free, MINUTE), [STICK]);
-        test.0.front(true, now);
+        test.0.front(true);
         assert!(
             test.look(&free, MINUTE).is_empty(),
             "it was there all along"
         );
-        test.0.front(false, now);
+        test.0.front(false);
         assert!(!test.0.is_asked_for());
-        test.0.front(true, now);
+        test.0.front(true);
         assert_eq!(test.look(&free, MINUTE), [STICK], "back again");
     }
 
@@ -482,8 +506,8 @@ mod tests {
         assert_eq!(test.look(&free, MINUTE), [STICK], "the user came for it");
         test.tell(&[], false, true);
         test.tell(&[STICK], false, true);
-        test.0.front(false, now);
-        test.0.front(true, now);
+        test.0.front(false);
+        test.0.front(true);
         assert_eq!(test.look(&free, MINUTE), [STICK], "or came back");
         test.tell(&[], false, true);
         assert!(!test.0.is_asked_for(), "unplugged");
@@ -540,7 +564,7 @@ mod tests {
     fn pressed(device: &str) -> Test {
         let mut test = Test::opened(&BOTH);
         assert!(test.look(&one_open(), MINUTE).is_empty());
-        test.0.press(device, now);
+        test.0.press(device);
         test
     }
 
@@ -552,7 +576,7 @@ mod tests {
             let has: Vec<bool> = test.0.sticks().map(|stick| stick.has_button()).collect();
             // Without it a press does nothing.
             for (device, _) in devices.iter().zip(&has).filter(|(_, has)| !**has) {
-                test.0.press(device, now);
+                test.0.press(device);
                 assert!(!test.0.is_by_button(device));
             }
             has
@@ -585,20 +609,20 @@ mod tests {
             let mut test = Test::opened(&BOTH);
             assert!(test.look(&one_open(), time).is_empty(), "not by itself");
             for _ in 0..2 {
-                test.0.press(OTHER, now);
+                test.0.press(OTHER);
                 assert!(test.0.is_asked_for());
                 assert_eq!(test.look(&one_open(), 5 * MINUTE), [OTHER]);
                 assert_eq!(test.readers(), [Reader::OneOfSeveral; 2], "both stay");
             }
         }
         let mut test = pressed(STICK);
-        test.0.front(false, now);
-        test.0.front(true, now);
+        test.0.front(false);
+        test.0.front(true);
         assert!(test.look(&one_open(), MINUTE).is_empty(), "he had left");
         // The press begins the two minutes anew.
         let mut test = Test::opened(&BOTH);
         assert!(test.look(&one_open(), 5 * MINUTE).is_empty());
-        test.0.press(STICK, now);
+        test.0.press(STICK);
         assert_eq!(test.look(&one_open(), LOOK_NOW), [STICK]);
         let this_open = word(&[("1-1", &[OPEN])], &[STICK]);
         test.tell(&[STICK], false, false);
@@ -617,7 +641,7 @@ mod tests {
             assert!(test.look(&one_open(), 5 * MINUTE).is_empty());
             assert_eq!(test.readers(), [Reader::OneOfSeveral; 2]);
         }
-        test.0.press(STICK, now);
+        test.0.press(STICK);
         assert_eq!(test.look(&one_open(), 5 * MINUTE), [STICK]);
         // Unplugged, which Java tells in the same way.
         test.tell(&[OTHER], false, false);
@@ -644,8 +668,8 @@ mod tests {
                 "no other question"
             );
             assert_eq!(test.readers(), [Reader::Offered]);
-            test.0.front(false, now);
-            test.0.front(true, now);
+            test.0.front(false);
+            test.0.front(true);
             assert!(test.look(&alone, MINUTE).is_empty());
             test.tell(&[STICK], true, false);
             assert_eq!(test.look(&alone, MINUTE), [STICK], "by the icon");
@@ -670,6 +694,142 @@ mod tests {
         test.tell(&[], false, false);
         assert!(test.look(&Word::Nothing, MINUTE).is_empty());
         assert_eq!(test.0.sticks().count(), 0);
+    }
+
+    /// The card of @device.
+    fn reader_of(test: &Test, device: &str) -> Option<Reader> {
+        let mut sticks = test.0.sticks();
+        let stick = sticks.find(|stick| stick.device == format!("usb:{device}"));
+        stick.map(|stick| stick.reader)
+    }
+
+    /// He pressed the button of the first of both and refused; Java names it no more.
+    fn refused() -> Test {
+        let mut test = pressed(STICK);
+        assert_eq!(test.look(&one_open(), LOOK_NOW), [STICK]);
+        test.tell(&[OTHER], false, false);
+        test
+    }
+
+    #[test]
+    fn a_stick_whose_volumes_went_is_waited_for_also_after_everything_began_anew() {
+        let both_open = word(&[("1-1", &[OPEN]), ("1-2", &[OPEN])], &BOTH);
+        let formatted = word(&[("1-1", &[OPEN]), ("1-2", &[])], &BOTH);
+        let press = |test: &mut Test| {
+            test.0.press(OTHER);
+            assert_eq!(test.look(&formatted, LOOK_NOW), [OTHER]);
+        };
+        let come_back = |test: &mut Test| {
+            test.0.front(false);
+            test.0.front(true);
+        };
+        let by_the_icon = |test: &mut Test| test.tell(&BOTH, true, false);
+        let ways: [&dyn Fn(&mut Test); 3] = [&press, &come_back, &by_the_icon];
+        for (way, begin) in ways.iter().enumerate() {
+            let mut test = Test::opened(&BOTH);
+            assert!(test.look(&both_open, 5 * MINUTE).is_empty());
+            begin(&mut test);
+            let mut history = test.0.take(OTHER).expect("there");
+            history.allowed();
+            history.again();
+            let from = now();
+            let mut judge = |seconds| {
+                let now = from + Duration::from_secs(seconds);
+                history.judge(&formatted, Some("1-2"), now)
+            };
+            assert_eq!(judge(0), Verdict::Busy, "way {way}");
+            assert_eq!(judge(29), Verdict::Busy, "way {way}");
+            assert_eq!(judge(30), Verdict::Free { sure: true }, "way {way}");
+        }
+    }
+
+    #[test]
+    fn another_stick_with_the_name_of_a_refused_one_is_a_new_one() {
+        let free = word(&[("1-1", &[])], &[STICK]);
+        let in_front = |test: &mut Test| {
+            test.tell(&[], false, false);
+            test.tell(&[STICK], false, false);
+        };
+        let behind = |test: &mut Test| {
+            test.0.front(false);
+            in_front(test);
+            TIME.set(now() + MINUTE);
+            test.0.front(true);
+        };
+        // Android can hold back the news until the app is on the screen, and Java then has the list of that time.
+        let behind_and_told_late = |test: &mut Test| {
+            test.0.front(false);
+            TIME.set(now() + MINUTE);
+            test.0.front(true);
+            test.tell(&[STICK], false, false);
+        };
+        let ways: [&dyn Fn(&mut Test); 3] = [&in_front, &behind, &behind_and_told_late];
+        for (way, replug) in ways.iter().enumerate() {
+            let mut test = refused();
+            replug(&mut test);
+            assert_eq!(test.readers(), [Reader::NotKnown], "way {way}");
+            assert!(!test.0.is_by_button(STICK), "way {way}");
+            let early = test.look(&free, Duration::from_millis(1900));
+            assert!(early.is_empty(), "way {way}");
+            assert_eq!(test.look(&free, MINUTE), [STICK], "way {way}");
+        }
+        // If Android asks about each, it does so about this one.
+        let mut test = refused();
+        test.tell(&[], false, true);
+        test.tell(&[STICK], false, true);
+        assert!(test.look(&free, MINUTE).is_empty());
+        assert!(test.readers().is_empty());
+    }
+
+    #[test]
+    fn the_time_of_a_pressed_one_begins_anew_when_the_app_is_back() {
+        let checked = word(&[("1-1", &[]), ("1-2", &[CHECKED])], &BOTH);
+        for before in [LOOK_NOW, 5 * MINUTE] {
+            let mut test = refused();
+            assert!(test.look(&one_open(), before).is_empty());
+            test.0.front(false);
+            TIME.set(now() + 5 * MINUTE);
+            test.0.front(true);
+            assert_eq!(reader_of(&test, STICK), Some(Reader::OneOfSeveral));
+            assert!(test.0.is_by_button(STICK));
+            assert!(test.look(&checked, MINUTE).is_empty());
+            assert_eq!(reader_of(&test, STICK), Some(Reader::NotKnown));
+            assert!(test.look(&checked, 2 * MINUTE).is_empty());
+            assert_eq!(reader_of(&test, STICK), Some(Reader::Unfinished));
+        }
+    }
+
+    #[test]
+    fn a_refused_one_keeps_its_button_while_androids_list_fails() {
+        let no_devices = match one_open() {
+            Word::Disks { list, .. } => Word::Disks {
+                list,
+                attached: None,
+            },
+            other => other,
+        };
+        let fails = [
+            Word::Mounted(true),
+            Word::Mounted(false),
+            Word::Nothing,
+            no_devices,
+        ];
+        for fails in &fails {
+            for before in [LOOK_NOW, 5 * MINUTE] {
+                let mut test = refused();
+                assert!(test.look(&one_open(), before).is_empty());
+                assert!(test.look(fails, MINUTE).is_empty());
+                let reader = reader_of(&test, STICK);
+                assert_eq!(reader, Some(Reader::OneOfSeveral), "{fails:?}");
+                test.0.press(STICK);
+                assert_eq!(test.look(fails, MINUTE), [STICK], "{fails:?}");
+                assert!(test.look(&one_open(), MINUTE).is_empty());
+                assert_eq!(reader_of(&test, STICK), Some(Reader::OneOfSeveral));
+                let gone = word(&[("1-2", &[OPEN])], &[OTHER]);
+                test.look(&gone, MINUTE);
+                assert_eq!(reader_of(&test, STICK), None, "{fails:?}");
+            }
+        }
     }
 
     #[test]

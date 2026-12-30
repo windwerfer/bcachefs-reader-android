@@ -648,17 +648,14 @@ Withdrawn: it concerned tooling outside this repository.
     and once allowed the port tells: one that Android uses is left alone and its card says so, one that is being checked is waited for, else it is opened. Refused, the card and the button stay. No button,
     and as before the advice to unplug the others and to open the app again, if Android's list or a disk's port cannot be read, as the permission would not tell more then;
   - after two minutes such a card is no longer brought up to date: it stays as it was when another stick was opened or unplugged since, until the button is pressed or the app is opened again. A press then
-    waits up to 2 s after the permission;
+    waits up to 2 s after the permission, or 30 s if the stick had volumes and they went, as it may be being formatted;
+  - a stick whose button was pressed and that is swapped for another with the same device name while the app is in the background is not told apart, if Android tells of the unplug only after the return and the
+    question was not refused before. The new one then has the card of the old one, or "This stick is not open" and no question, until the app is opened by its icon; all waits are whole, and nothing is taken by it;
+  - a refused stick that is pulled out while Android's list cannot be read keeps its card until the list can be read again;
   - the plain text that stands in for the screens if they cannot be drawn has no button;
   - a stick without a driver is not in Android's list. The app leaves its stick so when it is ended, and opens it at the next start, as the permission lasts until the unplug. If the
     permission is lost too, as after a new installation, the stick has to be plugged in again;
   - the user can have the app opened without a question by "always" in Android's own pop-up; what becomes of that when the switch is turned off was not looked at.
-- **Found by the review of the button (2026-12-30), not cured yet** (`tools/app/rust/src/plugged.rs`, lines at 7670151). No way was found to take a stick that Android's list shows as in use:
-  - 184, `press`: after the two minutes a press begins a new `History` without `had_volumes`, so a stick whose volumes went ("may be being formatted") is waited for 2 s, not 30 s (proved). Keep it as `again()` in `vold.rs` does;
-  - 147 and 167: after a press and a refusal, a later stick with the same device name gets the old one's state: the wrong card, no question, no 2 s after the plug-in (proved). In doubt it is a new stick;
-  - 87 with 167: a pressed stick keeps its old start time while the app is in the background; after more than 2 minutes the app may say that Android has not finished, without knowing it (by reading);
-  - 210 and 260: a refused stick loses its card and button until the icon is pressed, if Android's list fails once (proved).
-  A cure must not bring back a question that nobody asked for, and must make no wait shorter.
 - To see on the tablet: with the switch on and the app open, whether "This stick is not open" comes when Android's pop-up is closed, and not before; whether the plug-in reaches the app while it is open (Android's broadcast, read in its source as sent to every app that listens); that the pop-up is gone, and comes with the
   switch; whether the permission has to be given at each plug-in (supposed: yes); and with the bcachefs stick and one of Android's in a hub, that both cards have the button, and what a press on each
   brings, allowed and refused.

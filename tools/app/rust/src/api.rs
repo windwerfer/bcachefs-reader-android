@@ -787,7 +787,7 @@ pub fn waiting(devices: &[String], opened: bool) {
 /// asked for the permission. Waits for no engine call.
 pub fn ask_for(stick: &str) {
     if let Some(device) = stick.strip_prefix("usb:") {
-        plugged().press(device, CLOCK);
+        plugged().press(device);
         NOTICES_NEWS.tell();
     }
 }
@@ -1036,7 +1036,7 @@ fn next_by(
 pub fn front(in_front: bool) {
     let refused = shown().refused;
     notices().front(in_front, refused);
-    plugged().front(in_front, CLOCK);
+    plugged().front(in_front);
     NOTICES_NEWS.tell();
 }
 

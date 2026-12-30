@@ -179,6 +179,16 @@ impl History {
         }
     }
 
+    /// All waits begin anew, for a disk that may be the same one: that Android had a use for it, and in which places
+    /// there were volumes, still counts, as it may be being formatted.
+    pub fn begin_anew(&mut self) {
+        *self = History {
+            had_volumes: std::mem::take(&mut self.had_volumes),
+            was_in_use: self.was_in_use,
+            ..History::new(None, self.clock)
+        };
+    }
+
     pub fn now(&self) -> Instant {
         (self.clock)()
     }
