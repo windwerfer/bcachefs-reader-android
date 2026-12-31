@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Environment to build for aarch64-linux-android; source it. The variables are
 # per target, so host builds in the same shell are unaffected. Sets what lib.sh and
-# $ABFS/env.sh set, SYSROOT, and exports the target's pkg-config and bindgen variables.
+# $ABFS/env.sh set, SYSROOT, and exports the target's pkg-config, bindgen and rustc
+# link flags (16 KiB pages, gaps.md G43).
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -23,3 +24,5 @@ SYSROOT=$ABFS/sysroot
 export PKG_CONFIG_ALLOW_CROSS_aarch64_linux_android=1
 export PKG_CONFIG_LIBDIR_aarch64_linux_android=$SYSROOT/lib/pkgconfig
 export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--sysroot=$NDK_SYSROOT"
+# 16 KiB pages (gaps.md G43). Cargo splits this on spaces; do not quote the value.
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"

@@ -201,6 +201,12 @@ One such failure alone is no reason to change the test.
   key of its set, and the engine reports an empty set as damage, as it should.
 - **Fix:** `extent_gone` in `tools/app/rust/tests/nodes/mod.rs` leaves such an extent alone.
 
+## NDK r27c links Android libraries for pages of 4 KiB
+
+- **Seen:** 2026-12-31, a one-file cdylib for `aarch64-linux-android` with the NDK r27c clang as the linker, and the app libraries built before that (G43, LOAD alignment 0x1000).
+- **Cause:** that clang's default maximum page size is 4 KiB, so every LOAD segment is aligned to 0x1000. Android 17 then says the app is not 16 KB compatible.
+- **Fix:** `scripts/android-env.sh` passes `-Wl,-z,max-page-size=16384`. With it, the same one-file library's LOAD segments are aligned to 0x4000. `scripts/android-build.sh` rejects a library that is still below that.
+
 ## `DiskInfo.toString()` breaks its lines after 80 characters, in the middle of a path
 
 - **Seen** 2026-12-30: behind a hub on the TB336FU no stick was found in Android's list of disks ("Android's list does not have it"), and the app waited for Android until it gave up. Plugged in directly, all worked.

@@ -5,6 +5,12 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-31: 16 KiB pages on the Android link
+
+- **The flag lives in `scripts/android-env.sh`**, as `CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS`, not in Gradle and not in a cargo config. Gradle only packs the `.so` files cargo has already linked. Cargo drops a config's rustflags when that variable is set, and for this target the variable replaces `RUSTFLAGS`, so the one assignment is the whole set. It is assigned, not appended: sourcing the file again does not stack it. The smoke library and both app builds are linked only after this file is sourced.
+- **Only `-Wl,-z,max-page-size=16384`.** With NDK r27c and Rust 1.100.0 that is enough: a one-file cdylib's LOAD segments move from 0x1000 to 0x4000. `common-page-size` was not added.
+- **The engine's `PAGE_SIZE` of 4096 stays.** The brief leaves the engine unpatched. 4096 divides 16384, so a split on 4096 still falls on a 16 KiB boundary. A filesystem block larger than 4096 is still refused in userspace (`fs/vfs/fs_type.rs`).
+
 ## 2026-12-31: the read that tells an empty reader from a stick comes out
 
 - **It was written and taken out** (`41491b3`, reverted). Before the permission the list has the port and not the device node, and the calls the app already makes do not pair them. Reading `busnum` and `devnum` under `/sys/bus/usb/devices` does. A second look queried this tablet's SELinux policy and it allows the app to read those files. This session did not re-query it.

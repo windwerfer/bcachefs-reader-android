@@ -132,7 +132,9 @@ USB mode on the owner's stick, only with the owner present (see below).
 the debug APK (`/var/tmp/abfs/build/app/gradle/outputs/apk/debug/abfs-app-debug.apk`) and without
 it for the release APK (`.../release/abfs-app-release-unsigned.apk`: unsigned and not shrunk, built
 and checked, not distributed). It checks each library's JNI exports and needed libraries (the app's one more than
-the smoke app's: `libEGL.so`, through which it finds OpenGL ES), that the release library does
+the smoke app's: `libEGL.so`, through which it finds OpenGL ES), that every LOAD segment of each
+library is aligned to at least 0x4000 (16 KiB pages, [G43](gaps.md): `scripts/android-env.sh` passes
+`-Wl,-z,max-page-size=16384`; NDK r27c's clang without that flag aligns to 0x1000), that the release library does
 not export the debug-only call, that the lines a debug build logs about its screens (below) are in the debug library
 only, that each APK carries its own library, that both manifests guard
 the provider with `MANAGE_DOCUMENTS`, and that `DebugImageActivity` (manifest and code),

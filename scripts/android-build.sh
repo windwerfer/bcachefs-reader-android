@@ -6,7 +6,8 @@
 # debug-image for the debug APK (the image root, decision E11) and without it for the release one,
 # and the app's two APKs (tools/app; the release one unsigned); then Android lint on the app, with
 # Gradle offline (gaps.md G16). Checks that each library exports the JNI functions its Java calls
-# and needs no shared library outside NEEDED_OK (the app's one more, libEGL.so), that the release
+# and needs no shared library outside NEEDED_OK (the app's one more, libEGL.so), that every LOAD
+# segment is aligned to at least 0x4000 (16 KiB pages, gaps.md G43), that the release
 # library and APK have no trace of the debug-only call and the library none of the debug build's lines
 # about the screens, that each APK carries its library, and the
 # manifests' protection (plan-goal5 4.1); and checks the usbfs transport's ABI against the NDK's header (a host test of
@@ -68,6 +69,8 @@ CHECK_CLASS=io.github.windwerfer.bcachefsreader.ProviderCheck
 SCREEN_LINE="ui-smoke: screen size="
 # What a library may link against: the system libraries every app has.
 NEEDED_OK=(libc.so libdl.so libm.so libz.so liblog.so)
+# Least alignment of every LOAD segment: 16 KiB (gaps.md G43). readelf prints it in hex.
+LOAD_ALIGN=0x4000
 USBFS_ABI_TEST=usb::usbfs::tests::usb_usbfs_abi_ndk_header
 
 "$ROOT/scripts/android-deps.sh"
@@ -92,7 +95,22 @@ cp "$APP_SO" "$APP_SO_RELEASE"
 cargo_android -p abfs-app --features debug-image
 cp "$APP_SO" "$APP_SO_DEBUG"
 
-# check_library SO EXPORT...: SO exports every EXPORT and needs only NEEDED_OK.
+# check_load_align SO: every LOAD segment of SO is aligned to at least LOAD_ALIGN.
+check_load_align() {
+  local so=$1 align
+  local -a aligns
+  mapfile -t aligns < <("$NDK_BIN/llvm-readelf" -l --elf-output-style=GNU "$so" | awk '$1 == "LOAD" { print $NF }')
+  [[ ${#aligns[@]} -gt 0 ]] ||
+    { echo "android-build: FAIL: $so has no LOAD segment" >&2; exit 1; }
+  for align in "${aligns[@]}"; do
+    [[ "$align" =~ ^0x[0-9a-fA-F]+$ && "$align" -ge "$LOAD_ALIGN" ]] ||
+      { echo "android-build: FAIL: $so: LOAD alignment $align, wanted at least $LOAD_ALIGN" >&2; exit 1; }
+  done
+  echo "android-build: $so LOAD alignment ${aligns[*]}"
+}
+
+# check_library SO EXPORT...: SO exports every EXPORT, needs only NEEDED_OK, and its LOAD
+# segments are aligned to at least LOAD_ALIGN.
 check_library() {
   local so=$1 exports symbol lib
   local -a needed
@@ -107,6 +125,7 @@ check_library() {
     [[ " ${NEEDED_OK[*]} " == *" $lib "* ]] ||
       { echo "android-build: FAIL: $so needs $lib, not in: ${NEEDED_OK[*]}" >&2; exit 1; }
   done
+  check_load_align "$so"
   echo "android-build: $so exports $*, needs ${needed[*]}"
 }
 check_library "$SO" "${JNI_EXPORTS[@]}"
