@@ -10,7 +10,7 @@
 use std::time::{Duration, Instant};
 
 use crate::api::{LOOK_AT_MOST, LOOK_OFTEN, LOOK_SLOWLY, not_touched};
-use crate::stick::{Clock, Reader, Stick};
+use crate::stick::{Clock, Known, Reader, Stick};
 use crate::vold::{History, Timetable, Verdict, Word};
 
 /// How often Android is asked as long as the answer comes soon ([`Verdict::Soon`]).
@@ -31,6 +31,8 @@ struct One {
     is_by_button: bool,
     /// Java no longer names it: he refused or allowed it, or it is unplugged. Each look tells whether that.
     is_unnamed: bool,
+    /// The empty reader was noted once: the user is not asked about it.
+    told_empty: bool,
 }
 
 impl One {
@@ -43,6 +45,7 @@ impl One {
             is_pressed: false,
             is_by_button: false,
             is_unnamed: false,
+            told_empty: false,
         }
     }
 
@@ -61,6 +64,7 @@ impl One {
         self.reader = Reader::NotKnown;
         (self.asked, self.is_pressed) = (false, false);
         (self.is_by_button, self.is_unnamed) = (false, false);
+        self.told_empty = false;
     }
 
     fn name(&self) -> String {
@@ -77,6 +81,7 @@ impl One {
         }
         let (word, port, is_one_of_several) = seen_for(word, &self.device);
         let verdict = self.history.judge(&word, port.as_deref(), now);
+        let empty = self.history.no_medium();
         if let Verdict::Free { .. } = verdict
             && self.is_by_button
         {
@@ -87,7 +92,9 @@ impl One {
             }
             return (Some(LOOK_SLOWLY), false);
         }
-        if let Verdict::Free { .. } = verdict {
+        if let Verdict::Free { .. } = verdict
+            && !empty
+        {
             let asks = may && !self.asked;
             if asks {
                 self.asked = true;
@@ -97,6 +104,11 @@ impl One {
             // Also while the question is open, as Android may begin to use it.
             let again = if self.asked { LOOK_SLOWLY } else { LOOK_OFTEN };
             return (Some(again), asks);
+        }
+        if empty && matches!(verdict, Verdict::Free { .. }) && !self.told_empty {
+            self.history
+                .note("every slot is empty: the user is not asked");
+            self.told_empty = true;
         }
         let is_late = !self.asked && self.history.age(now) >= LOOK_AT_MOST;
         let (reader, is_decided) = match verdict {
@@ -253,7 +265,18 @@ impl Plugged {
     /// Those that the screen shows: not one that the user is asked about.
     pub fn sticks(&self) -> impl Iterator<Item = Stick> {
         let shown = self.all.iter().filter(|one| !one.asked);
-        shown.map(|one| Stick::left(&one.name(), one.reader))
+        shown.map(|one| {
+            let device = one.name();
+            if one.history.no_medium() {
+                Stick {
+                    device,
+                    known: Known::Empty,
+                    reader: one.reader,
+                }
+            } else {
+                Stick::left(&device, one.reader)
+            }
+        })
     }
 
     /// Of those that Android is still asked for or was, for the report.
@@ -351,6 +374,7 @@ mod tests {
         let disk = |(port, volumes): &(&str, &[i32])| Disk {
             id: format!("disk:{port}"),
             port: (!port.is_empty()).then(|| port.to_string()),
+            size: None,
             volumes: volumes.to_vec(),
         };
         Word::Disks {
@@ -902,6 +926,83 @@ mod tests {
         let mut test = Test::opened(&[STICK]);
         assert!(test.look(&slots, MINUTE).is_empty());
         assert_eq!(test.readers(), [Reader::Android]);
+    }
+
+    /// Android's list: disks at these ports, with these sizes and volumes.
+    fn sized(slots: &[(&str, Option<i64>, &[i32])], attached: &[&str]) -> Word {
+        let list = slots
+            .iter()
+            .map(|(port, size, volumes)| Disk {
+                id: format!("disk:{port}"),
+                port: (!port.is_empty()).then(|| port.to_string()),
+                size: *size,
+                volumes: volumes.to_vec(),
+            })
+            .collect();
+        Word::Disks {
+            list,
+            attached: Some(names(attached)),
+        }
+    }
+
+    #[test]
+    fn an_empty_card_reader_is_not_asked_about() {
+        use abfs_ui::texts;
+        // Both slots of the reader's own list, as on the tablet: size -1, no volume.
+        let empty = sized(
+            &[("1-1.3", Some(-1), &[]), ("1-1.3", Some(-1), &[])],
+            &[STICK],
+        );
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&empty, MINUTE).is_empty(), "not asked");
+        let shown = test.0.sticks().next().expect("the reader is shown");
+        assert_eq!(shown.known, Known::Empty);
+        assert_eq!(shown.title(), texts::STICK_EMPTY);
+        assert_eq!(shown.reader, Reader::NotKnown);
+        assert!(test.look(&empty, 5 * MINUTE).is_empty(), "still not asked");
+        assert_eq!(test.readers(), [Reader::Unfinished]);
+        assert_eq!(
+            test.0.sticks().next().expect("still shown").known,
+            Known::Empty
+        );
+
+        // One real volume, and an empty slot beside it: left to Android.
+        let card = sized(
+            &[
+                ("1-1.3", Some(-1), &[]),
+                ("1-1.3", Some(8_000_000_000), &[OPEN]),
+            ],
+            &[STICK],
+        );
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&card, 5 * MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Android]);
+        assert!(test.0.sticks().all(|stick| stick.known != Known::Empty));
+
+        // A stick Android can read.
+        let open = sized(&[("1-1", Some(8_000_000_000), &[OPEN])], &[STICK]);
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&open, 5 * MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::Android]);
+
+        // A stick Android has no use for: still asked about.
+        let stick = sized(&[("1-1", Some(8_000_000_000), &[])], &[STICK]);
+        let mut test = Test::opened(&[STICK]);
+        assert_eq!(test.look(&stick, MINUTE), [STICK]);
+
+        // Nothing in the list yet is not an empty reader, and an empty list still waits.
+        let absent = sized(&[], &[STICK]);
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&absent, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::NotKnown]);
+        assert!(test.0.sticks().all(|stick| stick.known != Known::Empty));
+
+        // One slot listed, another device not in the list yet: not empty.
+        let half = sized(&[("1-1.3", Some(-1), &[])], &[STICK, OTHER]);
+        let mut test = Test::opened(&[STICK, OTHER]);
+        assert!(test.look(&half, MINUTE).is_empty());
+        assert_eq!(test.readers(), [Reader::NotKnown; 2]);
+        assert!(test.0.sticks().all(|stick| stick.known != Known::Empty));
     }
 
     #[test]

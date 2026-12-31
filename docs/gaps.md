@@ -667,7 +667,7 @@ Withdrawn: it concerned tooling outside this repository.
   rescue of a damaged file, light and dark. Behind the owner's hub, after a cure (devlog hub-port, tablet-hub, tablet-card): the button "Open this stick" on two sticks, one unplugged beside an open one, the empty card reader, and a card with
   exFAT in each of its slots. **Still open:** several bcachefs partitions on one stick and their memory, bcachefs beside exFAT with the app installed, a card with bcachefs, a USB hard disk, a reader with five slots, a stick that
   nobody reads. What follows is as it was written before that day.
-- **Found that day, not built:** the shorter text of the card with the button "Open this stick" (decision 2026-12-30, built); the app asks for an empty card reader; the card of a refused stick gets the button "Open this stick" (decision 2026-12-30, built); the icon of the notification of an open disk looks like a broken card on this
+- **Found that day, not built:** the shorter text of the card with the button "Open this stick" (decision 2026-12-30, built); the app asks for an empty card reader (built, choices 2026-12-31); the card of a refused stick gets the button "Open this stick" (decision 2026-12-30, built); the icon of the notification of an open disk looks like a broken card on this
   tablet, and our disks have no icon in the Files app; `scripts/ui-smoke.sh`: Android's warning (G43) covers the app at each start, and part d looks for a line that a log of 256 KiB has lost by then.
 - **To see, with the sticks at hand** (the bcachefs stick, one with exFAT and NTFS, the second stick, a hub):
   - the second stick with layout 1 of [plan-partitions](agents/plan-partitions.md) (the owner runs the script on it), then layout 2;

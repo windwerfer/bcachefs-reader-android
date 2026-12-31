@@ -168,6 +168,7 @@ fn disks(env: &Env, storage: jobject) -> Jni<Vec<Disk>> {
             disks.push(Disk {
                 id: text_of(env, disk, id)?.unwrap_or_default(),
                 port: vold::port_in(&says),
+                size: vold::size_in(&says),
                 volumes: Vec::new(),
             });
         }

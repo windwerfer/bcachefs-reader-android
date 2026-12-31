@@ -17,6 +17,10 @@ const UNMOUNTABLE: i32 = 6;
 const REMOVED: i32 = 7;
 const BAD_REMOVAL: i32 = 8;
 
+/// `DiskInfo.size` when the slot has no medium. Seen on the owner's tablet (choices.md, 2026-12-31). A volume
+/// state of -1 is a different number and means Android has the disk.
+const NO_MEDIUM: i64 = -1;
+
 /// A USB disk as Android lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
@@ -24,6 +28,8 @@ pub struct Disk {
     pub id: String,
     /// Where it is plugged in, as [`Watch::port`](abfs_block_source::usb::usbfs::Watch::port) says it; None: not known.
     pub port: Option<String>,
+    /// `DiskInfo.size`, in bytes; None: the list did not say. [`NO_MEDIUM`]: nothing in the slot.
+    pub size: Option<i64>,
     /// The states of its volumes.
     pub volumes: Vec<i32>,
 }
@@ -137,6 +143,8 @@ pub(crate) struct History {
     /// What was seen last.
     last: String,
     lines: Vec<String>,
+    /// Every slot of it that the list has is empty, and nothing that may be it is missing from the list.
+    no_medium: bool,
 }
 
 impl History {
@@ -176,7 +184,14 @@ impl History {
             is_own_try: false,
             last: String::new(),
             lines: vec![since],
+            no_medium: false,
         }
+    }
+
+    /// Whether the last [`History::judge`] saw an empty reader: every slot in the list has no medium, and the list
+    /// is complete. Not in the list is not empty.
+    pub(crate) fn no_medium(&self) -> bool {
+        self.no_medium
     }
 
     /// All waits begin anew, for a disk that may be the same one: that Android had a use for it, and in which places
@@ -200,6 +215,7 @@ impl History {
         self.limits = Limits::GIVEN_BACK;
         (self.listed, self.needs, self.silent) = (None, LATER, None);
         (self.had_volumes, self.was_in_use) = (Vec::new(), false);
+        self.no_medium = false;
     }
 
     /// It is asked to be opened, which was not done before: by Java, which was told to, or by the user.
@@ -287,6 +303,7 @@ impl History {
 
     /// What Android's @word means for this disk, which is plugged in at @port, at the time @now.
     pub fn judge(&mut self, word: &Word, port: Option<&str>, now: Instant) -> Verdict {
+        self.no_medium = false;
         let (list, attached) = match word {
             Word::Disks { list, attached } => (list, attached),
             Word::Mounted(has_one) => return self.judge_by_mounts(*has_one, now),
@@ -321,6 +338,8 @@ impl History {
             None => Some("how many are plugged in is not known"),
         };
         let volumes: Vec<i32> = mine.iter().flat_map(|disk| disk.volumes.clone()).collect();
+        self.no_medium =
+            missing.is_none() && !mine.is_empty() && mine.iter().all(|disk| is_empty_slot(disk));
         let says = in_words(&mine, &volumes, sure, missing);
         let since = match self.listed.take() {
             Some((before, since)) if before == says => since,
@@ -407,11 +426,33 @@ fn in_words(mine: &[&Disk], volumes: &[i32], sure: bool, missing: Option<&str>) 
         false => format!("volumes: {}", states.join(", ")),
     };
     let perhaps = if sure { "" } else { ", if that is this one" };
+    let size = size_words(mine);
     let missing = missing.map_or(String::new(), |why| format!("; {why}"));
     format!(
-        "Android's list has {}{perhaps}; {states}{missing}",
+        "Android's list has {}{perhaps}; {states}{size}{missing}",
         ids.join(" and ")
     )
+}
+
+/// The sizes of @mine, when the list gave any. A change of size is a change of what Android said.
+fn size_words(mine: &[&Disk]) -> String {
+    if mine.iter().all(|disk| disk.size.is_none()) {
+        return String::new();
+    }
+    let text = mine
+        .iter()
+        .map(|disk| match disk.size {
+            Some(size) => size.to_string(),
+            None => "not known".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("; size {text}")
+}
+
+/// Whether @disk is a slot with nothing in it: Android's size is [`NO_MEDIUM`] and it has no volume.
+fn is_empty_slot(disk: &Disk) -> bool {
+    disk.size == Some(NO_MEDIUM) && disk.volumes.is_empty()
 }
 
 /// What a volume in the state @state is, as Android's `VolumeInfo` has it.
@@ -428,6 +469,12 @@ fn state_in_words(state: i32) -> String {
         _ => return format!("in the state {state}"),
     };
     is.into()
+}
+
+/// The size in @text, what Android's `DiskInfo` says of itself (`size=-1`). None: it does not say.
+pub(crate) fn size_in(text: &str) -> Option<i64> {
+    text.split_whitespace()
+        .find_map(|word| word.strip_prefix("size=")?.parse().ok())
 }
 
 /// The port in @text, what Android's `DiskInfo` says of itself: the last part of the path of the disk in the
@@ -510,6 +557,7 @@ mod tests {
         Disk {
             id: format!("disk:{}", port.unwrap_or("?")),
             port: port.map(str::to_string),
+            size: None,
             volumes: volumes.to_vec(),
         }
     }
@@ -812,6 +860,37 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_slot_is_the_disks_size_and_a_volume_state_of_minus_one_stays_androids() {
+        use Verdict::{Androids, Free, Soon};
+        let slot = |size| {
+            let mut disk = disk(Some("1-1.3"), &[]);
+            disk.size = size;
+            disk
+        };
+        let empty = disks(vec![slot(Some(NO_MEDIUM)), slot(Some(NO_MEDIUM))]);
+        let mut history = History::new(None, Instant::now);
+        let now = history.began;
+        assert_eq!(history.judge(&empty, Some("1-1.3"), now), Soon);
+        assert!(history.no_medium(), "both slots are empty");
+        // Still free, so a reader the user has already allowed is opened, as before.
+        assert_eq!(
+            history.judge(&empty, Some("1-1.3"), now + LONG),
+            Free { sure: true }
+        );
+        assert!(history.no_medium());
+        let state = disks(vec![disk(Some("1-1"), &[-1])]);
+        let mut history = History::new(None, Instant::now);
+        assert_eq!(
+            history.judge(&state, Some("1-1"), history.began),
+            Androids { sure: true }
+        );
+        assert!(
+            !history.no_medium(),
+            "a volume state of -1 is not an empty slot"
+        );
+    }
+
+    #[test]
     fn the_port_is_in_what_android_says_of_a_disk() {
         let says = |path: &str| {
             format!(
@@ -834,10 +913,14 @@ mod tests {
             assert_eq!(port_in(&says(path)).as_deref(), port, "{path}");
         }
         assert_eq!(port_in("DiskInfo{disk:8,48}:"), None);
+        assert_eq!(size_in(&says("/sys/block/sdd")), Some(1000));
+        assert_eq!(size_in("DiskInfo{disk:8,48}:"), None);
+        assert_eq!(size_in("flags=USB size=-1 label="), Some(NO_MEDIUM));
         // Behind a hub on the owner's tablet, as `DiskInfo.toString` breaks it.
         let broken = "DiskInfo{disk:8,80}:\n    flags=USB size=62914560000 label=Generic \n    \
                       sysPath=/sys//devices/platform/soc/11201000.usb0/11200000.xhci0/usb1/1-1/1-1\n    \
                       .2/1-1.2:1.0/host2/target2:0:0/2:0:0:0/block/sdf \n";
         assert_eq!(port_in(broken).as_deref(), Some("1-1.2"));
+        assert_eq!(size_in(broken), Some(62_914_560_000));
     }
 }

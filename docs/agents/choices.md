@@ -5,6 +5,12 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-31: an empty card reader is not asked about
+
+- **Size -1 is the disk's size, not a volume state.** It is `DiskInfo.size` in the text the list already gives (`size=-1` on the owner's tablet, devlog tablet-card). A volume state of -1 stays "Android's". The guess of 2026-12-28 that an empty slot is only "a disk without a volume" stays for a slot that holds up another stick: a missing volume alone is still not enough, or a stick Android has no use for would not be asked about.
+- **The app does not ask when every slot it can see is empty** (that size, and no volume) and the list is complete for that reader. A slot that is not in the list is not empty, and an empty list still waits. A reader with one real volume, a stick Android can read, and a stick it has no use for are judged as before.
+- **The card is the one an empty reader already has** ("No card in the card reader"), without the permission: the size says there is nothing to open. Looking stops after the same two minutes as any stick that is not decided, and the card stays. A volume that appears before then is Android's, as before. Once the user has allowed the reader, it is still free to be opened and given back.
+
 ## 2026-12-31: the card of a refused stick
 
 - **No body sentence.** The owner replaced "To open it, open this app again by its icon." with the button "Open this stick", and gave no other words. The title stays "This stick is not open". An empty body is not drawn, so there is no blank line. The plain text, which has no button, says the title and the device.

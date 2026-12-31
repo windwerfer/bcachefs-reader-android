@@ -1462,6 +1462,7 @@ mod tests {
         vold::Disk {
             id: "disk:8,0".into(),
             port: Some("1-1".into()),
+            size: None,
             volumes: volumes.to_vec(),
         }
     }
@@ -2370,6 +2371,7 @@ mod tests {
                 .map(|((port, id), volumes)| vold::Disk {
                     id: id.to_string(),
                     port: Some(port.to_string()),
+                    size: None,
                     volumes: volumes.to_vec(),
                 })
                 .collect(),
