@@ -50,9 +50,6 @@ reasons. Open a single entry there when the work touches it: `grep -n '^## ' doc
 - A second stick of the owner may be erased by a script of ours that **only the owner** runs. The bcachefs reference stick stays as it is.
 - Patch 0021 stays until it is reported; 0020 goes with the next move of the pin; which of the others stay is settled after one test run without them.
 
-## Grok
-- A Grok agent reads [docs/agents/grok/](grok/README.md) and writes there what is true only for Grok. These shared rules were written for Claude.
-
 ## Quota: what is expensive
 - Every step reads the whole conversation again, and after a pause it is loaded anew at full price. So: small contexts, and no waiting.
 - A worker never waits for a long run: it hands back the command (worker.md 5). One piece is at most about 50 to 80 steps.

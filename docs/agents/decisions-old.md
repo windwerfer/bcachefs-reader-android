@@ -3,6 +3,10 @@
 Replaced or carried out, with nothing left to follow. **Nobody needs to read this**; it is kept so that a document that names an old entry can be understood.
 What holds today: [rules.md](rules.md). Entries are moved here unchanged from [decisions.md](decisions.md), newest first.
 
+## 2026-12-31: Grok writes in its own folder
+
+Owner decision (Thomas, 2026-12-31): the shared documents were written for Claude. What is true only for Grok goes in `docs/agents/grok/`, and a Grok agent reads that folder. The shared documents keep a pointer to it. The product rules stay where they are.
+
 ## 2026-12-28: the repository will be called bcachefs-reader-android
 
 Owner decision (Thomas, 2026-12-28), changes "the repository keeps its name" in the entry below: the repository gets the name

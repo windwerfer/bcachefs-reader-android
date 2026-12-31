@@ -14,8 +14,6 @@ Decide this first. There are two roles, and they load different things.
 | **Manager** | The owner says so ("you are the manager", "be the manager", "manager session"), or the owner talks to you directly and gives no other role | Read [docs/agents/manager.md](docs/agents/manager.md) now and follow its start-up list before anything else |
 | **Worker** | Another agent started you with a brief | Follow [docs/agents/worker.md](docs/agents/worker.md) and your brief. Never act as manager, never start agents |
 
-A Grok agent, either role, also reads [docs/agents/grok/](docs/agents/grok/README.md). What is true only for Grok is written there, not into these shared documents.
-
 The owner talks only to the manager. The manager plans, delegates, checks and records. Workers do the
 reading, coding, testing and reviewing, each in a fresh context. This is the owner's standing request to
 use subagents in this project ([decision](docs/agents/decisions.md), 2026-12-22): it keeps contexts
@@ -54,7 +52,6 @@ Where things are. A manager reads what manager.md lists, a worker what its brief
 | [docs/pitfalls.md](docs/pitfalls.md) | what broke before, and the fix |
 | [docs/agents/cloud-jobs.md](docs/agents/cloud-jobs.md) | long jobs on the cloud computer: setting it up, giving a job, getting results back |
 | [docs/probes/](docs/probes/) | measurements on the tablet |
-| [docs/agents/grok/](docs/agents/grok/README.md) | a Grok agent: what of these documents is true only for Grok |
 | The code you will touch | read it before you edit |
 
 What to read before a kind of change:
@@ -203,7 +200,6 @@ gaps that block it. Briefs cite gap ids (`G3`). Never invent a number: a figure 
 | `docs/agents/rules.md` | the owner's rules in force; changed in the same commit as decisions.md | at most 80 lines |
 | `docs/architecture.md` | the parts and how they fit | at most 150 lines |
 | `docs/agents/manager.md`, `worker.md` | the two roles | at most 150 lines each |
-| `docs/agents/grok/` | what is true only for a Grok agent | |
 | `docs/agents/plan-*.md`, `review-*.md` | the plan or review of one goal; history once the goal is met | |
 | `docs/agents/devlog.md` | one short entry per finished piece of work | append-only |
 | `docs/agents/decisions.md` | dated owner decisions with reasons, owner entries only | append-only, newest first; a replaced entry moves to `decisions-old.md` |
