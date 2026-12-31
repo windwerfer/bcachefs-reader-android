@@ -19,7 +19,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Layout 1 worked. After an unplug and a replug the tablet saw no USB device.** The second stick opened in the app after a button and Allow. In Files, `hello.txt` and `large-128m.bin` were there. The stick is still layout 1. Plugged in again, `/sys/bus/usb/devices` had only the two host controllers, so neither Android nor the app had a disk to show. The copy on the tablet is still the debug app of 58ae50c. Do not install over it until the owner asks. Do not erase a stick from here.
+**Layout 2 was seen. The claim button is the next build (P5), not this copy.** Layout 1 opened in the app; `hello.txt` and `large-128m.bin` were in Files. After that the stick was made exFAT beside bcachefs. The card said "This stick is left to Android", with no button to take it: that button is P5 and is not in the installed copy (58ae50c). Plugging in was unreliable: sometimes Android saw the stick, sometimes the USB port had no device. Do not install over the tablet copy until the owner asks. Do not erase a stick from here.
 
 ## For the owner: told, no answer needed
 
