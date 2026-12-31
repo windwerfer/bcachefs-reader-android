@@ -18,10 +18,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**The two messages** (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). Do not run the tablet.
-
-- (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`, `ADVICE` in the tests of `tools/app/rust/src/state.rs`. The guide may still explain it.
-- (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and `trust.rs`. For no other damage.
+**Wait for GitHub, then merge `test/messages` (`cf1ae16`).** The copy-first advice is gone. "Files may be missing" is said for damaged names, inodes, subvolumes or snapshots, and when a folder's list could not be read. Reviewed: the gap page denied that folder sentence; it now matches the code. The two unit tests passed here. Do not run the tablet. When Build, CI and CodeQL pass, merge to `main` and delete the branch.
 
 ## Questions to the owner
 
