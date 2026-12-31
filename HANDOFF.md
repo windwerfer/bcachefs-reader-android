@@ -19,7 +19,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Layout 1 is open on the tablet. Check the files, then the icons.** The owner formatted the second stick and plugged it in. The app opened it after a button and Allow. The files were not compared with the manifest. The copy on the tablet is still the debug app of 58ae50c (installed 2026-12-30 17:10). The disk icon is on `main` and is not in that copy. Do not install over it until the owner asks. Layout 2 waits. Do not erase a stick from here.
+**Layout 1 worked. Layout 2 is next, when the owner turns partition 1 into exFAT.** The second stick opened in the app after a button and Allow. In Files, `hello.txt` and `large-128m.bin` were there. The whole manifest was not compared. The copy on the tablet is still the debug app of 58ae50c (installed 2026-12-30 17:10), so the disk icon is not on it. Do not install over it until the owner asks. Do not erase a stick from here.
 
 ## For the owner: told, no answer needed
 
