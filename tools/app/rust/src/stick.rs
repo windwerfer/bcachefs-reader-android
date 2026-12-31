@@ -204,6 +204,11 @@ mod tests {
         // NTFS too, on an Android that opens it.
         let ntfs = with(Foreign::Ntfs, Reader::Android);
         assert!(ntfs.text().ends_with(texts::IN_THE_FILES_APP));
+        assert_eq!(
+            texts::STICK_ONE_OF_SEVERAL,
+            "Android is using one of the plugged-in sticks. To find out whether it is this one, the app needs your \
+             permission. If it is, the stick stays with Android."
+        );
         for (reader, title, text) in [
             (Reader::Android, texts::STICK_LEFT, texts::STICK_ANDROIDS),
             (Reader::Perhaps, texts::STICK_LEFT, texts::STICK_NOT_TOUCHED),
