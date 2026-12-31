@@ -8,14 +8,17 @@ History: [devlog](docs/agents/devlog.md).
 - A normal app reads a bcachefs USB stick on the owner's tablet and shows it to other apps, read-only (goals 1 to 5). Its own screens, the
   notifications, the rescue and up to 4 bcachefs partitions on a stick are on `main`, tested on GitHub or in the cloud.
 - The button "Open this stick" is on `main` (a3fa564): reviewed, its four faults cured, all checks passed on GitHub.
+- The shorter text, and that button on a refused stick, are on local `main` (c370fe0, d650ea3): reviewed 2026-12-31, no findings. A press asks Android and does not take the stick. Not on the tablet. Not pushed.
 - On `main` since 2026-12-30 too: the small change for SonarCloud's one finding (python:S5443). Whether its quality gate passes now was not looked at.
 - What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. The debug app of 58ae50c is still on it.
 
 ## The next step
 
-The hub fix (58ae50c) was reviewed on 2026-12-31: no findings, and it stays. A line that Android breaks, with both pieces kept, yields the stick's port. A tail that is dropped yields the hub's port, and that stick is not taken. The vold tests passed here: 11.
+The card commits are on local `main` and not on `origin`. First a branch `test/cards` with them, and GitHub's checks, before `origin/main`.
 
-**The small changes from the tablet test**, in this order. (1) The shorter text, and the button on the card of a refused stick (decisions 2026-12-30, twice). (2) No question for a card reader whose slots are all empty (size -1). (3) 16 KiB pages (G43). (4) The icon of the notification and of our disks in the Files app. (5) The two faults of `scripts/ui-smoke.sh` (G42).
+Then **no question for a card reader whose slots are all empty** (size -1 in Android's disk list). Seen 2026-12-30: the app asks for the empty card reader of the hub.
+
+After that, in this order: 16 KiB pages (G43); the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
 After that: the two messages (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`, `ADVICE` in the tests of
 `tools/app/rust/src/state.rs`. (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and `trust.rs`.
