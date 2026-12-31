@@ -19,7 +19,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**The partition round on the tablet (P4).** Approved 2026-12-31. The tablet is attached. The owner formats the second stick as layout 1 (ext4 beside bcachefs) and plugs it in. The app should open that bcachefs partition. Layout 2 comes after, by turning the first partition into exFAT. The commands are in [plan-partitions](docs/agents/plan-partitions.md); only the owner runs them. The reference stick stays as it is. Do not erase a stick from here.
+**Layout 1 is open on the tablet. Check the files, then the icons.** The owner formatted the second stick and plugged it in. The app opened it after a button and Allow. The files were not compared with the manifest. The copy on the tablet is still the debug app of 58ae50c (installed 2026-12-30 17:10). The disk icon is on `main` and is not in that copy. Do not install over it until the owner asks. Layout 2 waits. Do not erase a stick from here.
 
 ## For the owner: told, no answer needed
 
