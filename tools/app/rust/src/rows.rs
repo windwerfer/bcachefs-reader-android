@@ -32,8 +32,9 @@ pub const ROOT_FLAG_SUPPORTS_IS_CHILD: i64 = 1 << 4;
 /// A root's flags, these two and no other (documents-provider.md, *Roots*).
 pub const ROOT_FLAGS: i64 = ROOT_FLAG_LOCAL_ONLY | ROOT_FLAG_SUPPORTS_IS_CHILD;
 
-/// `Root.COLUMN_ICON` for a disk: `android.R.drawable.stat_notify_sdcard_usb`. A file has none.
-const DISK_ICON: i64 = 0x0108_007b;
+/// `Root.COLUMN_ICON` for a disk: `R.drawable.disk`, pinned in `res/values/public.xml`.
+/// DocumentsUI loads it from this package. A file has none.
+const DISK_ICON: i64 = 0x7f08_0000;
 
 /// A root's columns when Java passes no projection.
 pub const ROOT_COLUMNS: &[&str] = &["root_id", "flags", "title", "summary", "document_id"];
@@ -185,8 +186,10 @@ mod tests {
             summary: "usb:1-1".into(),
             document_id: "u:1:4096".into(),
         };
+        let pinned = include_str!("../../src/main/res/values/public.xml");
+        assert!(pinned.contains(r#"type="drawable" name="disk" id="0x7f080000""#));
         let t = root_table(&[root], Some(&["icon".to_string()]));
-        assert_eq!(t.rows, [vec![Value::Long(DISK_ICON)]]);
+        assert_eq!(t.rows, [vec![Value::Long(0x7f08_0000)]]);
         let t = doc_table(&[file()], Some(&["icon".to_string()]));
         assert_eq!(t.rows, [vec![Value::Null]]);
     }
