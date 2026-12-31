@@ -292,9 +292,9 @@ pub const STICK_PUT_IN: &str = "Unplug the card reader, put the card in, then pl
 pub const STICK_IN_USE: &str = "Another app is using this stick";
 pub const STICK_APPS: &str = "This app does not touch it. To open it here, close the other app, then open this app \
     again by its icon.";
-/// Of one that Android asked the user about, as he set it, and that he did not open then.
+/// Of one that Android asked the user about, as he set it, and that he did not open then. The card has the button
+/// [`OPEN_STICK`] (decision of 2026-12-30).
 pub const STICK_NOT_OPEN: &str = "This stick is not open";
-pub const STICK_OPEN_IT: &str = "To open it, open this app again by its icon.";
 pub const IN_THE_FILES_APP: &str = "Look for its files in the Files app.";
 /// Of a stick that has nothing of Android's as far as we saw: it was formatted since, or the disk is another one.
 pub const MAYBE_IN_THE_FILES_APP: &str = "Android has opened a USB disk since this app looked: if it is this one, look \

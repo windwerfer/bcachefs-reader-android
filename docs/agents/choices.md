@@ -5,6 +5,11 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-31: the card of a refused stick
+
+- **No body sentence.** The owner replaced "To open it, open this app again by its icon." with the button "Open this stick", and gave no other words. The title stays "This stick is not open". An empty body is not drawn, so there is no blank line. The plain text, which has no button, says the title and the device.
+- **The press is the one that already exists.** It asks Android and does not take the stick. One that Android is using is still left alone, as after the button on a stick among several.
+
 ## 2026-12-30: the button "Open this stick", after its review (session button-cure, G41)
 
 - **Whenever the waits begin anew, what Android was seen to do with the stick still counts:** in which ports there were volumes (30 s once they went), and that it was in use (then never free by the mounts alone).

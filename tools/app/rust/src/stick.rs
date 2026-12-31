@@ -27,6 +27,7 @@ pub enum Reader {
     /// Another app has claimed it.
     App,
     /// Nobody: the user was asked whether this app is to open it, by Android itself or after he pressed the button.
+    /// The card has the button "Open this stick" (decision of 2026-12-30).
     Offered,
     Nobody,
 }
@@ -124,7 +125,7 @@ impl Stick {
 
     /// Whether the user can have himself asked for the permission.
     pub fn has_button(&self) -> bool {
-        self.reader == Reader::OneOfSeveral
+        matches!(self.reader, Reader::OneOfSeveral | Reader::Offered)
     }
 
     pub fn title(&self) -> &'static str {
@@ -151,7 +152,7 @@ impl Stick {
                     Reader::NotKnown | Reader::Nobody => texts::STICK_CHECKED,
                     Reader::Unfinished => texts::STICK_TRY_AGAIN,
                     Reader::App => texts::STICK_APPS,
-                    Reader::Offered => texts::STICK_OPEN_IT,
+                    Reader::Offered => return String::new(),
                 };
                 return text.into();
             }
@@ -224,12 +225,18 @@ mod tests {
                 texts::STICK_TRY_AGAIN,
             ),
             (Reader::App, texts::STICK_IN_USE, texts::STICK_APPS),
-            (Reader::Offered, texts::STICK_NOT_OPEN, texts::STICK_OPEN_IT),
+            (Reader::Offered, texts::STICK_NOT_OPEN, ""),
         ] {
             let left = Stick::left("usb:1", reader);
             assert_eq!((left.title(), left.text().as_str()), (title, text));
-            assert_eq!(left.has_button(), reader == Reader::OneOfSeveral);
+            let with_button = matches!(reader, Reader::OneOfSeveral | Reader::Offered);
+            assert_eq!(left.has_button(), with_button);
         }
+        let offered = Stick::left("usb:1", Reader::Offered);
+        let old = "To open it, open this app again by its icon.";
+        assert!(offered.has_button(), "the refused card has the button");
+        assert!(!offered.text().contains(old));
+        assert!(!offered.text().contains("open this app again"));
         let unread = Stick::looked_at("usb:1", Known::Unread("why".into()));
         assert_eq!(unread.reader, Reader::NotKnown);
         let mut empty = Stick::looked_at("usb:1", Known::Empty);

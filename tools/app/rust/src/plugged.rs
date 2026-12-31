@@ -2,7 +2,8 @@
 //! The USB sticks that are plugged in and that the user has not allowed (decision of 2026-12-28, "the app is quiet
 //! when a stick is plugged in"). Android's question for the permission comes only for one that Android has looked at
 //! and has no use for, or whose button the user pressed ("Open this stick", decision of 2026-12-30: there are several
-//! on one USB bus, and which of them Android uses is known only once he allows one); and only while the app is on the
+//! on one USB bus, and which of them Android uses is known only once he allows one, and the same button is on a stick
+//! that was refused); and only while the app is on the
 //! screen. Nothing can be asked of the stick itself before that,
 //! only Android's list of disks, which needs no permission.
 
@@ -200,7 +201,9 @@ impl Plugged {
     /// The user pressed the button of @device: he is to be asked, once, if it still has that button.
     pub fn press(&mut self, device: &str) {
         let mut all = self.all.iter_mut();
-        let one = all.find(|one| one.device == device && one.reader == Reader::OneOfSeveral);
+        let one = all.find(|one| {
+            one.device == device && matches!(one.reader, Reader::OneOfSeveral | Reader::Offered)
+        });
         let Some(one) = one else { return };
         if one.history.is_closed() {
             one.history.begin_anew();
@@ -653,6 +656,39 @@ mod tests {
         assert!(test.look(&gone, LOOK_NOW).is_empty());
         assert_eq!(test.0.sticks().count(), 1);
         assert!(test.0.take(STICK).is_none());
+    }
+
+    #[test]
+    fn the_card_of_a_refused_stick_has_the_button_and_a_press_only_asks() {
+        let free = word(&[("1-1", &[])], &[STICK]);
+        let mut test = Test::opened(&[]);
+        test.tell(&[STICK], false, true);
+        test.tell(&[STICK], false, true);
+        let stick = test
+            .0
+            .sticks()
+            .next()
+            .expect("shown once the question is closed");
+        assert_eq!(stick.reader, Reader::Offered);
+        assert!(stick.has_button(), "the refused card has the button");
+        let old = "To open it, open this app again by its icon.";
+        assert!(!stick.text().contains(old));
+        assert!(!stick.text().contains("open this app again"));
+        test.0.press(STICK);
+        assert_eq!(test.look(&free, MINUTE), [STICK], "Android is asked");
+        assert_eq!(
+            test.readers(),
+            [Reader::Offered],
+            "the press does not take it"
+        );
+        let open = word(&[("1-1", &[OPEN])], &[STICK]);
+        assert!(test.look(&open, MINUTE).is_empty());
+        assert_eq!(
+            test.readers(),
+            [Reader::Android],
+            "one that Android uses is left alone"
+        );
+        assert_eq!(test.0.sticks().count(), 1);
     }
 
     #[test]

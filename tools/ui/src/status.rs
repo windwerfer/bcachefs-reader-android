@@ -63,7 +63,9 @@ pub(crate) fn draw(ui: &mut Ui, shown: &Shown, later: Option<Warning>) -> Option
 
 fn stick(ui: &mut Ui, stick: &Stick) -> Option<Pressed> {
     title(ui, &stick.title);
-    text(ui, stick.text.as_str());
+    if !stick.text.is_empty() {
+        text(ui, stick.text.as_str());
+    }
     small(ui, &stick.device);
     let opens = stick.opens.as_ref()?;
     let pressed = button(ui, (texts::OPEN_STICK, opens), texts::OPEN_STICK);

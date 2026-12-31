@@ -156,11 +156,11 @@ fn texts_of(shown: &Shown) -> Vec<String> {
     texts.push(texts::ABOUT_EVERY_STICK.into());
     texts.extend(shown.unsaved.then(|| texts::NOT_SAVED.to_string()));
     for stick in &shown.sticks {
-        texts.extend([
-            stick.title.clone(),
-            stick.text.clone(),
-            stick.device.clone(),
-        ]);
+        texts.push(stick.title.clone());
+        if !stick.text.is_empty() {
+            texts.push(stick.text.clone());
+        }
+        texts.push(stick.device.clone());
     }
     for disk in &shown.disks {
         texts.extend([disk.name.clone(), disk.place.clone(), disk.access.clone()]);
@@ -255,6 +255,25 @@ fn the_button_of_a_disk_asks_for_its_files_once() {
         let asked = test.press(texts::OPEN_FILES);
         assert_eq!(asked, [Action::OpenFiles(root)], "{at}");
         test.settle();
+    });
+}
+
+#[test]
+fn the_refused_stick_card_has_the_button_and_not_the_old_sentence() {
+    let old = "To open it, open this app again by its icon.";
+    let shown = state("stick-not-open");
+    let stick = &shown.sticks[0];
+    assert!(stick.opens.is_some(), "the refused card has the button");
+    assert!(!stick.text.contains(old));
+    assert!(!stick.text.contains("open this app again"));
+    on_every_device(&shown, false, |mut test, at| {
+        assert!(!test.settle().has_text(old), "{at}");
+        let device = stick.opens.clone().expect("the button");
+        assert_eq!(
+            test.press(texts::OPEN_STICK),
+            [Action::OpenStick(device)],
+            "{at}"
+        );
     });
 }
 

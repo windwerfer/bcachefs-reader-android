@@ -511,7 +511,14 @@ impl Snapshot {
             lines.push(texts::NO_DISK.to_string());
         }
         lines.extend(self.others().iter().flat_map(|d| d.lines(stopped)));
-        let stick = |s: &Stick| format!("{}: {} ({})", s.title(), s.text(), s.device);
+        let stick = |s: &Stick| {
+            let body = s.text();
+            if body.is_empty() {
+                format!("{} ({})", s.title(), s.device)
+            } else {
+                format!("{}: {body} ({})", s.title(), s.device)
+            }
+        };
         lines.extend(self.sticks.iter().map(stick));
         for (why, on, remarks) in self.other_failures() {
             lines.push(format!("{}: {why} ({on})", texts::LAST_FAILURE));
@@ -541,6 +548,18 @@ mod tests {
         };
         assert_eq!(text(0), with(&[]));
         assert_eq!(text(3), with(&[texts::REFUSED_NOT_WHOLE]));
+    }
+
+    #[test]
+    fn a_refused_stick_is_named_without_the_old_sentence() {
+        use crate::stick::Reader;
+        let mut snapshot = Snapshot::default();
+        snapshot.sticks.push(Stick::left("usb:1", Reader::Offered));
+        let line = format!("{} (usb:1)", texts::STICK_NOT_OPEN);
+        assert!(snapshot.text().contains(&line), "{}", snapshot.text());
+        let old = "To open it, open this app again by its icon.";
+        assert!(!snapshot.text().contains(old));
+        assert!(!snapshot.text().contains("open this app again"));
     }
 
     const NOTHING: &str = "It is reading normally.";
