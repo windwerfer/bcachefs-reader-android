@@ -5,6 +5,12 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-31: the Files disk icon follows the theme
+
+- **One resource, two files.** DocumentsUI draws a third-party root icon as it is and does not tint it. `drawable/disk.xml` stays black for the light theme. `drawable-night/disk.xml` is the same shape in white. Both are the resource `disk`, pinned at `0x7f080000`, which the provider row names. A night file does not take a second id.
+- **The notification icon stays white.** The status bar keeps only the alpha of `notify_disk.xml`.
+- **The framework status icons are already white silhouettes** in the android-36 SDK (`stat_notify_sdcard`, `stat_notify_sdcard_usb`). The open-disk notification uses ours because that holed card is the shape that looked broken (G42). Android 17's own drawables are not in this tree.
+
 ## 2026-12-31: 16 KiB pages on the Android link
 
 - **The flag lives in `scripts/android-env.sh`**, as `CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS`, not in Gradle and not in a cargo config. Gradle only packs the `.so` files cargo has already linked. Cargo drops a config's rustflags when that variable is set, and for this target the variable replaces `RUSTFLAGS`, so the one assignment is the whole set. It is assigned, not appended: sourcing the file again does not stack it. The smoke library and both app builds are linked only after this file is sourced.
