@@ -19,7 +19,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**The partition round on the tablet (P4), once the second stick is prepared and the tablet is plugged in.** Approved 2026-12-31. P1 to P3 are on `main`. Layout 1 (bcachefs beside a Linux partition) should open in the app. Layout 2 (the first partition becomes exFAT) should stay with Android. The erase commands are in [plan-partitions](docs/agents/plan-partitions.md); only the owner runs them. The tablet was not attached. Do not erase a stick from here.
+**The partition round on the tablet (P4).** Approved 2026-12-31. The tablet is attached. The owner formats the second stick as layout 1 (ext4 beside bcachefs) and plugs it in. The app should open that bcachefs partition. Layout 2 comes after, by turning the first partition into exFAT. The commands are in [plan-partitions](docs/agents/plan-partitions.md); only the owner runs them. The reference stick stays as it is. Do not erase a stick from here.
 
 ## For the owner: told, no answer needed
 
