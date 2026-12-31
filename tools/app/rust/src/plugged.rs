@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::api::{LOOK_AT_MOST, LOOK_OFTEN, LOOK_SLOWLY, not_touched};
 use crate::stick::{Clock, Known, Reader, Stick};
-use crate::vold::{History, Timetable, Verdict, Word};
+use crate::vold::{Disk, History, Timetable, Verdict, Word, is_empty_slot};
 
 /// How often Android is asked as long as the answer comes soon ([`Verdict::Soon`]).
 const LOOK_NOW: Duration = Duration::from_millis(500);
@@ -318,8 +318,10 @@ fn is_gone(word: &Word, device: &str) -> bool {
 }
 
 /// What of @word can be about @device, and where that is plugged in, if this tells it. Only an allowed device says so
-/// itself. Without that every disk on the same bus may be this one. Then whether several are plugged in there, and the
-/// port of each disk is known: once @device is allowed, its own tells which of them it is.
+/// itself. Without that every disk on the same bus may be this one, except an empty reader, whose port names its
+/// device node ([`device_of_port`]): that one is judged on its own slots, and the others are judged without it. Then
+/// whether several are plugged in there, and the port of each disk is known: once @device is allowed, its own tells
+/// which of them it is.
 fn seen_for(word: &Word, device: &str) -> (Word, Option<String>, bool) {
     let Word::Disks {
         list,
@@ -338,6 +340,9 @@ fn seen_for(word: &Word, device: &str) -> (Word, Option<String>, bool) {
         list.retain(|disk| disk.port.as_deref().and_then(bus_of_port) == bus);
         attached.retain(|name| bus_of(name) == bus);
     }
+    if let Some(own) = without_an_empty_reader(&list, &attached, device) {
+        return own;
+    }
     // The only one there: all disks are its own.
     let first = list.first().and_then(|disk| disk.port.clone());
     let is_only = attached == [device] && list.iter().all(|disk| disk.port == first);
@@ -345,6 +350,131 @@ fn seen_for(word: &Word, device: &str) -> (Word, Option<String>, bool) {
     let is_one_of_several = is_by_bus && attached.len() > 1;
     let attached = Some(attached);
     (Word::Disks { list, attached }, port, is_one_of_several)
+}
+
+/// [`seen_for`] once an empty reader on this bus is tied to its device. None: no such reader, or the tie cannot be
+/// read, or a device that is plugged in has no disk yet (that one is not empty).
+fn without_an_empty_reader(
+    list: &[Disk],
+    attached: &[String],
+    device: &str,
+) -> Option<(Word, Option<String>, bool)> {
+    if list.is_empty() || attached.is_empty() {
+        return None;
+    }
+    let mut owned: Vec<(String, Disk)> = Vec::new();
+    for disk in list {
+        let port = disk.port.as_deref()?;
+        let name = device_of_port(port)?;
+        // A disk we already hold is not in @attached. It is not one of these devices.
+        if attached.iter().any(|one| one == &name) {
+            owned.push((name, disk.clone()));
+        }
+    }
+    let is_placed = |name: &str| owned.iter().any(|(got, _)| got == name);
+    if attached.iter().any(|name| !is_placed(name)) {
+        return None;
+    }
+    let is_empty = |name: &str| {
+        let mut slots = owned.iter().filter(|(got, _)| got == name);
+        match slots.next() {
+            Some((_, first)) => is_empty_slot(first) && slots.all(|(_, disk)| is_empty_slot(disk)),
+            None => false,
+        }
+    };
+    let readers: Vec<&str> = attached
+        .iter()
+        .filter(|name| is_empty(name))
+        .map(String::as_str)
+        .collect();
+    if readers.is_empty() {
+        return None;
+    }
+    let this_is_empty = readers.contains(&device);
+    let mine: Vec<Disk> = owned
+        .into_iter()
+        .filter(|(got, _)| {
+            if this_is_empty {
+                got == device
+            } else {
+                !readers.contains(&got.as_str())
+            }
+        })
+        .map(|(_, disk)| disk)
+        .collect();
+    let names: Vec<String> = if this_is_empty {
+        vec![device.to_string()]
+    } else {
+        attached
+            .iter()
+            .filter(|name| !readers.contains(&name.as_str()))
+            .cloned()
+            .collect()
+    };
+    let is_only = names == [device];
+    let port = is_only.then(|| one_port(&mine)).flatten();
+    let several = names.len() > 1;
+    Some((
+        Word::Disks {
+            list: mine,
+            attached: Some(names),
+        },
+        port,
+        several,
+    ))
+}
+
+/// The port of every disk in @disks, if they are one place.
+fn one_port(disks: &[Disk]) -> Option<String> {
+    let first = disks.first()?.port.clone()?;
+    disks
+        .iter()
+        .all(|disk| disk.port.as_deref() == Some(first.as_str()))
+        .then_some(first)
+}
+
+/// The USB device node of @port. The list has the port and not the node; the port's own directory names it
+/// (`busnum`, `devnum`). None: it cannot be read, so the devices on that bus are not guessed apart.
+fn device_of_port(port: &str) -> Option<String> {
+    if !is_sysfs_port(port) {
+        return None;
+    }
+    let dir = sysfs_usb().join(port);
+    let number = |name: &str| -> Option<u32> {
+        std::fs::read_to_string(dir.join(name))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    };
+    let (bus, dev) = (number("busnum")?, number("devnum")?);
+    Some(format!("/dev/bus/usb/{bus:03}/{dev:03}"))
+}
+
+/// Whether @port is a USB port and not a path: the shape [`crate::vold::port_in`] keeps.
+fn is_sysfs_port(port: &str) -> bool {
+    let Some((bus, rest)) = port.split_once('-') else {
+        return false;
+    };
+    let numeric = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    numeric(bus) && !rest.is_empty() && rest.split('.').all(numeric)
+}
+
+#[cfg(test)]
+thread_local! {
+    static SYSFS: std::cell::RefCell<Option<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn sysfs_usb() -> std::path::PathBuf {
+    #[cfg(test)]
+    {
+        SYSFS
+            .with(|root| root.borrow().clone())
+            .unwrap_or_else(|| std::path::PathBuf::from("/no/such/usb/sysfs"))
+    }
+    #[cfg(not(test))]
+    std::path::PathBuf::from("/sys/bus/usb/devices")
 }
 
 #[cfg(test)]
@@ -1003,6 +1133,160 @@ mod tests {
         assert!(test.look(&half, MINUTE).is_empty());
         assert_eq!(test.readers(), [Reader::NotKnown; 2]);
         assert!(test.0.sticks().all(|stick| stick.known != Known::Empty));
+    }
+
+    /// @pairs are a port and the device node it names, as sysfs `busnum` and `devnum`.
+    fn with_ports(pairs: &[(&str, &str)], body: impl FnOnce()) {
+        use std::fs;
+        use std::path::PathBuf;
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |age| age.as_nanos());
+        let root = PathBuf::from(format!(
+            "/var/tmp/abfs/usb-sysfs-{n}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for (port, device) in pairs {
+            let (bus, dev) = device
+                .strip_prefix("/dev/bus/usb/")
+                .and_then(|rest| rest.split_once('/'))
+                .unwrap();
+            let dir = root.join(port);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("busnum"), format!("{bus}\n")).unwrap();
+            fs::write(dir.join("devnum"), format!("{dev}\n")).unwrap();
+        }
+        struct Guard(PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                SYSFS.with(|root| *root.borrow_mut() = None);
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _guard = Guard(root.clone());
+        SYSFS.with(|cell| *cell.borrow_mut() = Some(root));
+        body();
+    }
+
+    fn card(test: &Test, device: &str) -> Stick {
+        let mut sticks = test.0.sticks();
+        sticks
+            .find(|stick| stick.device == format!("usb:{device}"))
+            .unwrap_or_else(|| panic!("no card for {device}"))
+    }
+
+    #[test]
+    fn an_empty_reader_on_a_shared_bus_is_not_asked_about() {
+        use abfs_ui::texts;
+        const READER: &str = "/dev/bus/usb/001/004";
+        let ports = [
+            ("1-1.3", READER),
+            ("1-1.2", STICK),
+            ("1-1.4", OTHER),
+            ("2-1", FAR),
+        ];
+        let empty_slots = [("1-1.3", Some(-1), &[][..]), ("1-1.3", Some(-1), &[])];
+        let beside = sized(
+            &[
+                empty_slots[0],
+                empty_slots[1],
+                ("1-1.2", Some(8_000_000_000), &[]),
+            ],
+            &[READER, STICK],
+        );
+        with_ports(&ports, || {
+            for devices in [&[READER, STICK][..], &[STICK, READER][..]] {
+                let mut test = Test::opened(devices);
+                assert_eq!(test.look(&beside, MINUTE), [STICK], "{devices:?}");
+                let shown = card(&test, READER);
+                assert_eq!(shown.known, Known::Empty);
+                assert!(!shown.has_button());
+                assert_eq!(shown.title(), texts::STICK_EMPTY);
+                test.0.press(READER);
+                assert!(
+                    test.look(&beside, MINUTE).is_empty(),
+                    "the reader has no button"
+                );
+            }
+
+            // The reader, a stick Android has open, and one it has no use for.
+            let hub = sized(
+                &[
+                    empty_slots[0],
+                    empty_slots[1],
+                    ("1-1.2", Some(8_000_000_000), &[]),
+                    ("1-1.4", Some(8_000_000_000), &[OPEN]),
+                ],
+                &[READER, STICK, OTHER],
+            );
+            let mut test = Test::opened(&[READER, STICK, OTHER]);
+            assert!(test.look(&hub, MINUTE).is_empty(), "not by itself");
+            let reader = card(&test, READER);
+            assert_eq!(reader.known, Known::Empty);
+            assert!(!reader.has_button());
+            assert_eq!(reader.title(), texts::STICK_EMPTY);
+            for device in [STICK, OTHER] {
+                let stick = card(&test, device);
+                assert_eq!(stick.reader, Reader::OneOfSeveral);
+                assert!(stick.has_button());
+                assert_eq!(stick.title(), texts::STICK_NOT_OPEN);
+                assert_ne!(stick.known, Known::Empty);
+            }
+            test.0.press(READER);
+            assert!(test.look(&hub, LOOK_NOW).is_empty());
+            test.0.press(STICK);
+            assert_eq!(test.look(&hub, LOOK_NOW), [STICK]);
+            let mut test = Test::opened(&[READER, STICK, OTHER]);
+            assert!(test.look(&hub, MINUTE).is_empty());
+            test.0.press(OTHER);
+            assert_eq!(test.look(&hub, LOOK_NOW), [OTHER]);
+
+            // A real volume in the reader, beside a stick: not "No card", and Android's.
+            let card_beside = sized(
+                &[
+                    ("1-1.3", Some(-1), &[]),
+                    ("1-1.3", Some(8_000_000_000), &[OPEN]),
+                    ("1-1.2", Some(8_000_000_000), &[]),
+                ],
+                &[READER, STICK],
+            );
+            let mut test = Test::opened(&[READER, STICK]);
+            assert!(test.look(&card_beside, 5 * MINUTE).is_empty());
+            let reader = card(&test, READER);
+            assert_ne!(reader.known, Known::Empty);
+            assert_ne!(reader.title(), texts::STICK_EMPTY);
+            assert_eq!(reader.reader, Reader::OneOfSeveral);
+            assert_eq!(card(&test, STICK).reader, Reader::OneOfSeveral);
+
+            // A stick on another bus is asked. The empty reader on this one is not.
+            let far = sized(
+                &[
+                    empty_slots[0],
+                    empty_slots[1],
+                    ("2-1", Some(8_000_000_000), &[]),
+                ],
+                &[READER, FAR],
+            );
+            let mut test = Test::opened(&[READER, FAR]);
+            assert_eq!(test.look(&far, MINUTE), [FAR]);
+            assert_eq!(card(&test, READER).known, Known::Empty);
+
+            // One slot listed, another device not in the list: not an empty reader.
+            let half = sized(&[("1-1.3", Some(-1), &[])], &[READER, STICK]);
+            let mut test = Test::opened(&[READER, STICK]);
+            assert!(test.look(&half, MINUTE).is_empty());
+            assert_eq!(test.readers(), [Reader::NotKnown; 2]);
+            assert!(test.0.sticks().all(|stick| stick.known != Known::Empty));
+
+            // A volume state of -1 stays Android's. Size -1 alone would be an empty slot.
+            let state = sized(&[("1-1.3", Some(-1), &[-1])], &[READER]);
+            let mut test = Test::opened(&[READER]);
+            assert!(test.look(&state, 5 * MINUTE).is_empty());
+            assert_eq!(test.readers(), [Reader::Android]);
+            assert!(test.0.sticks().all(|stick| stick.known != Known::Empty));
+        });
     }
 
     #[test]

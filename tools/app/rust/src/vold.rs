@@ -451,7 +451,7 @@ fn size_words(mine: &[&Disk]) -> String {
 }
 
 /// Whether @disk is a slot with nothing in it: Android's size is [`NO_MEDIUM`] and it has no volume.
-fn is_empty_slot(disk: &Disk) -> bool {
+pub(crate) fn is_empty_slot(disk: &Disk) -> bool {
     disk.size == Some(NO_MEDIUM) && disk.volumes.is_empty()
 }
 
