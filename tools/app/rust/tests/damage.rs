@@ -3175,7 +3175,7 @@ fn check_state_follows(small: &[(PathBuf, Vec<u64>)]) {
             shown.read(&id).unwrap_err();
             assert!(!news(), "refused again: {e}");
             let (state, says) = match disk {
-                Some(index) => (DiskState::IndexDamaged, texts::copy_first(index)),
+                Some(index) => (DiskState::IndexDamaged, index.to_string()),
                 None => (DiskState::DamageFound, "1 file damaged.".to_string()),
             };
             assert_eq!(shown.state(), state, "{e}");

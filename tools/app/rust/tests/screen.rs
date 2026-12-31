@@ -224,16 +224,18 @@ fn what_is_known_beside_the_open_disks_is_told() {
         "Opening usb:2 ...",
         "closed",
         "1 file damaged",
-        "Part of the disk's index was damaged. 30000 files were opened that could not be checked. Copy your files to \
-         another disk before you try to repair this one.",
+        "Part of the disk's index was damaged. 30000 files were opened that could not be checked.",
         "cannot be opened: why",
         texts::DAMAGE_RECORDED,
         texts::CUT_OFF,
     ] {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
-    let advised = frame.text().matches(texts::COPY_FIRST).count();
-    assert_eq!(advised, 1, "not of the one that does not open");
+    assert!(
+        !frame.text().contains("Copy your files"),
+        "{}",
+        frame.text()
+    );
 
     let mut test = Test::new(Snapshot {
         failures: vec![
@@ -264,11 +266,12 @@ fn what_is_known_beside_the_open_disks_is_told() {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
 
-    // The advice only for a damaged index; and of a disk of which nothing is known no line at all.
-    let advised = "Part of the disk's index is damaged. Copy your files to another disk before you try to \
-                   repair this one.";
+    // Of a disk of which nothing is known, no line at all.
     for (state, says) in [
-        (DiskState::IndexDamaged, Some(advised)),
+        (
+            DiskState::IndexDamaged,
+            Some("Part of the disk's index is damaged."),
+        ),
         (
             DiskState::DamageFound,
             Some("At least one file is damaged."),
@@ -722,7 +725,7 @@ fn an_earlier_state_of_a_disk_is_told_beside_the_disk() {
     for text in [texts::SUPERSEDED, was, texts::OPEN] {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
-    for text in [texts::COPY_FIRST, texts::CUT_OFF] {
+    for text in ["Copy your files", texts::CUT_OFF] {
         assert!(!frame.text().contains(text), "{text}: {}", frame.text());
     }
     // The one button of each: the disk's files, and the list of its earlier state.

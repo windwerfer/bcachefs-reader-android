@@ -28,14 +28,12 @@ pub const DAMAGE_WAS_FOUND: &str = "At least one file was damaged.";
 pub const DAMAGE_RECORDED: &str = "Damage was recorded on this disk earlier.";
 /// After it, as long as that is so.
 pub const NOTHING_FOUND: &str = "It is reading normally.";
-/// The owner's words (decision of 2026-12-25).
-pub const COPY_FIRST: &str = "Copy your files to another disk before you try to repair this one.";
-/// Of an earlier state of a disk, unless its index was damaged: what to do is said of the disk as it is now.
+/// Of an earlier state of a disk, unless its index was damaged.
 pub const DAMAGE_THEN: &str = "It was known to be damaged then.";
 /// Of a disk of which something that was saved is not shown.
 pub const CUT_OFF: &str = "The last changes were cut off and are lost.";
 
-/// The end of what is said of a part of a disk; @names: a folder's list or the list of files is concerned.
+/// The end of what is said of a part of a disk; @names: files may be missing.
 fn part_ends(names: bool) -> &'static str {
     if names {
         ", and files may be missing."
@@ -54,11 +52,6 @@ pub fn index_damaged(was: bool, names: bool) -> String {
 /// Of a disk of which a part was not read; @names as in [`part_ends`].
 pub fn part_unread(names: bool) -> String {
     format!("Part of this disk could not be read{}", part_ends(names))
-}
-
-/// @damage of a disk whose files may still be copied, with that advice.
-pub fn copy_first(damage: &str) -> String {
-    format!("{damage} {COPY_FIRST}")
 }
 
 /// Whether a disk's files can be reached.

@@ -443,7 +443,7 @@ mod tests {
         if let Some(listed) = &mut snapshot.disks[0].listed {
             listed.counts.unverified = count(9);
         }
-        let damaged = texts::copy_first(&texts::index_damaged(false, false));
+        let damaged = texts::index_damaged(false, false);
         let text = note(&snapshot).text;
         assert_eq!(text.lines().nth(1), Some(damaged.as_str()), "{text}");
         // A newer count takes its place.

@@ -234,17 +234,13 @@ impl Disk {
     }
 
     /// What is said of its state; None if there is nothing. @opened: also how many files were opened that could not
-    /// be checked. That reads failed is said only of a disk that is there; what to do about damage not of
-    /// an earlier state of a disk, nor of one that does not open, of which no file can be copied. @stopped as in
-    /// [`Self::access_text`].
+    /// be checked. That reads failed is said only of a disk that is there. @stopped as in [`Self::access_text`].
     pub(crate) fn state_text(&self, opened: bool, stopped: bool) -> Option<String> {
         let (state, counts, was) = (self.known(), self.counts(), self.is_past());
         if self.has_damaged_index(state) {
             let is = counts.opened(was).filter(|_| opened);
             let is = is.unwrap_or_else(|| texts::index_damaged(was, counts.names));
-            let is = self.with_unread(is, true);
-            let to_copy = !matches!(self.access, Access::CannotOpen(_) | Access::Superseded);
-            return Some(if to_copy { texts::copy_first(&is) } else { is });
+            return Some(self.with_unread(is, true));
         }
         let damage = match state {
             _ if !state.is_damage() => None,
@@ -572,7 +568,6 @@ mod tests {
         "Something could not be read. Check the cable, then plug the disk in again.";
     const PART_UNREAD: &str = "Part of this disk could not be read.";
     const CUT_OFF: &str = "The last changes were cut off and are lost.";
-    const ADVICE: &str = "Copy your files to another disk before you try to repair this one.";
 
     const STATES: [DiskState; 5] = [
         DiskState::NoDamageRecorded,
@@ -624,7 +619,7 @@ mod tests {
             DiskState::DamageRecorded if cut_off => Some(RECORDED.into()),
             DiskState::DamageRecorded => Some(format!("{RECORDED} {NOTHING}")),
             DiskState::DamageFound => Some(FOUND.into()),
-            DiskState::IndexDamaged => Some(format!("{INDEX} {ADVICE}")),
+            DiskState::IndexDamaged => Some(INDEX.into()),
         }
     }
 
@@ -650,23 +645,21 @@ mod tests {
         let gone = || Access::Gone("why".into());
         let refused = || Access::CannotOpen("why".into());
         let then = "It was known to be damaged then.";
-        let [now, was] = [INDEX, INDEX_WAS].map(|index| format!("{index} {ADVICE}"));
         for (access, state, want) in [
             (Access::Locked, S::NoDamageRecorded, None),
             (Access::Locked, S::Unread, Some(DATA_UNREAD)),
             (Access::Locked, S::DamageRecorded, Some(RECORDED)),
-            (Access::Locked, S::IndexDamaged, Some(now.as_str())),
+            (Access::Locked, S::IndexDamaged, Some(INDEX)),
             (gone(), S::Unread, None),
             (gone(), S::DamageRecorded, Some(RECORDED)),
             (gone(), S::DamageFound, Some(WAS_FOUND)),
-            (gone(), S::IndexDamaged, Some(&was)),
+            (gone(), S::IndexDamaged, Some(INDEX_WAS)),
             (Access::Closed, S::NoDamageRecorded, None),
-            (Access::Closed, S::IndexDamaged, Some(&was)),
+            (Access::Closed, S::IndexDamaged, Some(INDEX_WAS)),
             (Access::Superseded, S::Unread, None),
             (Access::Superseded, S::DamageRecorded, Some(then)),
             (Access::Superseded, S::DamageFound, Some(then)),
             (Access::Superseded, S::IndexDamaged, Some(INDEX_WAS)),
-            // None of its files can be copied.
             (refused(), S::NoDamageRecorded, None),
             (refused(), S::Unread, None),
             (refused(), S::DamageRecorded, Some(RECORDED)),
@@ -743,7 +736,7 @@ mod tests {
         let found = text(&|disk| disk.state = DiskState::DamageFound);
         assert_eq!(found, (FOUND.into(), RECORDED.into()));
         let index = text(&|disk| disk.state = DiskState::IndexDamaged);
-        assert_eq!(index, (format!("{INDEX} {ADVICE}"), INDEX.into()));
+        assert_eq!(index, (INDEX.into(), INDEX.into()));
         // A file opened that could not be checked: the damage is in the index.
         let (state, folders) = text(&|disk| disk.listed = listed(0, 1, None));
         assert!(
@@ -799,8 +792,8 @@ mod tests {
             };
             assert_eq!(is, want);
             assert_eq!(
-                damaged.state_text(true, false),
-                Some(format!("{want} {ADVICE}"))
+                damaged.state_text(true, false).as_deref(),
+                Some(want.as_str())
             );
             unread.listed = names(of_damage, of_unread);
             let ends = if of_unread {
@@ -830,7 +823,7 @@ mod tests {
             };
             let both = format!("{of_index} {of_part}");
             assert_eq!(is.index_text(true), Some(both.clone()));
-            assert_eq!(is.state_text(true, false), Some(format!("{both} {ADVICE}")));
+            assert_eq!(is.state_text(true, false).as_deref(), Some(both.as_str()));
             let once = format!("{INDEX} {unread_part}");
             assert_eq!(is.index_text(false), Some(once), "said of the folder");
             // Not of a disk that is not there, nor of the data of files.
@@ -879,13 +872,9 @@ mod tests {
         for state in [DiskState::NoDamageRecorded, DiskState::IndexDamaged] {
             let mut is = disk(Access::Open, state, false);
             is.listed = listed(2, 30_000, None);
-            let opened =
-                format!("{INDEX} 30000 files were opened that could not be checked. {ADVICE}");
+            let opened = format!("{INDEX} 30000 files were opened that could not be checked.");
             assert_eq!(after_the_first(&is), [opened, "2 files damaged.".into()]);
-            assert_eq!(
-                is.state_text(false, false),
-                Some(format!("{INDEX} {ADVICE}"))
-            );
+            assert_eq!(is.state_text(false, false).as_deref(), Some(INDEX));
             assert_eq!(is.weight(), DiskState::IndexDamaged);
         }
         let mut is = disk(Access::Open, DiskState::DamageFound, false);
@@ -931,7 +920,7 @@ mod tests {
         assert_eq!(
             text(closed(DiskState::Unread, listed(0, 3, None))),
             format!(
-                "{none}\nt (id) on d: closed\n{INDEX_WAS} 3 files were opened that could not be checked. {ADVICE}"
+                "{none}\nt (id) on d: closed\n{INDEX_WAS} 3 files were opened that could not be checked."
             )
         );
         assert_eq!(

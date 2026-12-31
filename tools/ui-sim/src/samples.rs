@@ -46,7 +46,7 @@ fn refused(name: &str, access: &str, lines: &[(Weight, &str)]) -> Disk {
 
 /// A disk with damage, and a list.
 pub fn damaged(name: &str) -> Disk {
-    let opened = texts::copy_first(&texts::opened_unchecked(false, 30_000, true, true));
+    let opened = texts::opened_unchecked(false, 30_000, true, true);
     let lines = [(Weight::Damage, opened.as_str())];
     Disk {
         counts: vec![
@@ -89,7 +89,7 @@ pub fn states() -> Vec<(&'static str, Shown)> {
     use Weight::{Attention, Damage};
     let one = |disk| shown(vec![disk]);
     let recorded = format!("{} {}", texts::DAMAGE_RECORDED, texts::NOTHING_FOUND);
-    let unchecked = texts::copy_first(&texts::opened_unchecked(false, 312, false, false));
+    let unchecked = texts::opened_unchecked(false, 312, false, false);
     let failed = |why: &str| Shown {
         idle: true,
         failures: vec![Failure {
