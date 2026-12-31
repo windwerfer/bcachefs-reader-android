@@ -69,6 +69,7 @@
             android:authorities="io.github.windwerfer.bcachefsreader.documents"
             android:exported="true"
             android:grantUriPermissions="true"
+            android:icon="@drawable/disk"
             android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter>
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />

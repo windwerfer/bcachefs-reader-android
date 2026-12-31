@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- rows.rs names this id. It is the disk's icon in Files. -->
+<resources>
+    <public type="drawable" name="disk" id="0x7f080000" />
+</resources>

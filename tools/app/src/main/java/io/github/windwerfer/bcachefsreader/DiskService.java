@@ -133,7 +133,7 @@ public final class DiskService extends Service {
         channel.setSound(null, null);
         manager.createNotificationChannel(channel);
         Notification.Builder builder = new Notification.Builder(app, notice[0])
-                .setSmallIcon(disks ? android.R.drawable.stat_notify_sdcard_usb
+                .setSmallIcon(disks ? R.drawable.notify_disk
                         : android.R.drawable.stat_notify_error)
                 .setContentTitle(notice[2])
                 .setContentText(notice[3])
