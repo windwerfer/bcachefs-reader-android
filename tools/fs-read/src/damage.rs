@@ -524,6 +524,15 @@ pub(crate) fn btree_name(id: u32) -> &'static str {
     Btree(id).name().unwrap_or("(unknown)")
 }
 
+/// Whether damage in @btree can hide a file that nobody can name: the indexes of names, inodes,
+/// subvolumes and snapshots (decision 2026-12-30). No other btree does.
+pub(crate) fn hides_files(btree: Btree) -> bool {
+    matches!(
+        btree,
+        Btree::dirents | Btree::inodes | Btree::subvolumes | Btree::snapshots
+    )
+}
+
 /// The btrees @lost says lost data, as signs.
 fn lost_btrees(lost: impl Fn(Btree) -> bool) -> impl Iterator<Item = Sign> {
     (0..=BTREE_ID_NR_MAX)
@@ -1144,6 +1153,27 @@ mod tests {
         }
         for name in ["bset_bad_csum", "btree_node_read_err", "inode_unpack_error"] {
             assert!(!is_data_error(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_indexes_of_names_inodes_subvolumes_and_snapshots_can_hide_files() {
+        for btree in [
+            Btree::dirents,
+            Btree::inodes,
+            Btree::subvolumes,
+            Btree::snapshots,
+        ] {
+            assert!(hides_files(btree), "{}", btree_name(btree.0));
+        }
+        for btree in [
+            Btree::extents,
+            Btree::reflink,
+            Btree::alloc,
+            Btree::logged_ops,
+            Btree::xattrs,
+        ] {
+            assert!(!hides_files(btree), "{}", btree_name(btree.0));
         }
     }
 

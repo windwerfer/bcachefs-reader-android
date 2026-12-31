@@ -33,7 +33,7 @@ use bcachefs_kernel::snapshots::snapshot::{SnapshotIdState, is_ancestor};
 use bcachefs_kernel::snapshots::subvolume;
 use bcachefs_kernel::util::errno::Errno;
 
-use crate::damage::{Origin, Sign, btree_name, says_node_unreadable, worse};
+use crate::damage::{Origin, Sign, btree_name, hides_files, says_node_unreadable, worse};
 use crate::{Cause, Error, Result, SECTOR_BYTES, SubvolInum, Volume};
 
 /// What is wrong with an answer. The later one wins if several are true.
@@ -59,8 +59,8 @@ pub struct Doubt {
     /// failed its checks may have lost a part of the data, which then reads as zeroes, and the inode's sum of
     /// sectors would not tell it.
     pub unchecked: bool,
-    /// Of what is damaged a part is a folder's list or the list of files ([`has_names`]), whatever @kind is:
-    /// files may be missing.
+    /// Of what is damaged a part is an index that can hide files ([`hides_files`]), whatever @kind is,
+    /// except a part that could not be read: files may be missing.
     pub names: bool,
 }
 
@@ -77,7 +77,7 @@ impl Doubt {
     /// The same of something in @btree.
     fn of_btree(btree: Btree, kind: DoubtKind, why: impl Into<String>) -> Doubt {
         Doubt {
-            names: has_names(btree) && kind != DoubtKind::Unread,
+            names: hides_files(btree) && kind != DoubtKind::Unread,
             ..Doubt::new(kind, why)
         }
     }
@@ -98,11 +98,6 @@ impl Doubt {
             ..worse.clone()
         })
     }
-}
-
-/// Whether @btree has the entries of folders or the files themselves.
-fn has_names(btree: Btree) -> bool {
-    [Btree::dirents, Btree::inodes].contains(&btree)
 }
 
 /// @doubt added to what was @found. Of one kind the first stays; @unchecked and @names always do.
@@ -1078,15 +1073,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_damaged_list_of_names_or_files_lets_files_be_missing_and_that_stays_known() {
+    fn only_damage_in_the_names_inodes_subvolumes_or_snapshots_lets_files_be_missing() {
         use DoubtKind as K;
         for (btree, names) in [
             (Btree::dirents, true),
             (Btree::inodes, true),
+            (Btree::subvolumes, true),
+            (Btree::snapshots, true),
             (Btree::extents, false),
             (Btree::reflink, false),
-            (Btree::subvolumes, false),
-            (Btree::snapshots, false),
         ] {
             for (kind, is) in [
                 (K::Unverified, names),

@@ -5,6 +5,10 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-31: which damage says that files may be missing
+
+- **The four indexes are one list, `hides_files` in `tools/fs-read/src/damage.rs`.** `trust.rs` asks it when a btree node is in doubt. A failed read of such a node does not set the flag: a folder listed in part still says the phrase, as before. A checksum of a file, or damage in any other btree, does not.
+
 ## 2026-12-31: the Files disk icon follows the theme
 
 - **One resource, two files.** DocumentsUI draws a third-party root icon as it is and does not tint it. `drawable/disk.xml` stays black for the light theme. `drawable-night/disk.xml` is the same shape in white. Both are the resource `disk`, pinned at `0x7f080000`, which the provider row names. A night file does not take a second id.

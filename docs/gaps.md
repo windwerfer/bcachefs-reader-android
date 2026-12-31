@@ -550,9 +550,10 @@ Withdrawn: it concerned tooling outside this repository.
     note is lost;
   - a file whose sector sum would not tell that extents are lost, as the inode says that the sum is not kept up, or a part of the file is
     reserved or not written yet: what is lost reads as zeroes. The list does not tell such a file from the others.
-- **The sentence beside the disk** says "files may be missing" only if a node of the entries or of the inodes failed its checks, or a
-  folder was listed in part because of damage; not for the journal, the snapshots or the subvolumes, nor for a part that could not be
-  read. A file that was opened unverified and whose read then failed is counted as not completely read, or as damaged, no longer there.
+- **The sentence beside the disk** says "files may be missing" only if a node of the names, the inodes, the subvolumes or the
+  snapshots failed its checks, or a folder was listed in part because of damage; not for the journal, a checksum of a file, or damage
+  in a file's data, nor for a part that could not be read. A file that was opened unverified and whose read then failed is counted as
+  not completely read, or as damaged, no longer there.
 - **Encrypted disks:** that a *damaged* file stays refused is not shown for them. The damage test cannot make a key go in an encrypted image,
   as it does not decrypt, so it has 0 such cases there; it marks nodes only.
 - **What does not open:** a disk whose tree of snapshots is lost; and a disk not shut down whose superblock lists no

@@ -87,14 +87,14 @@ use with the USB OTG MVP (roadmap goal 5).
   notification leads to that warning; it names no file. A wrong checksum in the file's data is found only by reading it, and fails that read.
 - A file that cannot be verified (it looks whole, but metadata on the way to it failed its checksum and has no good copy) opens under its
   own name, also if a loss in it could not be noticed. The reading app is not told. Our app says beside the disk, once, how many such files
-  were opened, and that files may be missing if what is damaged is a folder's list or the list of files; its list names them.
+  were opened, and that files may be missing if the names, inodes, subvolumes or snapshots are damaged; its list names them.
 - An entry that cannot be read, or whose row cannot be made, because of damage or a failed read is left out of its folder's listing, and
   logged; the other entries are listed, also those behind a part of the folder that cannot be read. The listing fails only if nothing of the
   folder can be read, or if the whole device fails. What a sound folder leaves out too, such as a symlink that leads nowhere, is no such
   entry, also if the way to it is in doubt: that is logged.
 - A listing carries a warning (`EXTRA_ERROR` in the cursor's extras) if entries of the folder were left out, and in every folder if the
   disk's metadata is damaged or could not be read whole, the disk says of itself that it was damaged, or its last changes are lost. It says *damaged* only of damage,
-  else that something could not be read, and that files may be missing, once, only if a list of names or files is concerned. How many
+  else that something could not be read, and that files may be missing, once, only if those indexes are damaged or a folder's list could not be read. How many
   entries were left out it says only if each of them would be shown. Damage only in the data of files gives no warning in folders; a sound
   disk gives none anywhere; the rescue place has its own above each folder. No other app is told more while it copies a folder.
 - When the disk is known to be worse than was told, the provider notifies the roots URI and, for the open folders, the URI set on each
@@ -130,6 +130,7 @@ anew and its bytes match the manifest. What has run is in [works](../works.md).
 
 | Date | Decision | Summary |
 |---|---|---|
+| 2026-12-31 | two messages (owner, 2026-12-30) | *Failure*: "files may be missing" for names, inodes, subvolumes or snapshots |
 | 2026-12-29 | nine messages say what happened (owner, 2026-12-29) | *The rescue place*: when it can be put on, and that it stays; *Failure*: what the warning on a listing says |
 | 2026-12-29 | files that cannot be verified open, and it is said once (owner, 2026-12-29) | *Failure*: `Unverified` is no refusal any more, the option is gone; *The rescue place*: no `STEM.unverified.EXT` |
 | 2026-12-25 | a notification leads to the warning (owner, 2026-12-24; plan-damage D9) | *Failure*: a refused file |
