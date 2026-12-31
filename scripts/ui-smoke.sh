@@ -29,7 +29,10 @@
 # At the end, also after a failure, the app is uninstalled, unless --keep. --no-install: the installed
 # app is used and kept, and what the script pushed is removed; but it may show notifications from then on.
 # Log: $ABFS/logs/ui-smoke.log (ABFS defaults to /var/tmp/abfs), or $LOG. adb and the device: as
-# scripts/usb-provider-smoke.sh.
+# scripts/usb-provider-smoke.sh. The app's own lines are also copied, as they arrive, to
+# $ABFS/logs/ui-smoke.app-log. Part d reads the frame count from that copy: the tablet's log is
+# 256 KiB and drops the line (docs/pitfalls.md). Android's "This app isn't 16 KB compatible" is
+# dismissed when it covers the app, and is not a failure when it does not.
 # usage: scripts/ui-smoke.sh [--serial ID] [--keep] [--no-install]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,6 +40,10 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/lib.sh"
 
 LOG=${LOG:-$ABFS/logs/ui-smoke.log}
+# What start_app_log copies the app's log into, as the lines arrive. Part d reads it, not the ring.
+APP_LOG=$ABFS/logs/ui-smoke.app-log
+APP_LOG_PID=
+APP_LOG_NOTE=0
 OUT=${LOG%.log}-pictures
 PKG=io.github.windwerfer.bcachefsreader
 ACTIVITY=$PKG/.MainActivity
@@ -52,6 +59,10 @@ RETRY_S=60
 OPEN_S=120
 # For a screen, or another app, to appear.
 WAIT_S=15
+# How long a start waits for the 16 KB warning. After "Don't Show Again" it is not waited for.
+COMPAT_WAIT_S=3
+COMPAT_HIDDEN=0
+COMPAT_NOTE=0
 UNLOCK_S=300
 REST_S=30
 SCREEN_TIMEOUT_MS=600000
@@ -220,10 +231,27 @@ put_all_back() {
 }
 
 TOUCHED=0
+# The copy of the app's log, and adb with it. The marker exists only after that adb is in its own
+# process group, so a stop never signals this script's group.
+stop_app_log() {
+  local pgid
+  [[ -n "${APP_LOG_PID:-}" ]] || return 0
+  if [[ -f "$APP_LOG.grouped" ]]; then
+    pgid=$(cat "$APP_LOG.grouped")
+    if [[ "$pgid" =~ ^[0-9]+$ ]]; then
+      kill -- "-$pgid" 2> /dev/null || true
+    fi
+    rm -f "$APP_LOG.grouped"
+  fi
+  kill "$APP_LOG_PID" 2> /dev/null || true
+  wait "$APP_LOG_PID" 2> /dev/null || true
+  APP_LOG_PID=
+}
 cleanup() {
   local status=$?
   set +e
   trap '' INT TERM HUP PIPE
+  stop_app_log
   put_all_back || status=1
   if [[ "$TOUCHED" -eq 1 ]]; then
     device am force-stop "$PKG"
@@ -265,8 +293,149 @@ device_now() { device "date '+%m-%d %H:%M:%S.000'"; }
 app_pid() { device "pidof $PKG; true"; }
 # The lines under the app's tag since @1 (device time), also those of an earlier process.
 app_log() { device logcat -d -v brief -T "'$1'" -s "$TAG" | sed '/^-----/d'; }
-# Those of the running process.
-process_log() { device logcat -d -v brief --pid="$PID" -s "$TAG" | sed '/^-----/d'; }
+# Those of the running process, from the copy. Not `logcat -d`: that ring is 256 KiB and drops the
+# line part d reads (docs/pitfalls.md).
+process_log() {
+  [[ -n "$PID" && -f "$APP_LOG" ]] || return 1
+  if [[ "$APP_LOG_NOTE" -eq 0 ]] && ! kill -0 "${APP_LOG_PID:-}" 2> /dev/null; then
+    APP_LOG_NOTE=1
+    echo "ui-smoke: note: the copy of the app's log has stopped; what it already has is kept" >&2
+  fi
+  awk -v pid="$PID" '
+    match($0, /\([ 0-9]+\):/) {
+      p = substr($0, RSTART + 1, RLENGTH - 3)
+      gsub(/ /, "", p)
+      if (p == pid) print
+    }
+  ' "$APP_LOG"
+}
+# Follow the app's tag into APP_LOG for the rest of the run, including lines already in the ring.
+start_app_log() {
+  rm -f "$APP_LOG.grouped"
+  : > "$APP_LOG" || return 1
+  # adb flushes each chunk it reads from the device, so a line is in this copy once the device has
+  # sent it, not when some later line fills a buffer.
+  python3 -I -u - "$ADB" "$TAG" "$APP_LOG" "$APP_LOG.grouped" <<'PY' &
+import os, subprocess, sys
+adb, tag, path, marker = sys.argv[1:]
+os.setpgrp()
+with open(marker, "w", encoding="ascii") as mark:
+    mark.write(str(os.getpgrp()))
+proc = subprocess.Popen(
+    [adb, "logcat", "-b", "main", "-v", "brief", "-s", tag],
+    stdout=subprocess.PIPE,
+    # A buffered read waits until it has a full buffer. One new frames= line would sit there.
+    bufsize=0,
+)
+with open(path, "ab", buffering=0) as out:
+    while True:
+        chunk = proc.stdout.read(4096)
+        if not chunk:
+            break
+        out.write(chunk)
+PY
+  APP_LOG_PID=$!
+}
+
+# What is on the screen, as uiautomator prints it. Empty if it cannot be read.
+ui_dump() {
+  timeout "$ADB_CALL_S" "$ADB" exec-out uiautomator dump /dev/tty < /dev/null 2> /dev/null || true
+}
+# "hide X Y" for "Don't Show Again", else "close X Y" for the button that closes the warning.
+# Exit 1 when the dump has the warning and neither control.
+compat_button() {
+  # The program is -c, so the dump on stdin stays the dump. No apostrophe in this program: the
+  # button's is chr(39), which is what "Don't Show Again" has after the entities are undone.
+  python3 -I -c '
+import re, sys
+
+def unescape(text):
+    text = re.sub("&#(\\d+);", lambda m: chr(int(m.group(1))), text)
+    text = re.sub("&#x([0-9A-Fa-f]+);", lambda m: chr(int(m.group(1), 16)), text)
+    text = text.replace("&quot;", "\"").replace("&apos;", chr(39))
+    text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    return text.replace("\u2019", chr(39)).replace("\u2018", chr(39)).strip()
+
+def attr(node, name):
+    found = re.search("(?:^|\\s)" + re.escape(name) + "=\"([^\"]*)\"", node)
+    return unescape(found.group(1)) if found else ""
+
+dump = sys.stdin.read()
+hide = None
+close = None
+again = "don" + chr(39) + "t show again"
+for node in re.findall(r"<node\b[^>]*>", dump):
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", attr(node, "bounds"))
+    if not bounds:
+        continue
+    left, top, right, bottom = (int(side) for side in bounds.groups())
+    if right <= left or bottom <= top:
+        continue
+    x, y = (left + right) // 2, (top + bottom) // 2
+    text = attr(node, "text") or attr(node, "content-desc")
+    if text.lower() == again:
+        hide = (x, y)
+        break
+    if attr(node, "resource-id") == "android:id/button1" and close is None:
+        close = (x, y)
+if hide:
+    print("hide %d %d" % hide)
+elif close:
+    print("close %d %d" % close)
+else:
+    sys.exit(1)
+'
+}
+# Android's "This app isn't 16 KB compatible" (G43), when it covers the app. Absent: do nothing.
+dismiss_compat_warning() {
+  local dump where action x y end saw=0 limit=$COMPAT_WAIT_S
+  [[ "$COMPAT_HIDDEN" -eq 1 ]] && limit=0
+  end=$((SECONDS + limit))
+  while true; do
+    dump=$(ui_dump)
+    if [[ "$dump" == *"16 KB compatible"* ]]; then
+      break
+    fi
+    if [[ "$dump" == *"<node"* ]]; then saw=1; fi
+    [[ "$SECONDS" -ge "$end" ]] && break
+    sleep 0.5
+  done
+  if [[ "$dump" != *"16 KB compatible"* ]]; then
+    if [[ "$saw" -eq 0 && "$COMPAT_NOTE" -eq 0 ]]; then
+      COMPAT_NOTE=1
+      echo "ui-smoke: note: the screen's controls could not be read; a 16 KB warning is left as it is"
+    fi
+    return 0
+  fi
+  where=$(compat_button <<<"$dump") || {
+    problem "the 16 KB warning is up and has no button that closes it"
+    return 1
+  }
+  read -r action x y <<<"$where"
+  [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]] || {
+    problem "the 16 KB warning's button was not found"
+    return 1
+  }
+  device input tap "$x" "$y" || return 1
+  end=$((SECONDS + WAIT_S))
+  while true; do
+    dump=$(ui_dump)
+    if [[ -n "$dump" && "$dump" != *"16 KB compatible"* ]]; then
+      break
+    fi
+    [[ "$SECONDS" -lt "$end" ]] || {
+      problem "the 16 KB warning stayed up"
+      return 1
+    }
+    sleep 0.5
+  done
+  if [[ "$action" == "hide" ]]; then
+    COMPAT_HIDDEN=1
+    echo "ui-smoke: dismissed the 16 KB warning: Don't Show Again"
+  else
+    echo "ui-smoke: dismissed the 16 KB warning: the button that closes it"
+  fi
+}
 
 # Wait up to @2 seconds from @1 (device time) for a line matching @3: sets line, empty if none came.
 wait_log() {
@@ -453,6 +622,7 @@ start_app() {
   grep -E '^(Status|LaunchState|TotalTime):' <<<"$out" | sed 's/^/  am: /' || true
   PID=$(app_pid) || PID=
   [[ -n "$PID" ]] || { problem "the app has no process after its start"; return 1; }
+  dismiss_compat_warning || return 1
   [[ "$PID" = "$was" ]] || before=0
   # Android did not start anything: the app had only been covered or was on its way out, not stopped, and what it
   # drew before is still there.
@@ -812,6 +982,10 @@ say "leave the tablet alone until this script ends: it taps by itself; near the 
 # The screen stays on, and nothing pops up under a tap or in a picture.
 change system screen_off_timeout "$SCREEN_TIMEOUT_MS" || exit 1
 change global heads_up_notifications_enabled 0 || exit 1
+start_app_log || die "the app's log could not be copied"
+sleep 0.5
+kill -0 "$APP_LOG_PID" 2> /dev/null || die "the copy of the app's log stopped at once"
+echo "ui-smoke: the app's log is copied to $APP_LOG"
 
 run_check a "the app draws, and shows the state of the image"
 if [[ "$fail" -eq 0 ]]; then

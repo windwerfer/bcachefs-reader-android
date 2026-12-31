@@ -213,3 +213,15 @@ One such failure alone is no reason to change the test.
 - **Cause:** `toString` prints into an `IndentingPrintWriter` of 80 columns, which cuts a long value hard: `.../usb1/1-1/1-1`, a new line, `.2/1-1.2:1.0/...`. `port_in` took the path up to the first white space and read
   `1-1` for each stick of the hub. `dumpsys mount` prints the same text unbroken, so it does not show this.
 - **Fix:** all pieces after `sysPath=` are joined; a unit test has the broken text (`tools/app/rust/src/vold.rs`).
+
+## `ui-smoke.sh` part d reads a line a 256 KiB log has dropped
+
+- **Seen:** 2026-12-30, the owner's tablet (devlog tablet-g42). Part d: the app came back in the same process and drew, and the script failed.
+- **Cause:** the frame count is the newest `ui-smoke: frames=` line from `logcat -d`. The main log is 256 KiB and had already dropped that line. The screen off and on is last, and the line is read only after the tablet is unlocked.
+- **Fix:** `scripts/ui-smoke.sh` copies the app's log as each line arrives (`$ABFS/logs/ui-smoke.app-log`) and reads the count, and the screen, from that copy. Part d still wants a new frame, the same process and the first screen.
+
+## Android's 16 KB warning covers the app at each start of ui-smoke
+
+- **Seen:** 2026-12-30, the same run. Parts that tap the app failed while "This app isn't 16 KB compatible" lay over it, and passed once it did not.
+- **Cause:** the script taps where the app says its controls are. The warning is a system dialog over that, and it comes back at each start until "Don't Show Again".
+- **Fix:** `scripts/ui-smoke.sh` presses "Don't Show Again" when that control is there, otherwise the button that closes the warning, and does nothing when the warning is absent.
