@@ -19,7 +19,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Layout 1 worked. Layout 2 is next, when the owner turns partition 1 into exFAT.** The second stick opened in the app after a button and Allow. In Files, `hello.txt` and `large-128m.bin` were there. The whole manifest was not compared. The copy on the tablet is still the debug app of 58ae50c (installed 2026-12-30 17:10), so the disk icon is not on it. Do not install over it until the owner asks. Do not erase a stick from here.
+**Layout 1 worked. After an unplug and a replug the tablet saw no USB device.** The second stick opened in the app after a button and Allow. In Files, `hello.txt` and `large-128m.bin` were there. The stick is still layout 1. Plugged in again, `/sys/bus/usb/devices` had only the two host controllers, so neither Android nor the app had a disk to show. The copy on the tablet is still the debug app of 58ae50c. Do not install over it until the owner asks. Do not erase a stick from here.
 
 ## For the owner: told, no answer needed
 
