@@ -5,13 +5,6 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
-## 2026-12-31: an empty reader on a shared bus is not asked about
-
-- **The port names the device node.** Before the permission the list has the port and not the node. The port is a directory under `/sys/bus/usb/devices` whose `busnum` and `devnum` are the numbers in `/dev/bus/usb/BBB/DDD`. A device whose every disk at that node is an empty slot (size -1, no volume) is judged on those slots alone: it is not asked, and its card is "No card in the card reader", with no button. The other devices on that bus are judged without those slots and without that node.
-- **One real stick left on the bus is asked.** Several real sticks stay as they were: each card is "Open this stick", nothing is asked by itself, and a press asks for that stick only. A press on the empty reader asks nothing, because that card has no button.
-- **A reader with a real volume is not empty**, also beside another disk, so its card is not "No card". It stays in the same judgment as the disks it still cannot be told from: both keep the button, and nothing is asked by itself.
-- **If that directory cannot be read, the devices on the bus are not guessed apart** (as on 2026-12-31 before this). A device that is plugged in and has no disk yet is not an empty reader.
-
 ## 2026-12-31: an empty card reader is not asked about
 
 - **Size -1 is the disk's size, not a volume state.** It is `DiskInfo.size` in the text the list already gives (`size=-1` on the owner's tablet, devlog tablet-card). A volume state of -1 stays "Android's". The guess of 2026-12-28 that an empty slot is only "a disk without a volume" stays for a slot that holds up another stick: a missing volume alone is still not enough, or a stick Android has no use for would not be asked about.
