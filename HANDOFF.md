@@ -16,12 +16,10 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Review the disk icon and the two faults of `scripts/ui-smoke.sh`, then a `test/` branch for each, then `main`.** Both are local only, still based on `910f27f`. After the review, move each onto current `main` (the 16 KiB libraries are there). Neither is reviewed or pushed. Do not run the tablet.
+**Wait for GitHub, then merge.** The disk icon is on `test/icons` (`9749215`) and the screen test on `test/ui-smoke` (`cf38fae`). Both were reviewed and moved onto current `main`. Do not run the tablet. When both runs have passed, merge each to `main` and delete the test branch.
 
-- Icon: branch `work/icons` (`/var/tmp/abfs/worktrees/icons`), `e9ad080` (white notification icon) and `6fbe4c3` (Files: `R.drawable.disk`, pinned at `0x7f080000`). No file in common with `main`. The provider row and `DiskService` need a review that did not write them.
-- Screen test: branch `work/ui-smoke` (`/var/tmp/abfs/worktrees/ui-smoke`), `9a5f5a6`. Lint passed here. The script was not run on the tablet. `docs/pitfalls.md` also changed on `main`.
-
-After that:
+- Icon: reviewed, one fault. Files drew the disk black and does not tint it, so a dark theme hid the row. `drawable-night/disk.xml` is the same shape in white, still `disk` at `0x7f080000`. The notification icon stays white. Shell format check and docs-check passed here; the Android build is GitHub's.
+- Screen test: reviewed, no findings. A missing 16 KB warning is not a failure, and one that stays up still fails. Part d keeps the frame count outside the 256 KiB ring. `shellcheck` and docs-check passed here. Not run on the tablet. It merged cleanly with the pitfalls entry on `main`.
 
 After that: the two messages (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`, `ADVICE` in the tests of
 `tools/app/rust/src/state.rs`. (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and `trust.rs`.
