@@ -14,7 +14,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**No question for an empty card reader that shares the hub.** `fd329fa` (local, not accepted) does this when the reader is the only disk. On the same bus as another disk it is still asked, and when Android has one stick open its card has the button. A volume state of -1 stays Android's. Cure that, then a fresh review.
+**Review the empty card reader, then accept it.** `fd329fa` covers a reader that is the only disk. `41491b3` (local) covers one that shares the hub, by reading the port's `busnum` and `devnum` under `/sys/bus/usb/devices`. Whether the app may read that on the tablet is not known; if it cannot, the question stays. A volume state of -1 stays Android's.
 
 After that, in this order: 16 KiB pages (G43); the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
