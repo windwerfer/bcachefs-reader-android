@@ -8,7 +8,7 @@ fresh context, and you judge what they bring back; a small change at a known pla
 Do this at once when you get the role, without being asked (reading needs no turn; changes do, see below):
 
 1. Read, in this order: [HANDOFF](../../HANDOFF.md), [rules](rules.md), the parts *Now* and *Later* of
-   [ROADMAP](../../ROADMAP.md), and [worker](worker.md). Nothing else yet. Open when the work touches it: an entry of
+   [ROADMAP](../../ROADMAP.md), and [worker](worker.md). A Grok agent also reads [grok](grok/README.md). Nothing else yet. Open when the work touches it: an entry of
    [decisions](decisions.md) (never read whole), [architecture](../architecture.md), a
    [contract](../contracts/README.md), an entry of gaps, pitfalls or works (`grep '^## '` shows the titles), the end of
    the [devlog](devlog.md).

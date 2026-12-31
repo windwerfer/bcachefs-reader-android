@@ -6,6 +6,10 @@ Newest first, append-only: an entry is never edited. One that is replaced or car
 there. Owner entries only: the manager records what the owner (Thomas) decides; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md).
 
+## 2026-12-31: Grok writes in its own folder
+
+Owner decision (Thomas, 2026-12-31): the shared documents were written for Claude. What is true only for Grok goes in `docs/agents/grok/`, and a Grok agent reads that folder. The shared documents keep a pointer to it. The product rules stay where they are.
+
 ## 2026-12-30: a shorter text for the card with the button "Open this stick"
 
 Owner decision (Thomas, 2026-12-30): "Android is using one of the plugged-in sticks. To find out whether it is this one, the app needs your permission. If
