@@ -19,7 +19,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Build P5, the button "Check this stick for bcachefs partitions"** ([plan-partitions](docs/agents/plan-partitions.md) section 3 and the P5 row). P4 is seen: layout 1 opened and its two files were in Files; layout 2 said "This stick is left to Android" and had no button, because that button is not in the installed copy (58ae50c). An eject that leaves the stick plugged in was already seen on 2026-12-28. Plugging in was unreliable: sometimes the USB port had no device. Build it, review it, then a `test/` branch. Do not install and do not run the tablet until the owner asks. Do not erase a stick from here.
+**Build the mixed stick, P5 then P6.** The owner said the big piece comes first (2026-12-31). P4 is seen. P5 is the button "Check this stick for bcachefs partitions", the eject card, taking and giving back ([plan-partitions](docs/agents/plan-partitions.md), about 300 lines). P6 is known drives (about 450) and needs P5. The tablet tour and the log wait. Do not install and do not run the tablet until the owner asks. Do not erase a stick from here.
 
 ## For the owner: told, no answer needed
 
