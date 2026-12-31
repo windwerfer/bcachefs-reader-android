@@ -6,6 +6,13 @@ Newest first, append-only: an entry is never edited. One that is replaced or car
 there. Owner entries only: the manager records what the owner (Thomas) decides; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md).
 
+## 2026-12-31: the partition round goes ahead, and E15 is the next report
+
+Owner decision (Thomas, 2026-12-31):
+
+- The tablet round for partitions (P4) goes ahead. The owner prepares the second stick and is present for the run. The reference stick stays as it is. Nothing is erased from here.
+- Patch 0021 is the next report upstream: a disk pulled out while its newest journal flush is written is refused, though the flush before it has the data. The owner sends the letter in a day or two. The finding is already written; the letter is not.
+
 ## 2026-12-31: notes about the agent tool stay out of this repository
 
 Owner decision (Thomas, 2026-12-31): it replaces "Grok writes in its own folder" of the same day. What is true only for the agent tool does not go in this repository. The product rules stay where they are.

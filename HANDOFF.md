@@ -19,15 +19,11 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Partitions, the tablet round (P4), when the owner says so.** P1 to P3 are on `main`. P4 is the owner's second stick: layout 1 (bcachefs beside a Linux partition) should open in the app; layout 2 (the first partition becomes exFAT) should stay with Android. The erase commands are in [plan-partitions](docs/agents/plan-partitions.md); only the owner runs them. Do not run the tablet before that yes.
-
-## Questions to the owner
-
-1. Patch 0021 (a stick pulled out while it is written to) as the next report upstream? Recommended: yes; the owner sees the text and sends it.
-2. Run P4 when you have the second stick and the tablet? Recommended: yes. Nothing starts until you say so.
+**The partition round on the tablet (P4), once the second stick is prepared and the tablet is plugged in.** Approved 2026-12-31. P1 to P3 are on `main`. Layout 1 (bcachefs beside a Linux partition) should open in the app. Layout 2 (the first partition becomes exFAT) should stay with Android. The erase commands are in [plan-partitions](docs/agents/plan-partitions.md); only the owner runs them. The tablet was not attached. Do not erase a stick from here.
 
 ## For the owner: told, no answer needed
 
+- Patch 0021 is the next report upstream (decision 2026-12-31). The finding is already written. No letter is written yet. The owner sends it in a day or two, after a check that it still happens on the newest `testing`.
 - The Java of the app: 1127 lines; no Java library. 45 of the 100 lines allowed for the partitions are left.
 - Inside a folder another app was given, a link to a folder outside it does not open (`SecurityException`), as follows from the decision on links.
 - A move of the upstream pin must redo or drop patch 0010 (G34, android-build.md).
