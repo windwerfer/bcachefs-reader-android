@@ -16,7 +16,10 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**The disk icon and the two faults of `scripts/ui-smoke.sh`.** Both are written, each on its own branch, and neither is on `main`. The icon in Files must be a drawable of this package.
+**Review the disk icon and the two faults of `scripts/ui-smoke.sh`, then a `test/` branch, then `main`.** Both are local only, parent `910f27f`, so they move onto `e38c144` first. Neither is reviewed or pushed. Do not run the tablet.
+
+- Icon: branch `work/icons`, `e9ad080` (white notification icon) and `6fbe4c3` (Files: `R.drawable.disk`, pinned at `0x7f080000`). The provider row and `DiskService` need a review that did not write them.
+- Screen test: branch `work/ui-smoke`, `9a5f5a6`. Lint passed here. The script was not run on the tablet.
 
 After that:
 
