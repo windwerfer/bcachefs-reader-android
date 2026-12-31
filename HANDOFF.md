@@ -8,15 +8,13 @@ History: [devlog](docs/agents/devlog.md).
 - A normal app reads a bcachefs USB stick on the owner's tablet and shows it to other apps, read-only (goals 1 to 5). Its own screens, the
   notifications, the rescue and up to 4 bcachefs partitions on a stick are on `main`, tested on GitHub or in the cloud.
 - The button "Open this stick" is on `main` (a3fa564): reviewed, its four faults cured, all checks passed on GitHub.
-- The shorter text, and that button on a refused stick, are on local `main` (c370fe0, d650ea3): reviewed 2026-12-31, no findings. A press asks Android and does not take the stick. Not on the tablet. Not pushed.
+- The shorter text, and that button on a refused stick, are on `origin/main` (c370fe0, d650ea3, c37f4cc): reviewed 2026-12-31, no findings. A press asks Android and does not take the stick. Not on the tablet. GitHub's checks passed on `test/cards` the same day.
 - On `main` since 2026-12-30 too: the small change for SonarCloud's one finding (python:S5443). Whether its quality gate passes now was not looked at.
 - What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. The debug app of 58ae50c is still on it.
 
 ## The next step
 
-The card commits are on local `main` and not on `origin`. First a branch `test/cards` with them, and GitHub's checks, before `origin/main`.
-
-Then **no question for a card reader whose slots are all empty** (size -1 in Android's disk list). Seen 2026-12-30: the app asks for the empty card reader of the hub.
+**No question for a card reader whose slots are all empty** (size -1 in Android's disk list). Seen 2026-12-30: the app asks for the empty card reader of the hub. A volume state of -1 already counts as Android's (`vold.rs`); the ask still happens.
 
 After that, in this order: 16 KiB pages (G43); the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
