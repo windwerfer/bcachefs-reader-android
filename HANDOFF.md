@@ -14,7 +14,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Review the empty card reader, then accept it.** `fd329fa` covers a reader that is the only disk. `41491b3` (local) covers one that shares the hub, by reading the port's `busnum` and `devnum` under `/sys/bus/usb/devices`. Whether the app may read that on the tablet is not known; if it cannot, the question stays. A volume state of -1 stays Android's.
+**The empty reader on a hub is not accepted.** `fd329fa` (local) covers a reader that is the only disk. `41491b3` (local) reads `busnum` and `devnum` under `/sys/bus/usb/devices`. This app is `untrusted_app` ([seccomp](docs/probes/seccomp.md)), and that domain may not open a sysfs file. A failed read leaves the question. Next, if the owner agrees: one such read on the tablet, no stick opened. If it is refused, `41491b3` comes out.
 
 After that, in this order: 16 KiB pages (G43); the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
@@ -24,6 +24,7 @@ After that: the two messages (ROADMAP, *Now* 2; decision "two messages, for all 
 ## Questions to the owner
 
 1. Patch 0021 (a stick pulled out while it is written to) as the next report upstream? Recommended: yes; the owner sees the text and sends it.
+2. One read on the tablet of the two files `41491b3` uses, the owner present, no stick opened? Recommended: yes. It shows whether that change can work. Nothing else runs.
 
 ## For the owner: told, no answer needed
 
