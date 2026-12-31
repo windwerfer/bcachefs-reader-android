@@ -5,6 +5,11 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2026-12-31: the read that tells an empty reader from a stick comes out
+
+- **It was written and taken out** (`41491b3`, reverted). Before the permission the list has the port and not the device node, and the calls the app already makes do not pair them. Reading `busnum` and `devnum` under `/sys/bus/usb/devices` does. A second look queried this tablet's SELinux policy and it allows the app to read those files. This session did not re-query it.
+- **The code is not worth one question.** With a stick and an empty reader on one hub the app asks twice, and the extra question can be cancelled. `fd329fa` stays: a reader that is the only disk is not asked, and its card is "No card in the card reader". On a hub the question stays.
+
 ## 2026-12-31: an empty card reader is not asked about
 
 - **Size -1 is the disk's size, not a volume state.** It is `DiskInfo.size` in the text the list already gives (`size=-1` on the owner's tablet, devlog tablet-card). A volume state of -1 stays "Android's". The guess of 2026-12-28 that an empty slot is only "a disk without a volume" stays for a slot that holds up another stick: a missing volume alone is still not enough, or a stick Android has no use for would not be asked about.
