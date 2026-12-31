@@ -14,7 +14,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**No question for a card reader whose slots are all empty** (size -1 in Android's disk list). Seen 2026-12-30: the app asks for the empty card reader of the hub. A volume state of -1 already counts as Android's (`vold.rs`); the ask still happens.
+**No question for an empty card reader that shares the hub.** `fd329fa` (local, not accepted) does this when the reader is the only disk. On the same bus as another disk it is still asked, and when Android has one stick open its card has the button. A volume state of -1 stays Android's. Cure that, then a fresh review.
 
 After that, in this order: 16 KiB pages (G43); the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
 
