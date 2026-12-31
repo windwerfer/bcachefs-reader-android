@@ -16,10 +16,10 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Review the disk icon and the two faults of `scripts/ui-smoke.sh`, then a `test/` branch, then `main`.** Both are local only, parent `910f27f`, so they move onto `e38c144` first. Neither is reviewed or pushed. Do not run the tablet.
+**Review the disk icon and the two faults of `scripts/ui-smoke.sh`, then a `test/` branch for each, then `main`.** Both are local only, still based on `910f27f`. After the review, move each onto current `main` (the 16 KiB libraries are there). Neither is reviewed or pushed. Do not run the tablet.
 
-- Icon: branch `work/icons`, `e9ad080` (white notification icon) and `6fbe4c3` (Files: `R.drawable.disk`, pinned at `0x7f080000`). The provider row and `DiskService` need a review that did not write them.
-- Screen test: branch `work/ui-smoke`, `9a5f5a6`. Lint passed here. The script was not run on the tablet.
+- Icon: branch `work/icons` (`/var/tmp/abfs/worktrees/icons`), `e9ad080` (white notification icon) and `6fbe4c3` (Files: `R.drawable.disk`, pinned at `0x7f080000`). No file in common with `main`. The provider row and `DiskService` need a review that did not write them.
+- Screen test: branch `work/ui-smoke` (`/var/tmp/abfs/worktrees/ui-smoke`), `9a5f5a6`. Lint passed here. The script was not run on the tablet. `docs/pitfalls.md` also changed on `main`.
 
 After that:
 
