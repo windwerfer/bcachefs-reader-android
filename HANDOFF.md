@@ -13,10 +13,9 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**What the tablet test of 2026-12-30 found** (devlog tablet-g42 to tablet-card; G42, G43). Most of the list was seen, on Android 17. One fault was cured: behind a hub no stick was found in Android's list (58ae50c); it has
-no review yet. All is on `main`: GitHub's checks passed on 3de60ea, and the owner let it go there before the review. So first: a review of 58ae50c; with it go the small changes the owner decided or that were found:
-the shorter text and the button on the card of a refused stick (decisions 2026-12-30, twice); no question for a card reader whose slots are all empty (size -1 in Android's list); 16 KiB pages (G43);
-the icon of the notification and of our disks in the Files app; the two faults of `scripts/ui-smoke.sh` (G42).
+The hub fix (58ae50c) was reviewed on 2026-12-31: no findings, and it stays. A line that Android breaks, with both pieces kept, yields the stick's port. A tail that is dropped yields the hub's port, and that stick is not taken. The vold tests passed here: 11.
+
+**The small changes from the tablet test**, in this order. (1) The shorter text, and the button on the card of a refused stick (decisions 2026-12-30, twice). (2) No question for a card reader whose slots are all empty (size -1). (3) 16 KiB pages (G43). (4) The icon of the notification and of our disks in the Files app. (5) The two faults of `scripts/ui-smoke.sh` (G42).
 
 After that: the two messages (ROADMAP, *Now* 2; decision "two messages, for all three readers", 2026-12-30). (a) The advice `COPY_FIRST` goes: `tools/ui/src/texts.rs`, `ADVICE` in the tests of
 `tools/app/rust/src/state.rs`. (b) "files may be missing" also if the index of subvolumes or snapshots is damaged: `tools/fs-read/src/damage.rs` and `trust.rs`.
