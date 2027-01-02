@@ -19,11 +19,11 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**P5 is being written** on `work/mixed` (`/var/tmp/abfs/worktrees/mixed`), from `60df80a`. The button "Check this stick for bcachefs partitions", the eject card, taking and giving back. The settings list of known drives is P6 and is not in this build. Do not install and do not run the tablet until the owner asks. Do not erase a stick from here.
+**Cure one race on the mixed-stick check, then review that cure.** `work/mixed` (`/var/tmp/abfs/worktrees/mixed`) is clean at `f1c27e3`, from `60df80a` (it does not contain `fd27a24`). A review of `58747a1`, `38a2891`, `2551755` and `f1c27e3` accepted the other two cures. One fault is left. `look_at_plugged` drops the plug lock around `asked()`. `front(false)` can set `paused` in that gap. The same look then sees an open volume and clears `paused`. `resume` adds nothing. Stay longer than the time left, come back, and the next look hits `now >= until` and stops the check. A later unmount is not asked. Keep a pause set in that gap: that look must not clear `paused` and must not stop the check on the old deadline. Time away still extends the card deadline and `history.check_until()`. A test stops the activity during a look, stays away longer than the time left, comes back while a volume is still open, then sees it unmount, and the stick is still asked. Do not weaken a test. No tablet, no install, no push. After a review with nothing left: rebase onto current `main`, push `test/mixed`, and land only after Build, CI and CodeQL pass. P6 is not in this build.
 
 ## For the owner: told, no answer needed
 
 - Patch 0021 is the next report upstream (decision 2026-12-31). The finding is already written. No letter is written yet. The owner sends it in a day or two, after a check that it still happens on the newest `testing`.
-- The Java of the app: 1127 lines; no Java library. 45 of the 100 lines allowed for the partitions are left.
+- The Java of the app on `main`: 1127 lines; no Java library. 45 of the 100 lines allowed for the partitions are left. The mixed-stick branch added a settings intent and a back call in existing files; count those lines before any further Java.
 - Inside a folder another app was given, a link to a folder outside it does not open (`SecurityException`), as follows from the decision on links.
 - A move of the upstream pin must redo or drop patch 0010 (G34, android-build.md).
