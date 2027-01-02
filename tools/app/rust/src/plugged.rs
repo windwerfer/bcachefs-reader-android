@@ -106,8 +106,11 @@ impl One {
         one
     }
 
-    /// The user came to the app: looked at as a new one, but for what its history keeps.
+    /// The user came to the app: looked at as a new one, but for what its history keeps. The
+    /// checkbox stays: it is this plug-in until the stick is unplugged.
     fn begin_anew(&mut self) {
+        let always = self.always;
+        let mark = self.mark;
         self.history.begin_anew();
         self.reader = Reader::NotKnown;
         (self.asked, self.is_pressed) = (false, false);
@@ -115,9 +118,10 @@ impl One {
         self.told_empty = false;
         self.step = Step::Off;
         self.declined = false;
-        (self.always, self.saw_open, self.checking) = (false, false, false);
-        (self.quiet, self.disk, self.handed, self.mark) = (None, None, false, None);
+        (self.saw_open, self.checking) = (false, false);
+        (self.quiet, self.disk, self.handed) = (None, None, false);
         self.paused = None;
+        (self.always, self.mark) = (always, mark);
     }
 
     fn name(&self) -> String {
@@ -218,8 +222,8 @@ impl One {
             self.step = Step::Button;
             return;
         }
-        if self.step == Step::Off && always::holds(self.mark) {
-            self.always = true;
+        // Not the file. Vendor, product and size do not tell two sticks apart (choices.md, 2027-01-02).
+        if self.step == Step::Off && self.always {
             self.start_eject(now);
             self.history
                 .note("always: waiting until the stick is ejected");
@@ -1451,13 +1455,25 @@ mod tests {
         );
         assert!(test.look(&unmounted, 5 * MINUTE).is_empty(), "too late");
 
-        // "Always" waits for the eject at the next plug-in, without the button.
+        // The checkbox applies until this stick is unplugged, and not to a later plug-in.
+        let (mut test, open) = android_has();
+        test.0.always_for(STICK, true);
+        assert!(matches!(card_of(&test), Card::Button { always: true }));
+        test.0.front(false);
+        test.0.front(true);
+        assert!(test.look(&open, Duration::from_secs(1)).is_empty());
+        assert!(
+            matches!(card_of(&test), Card::Eject { .. }),
+            "until it is unplugged"
+        );
+        test.tell(&[], false, false);
         let id = crate::always::Id {
             vendor: 0x0781,
             product: 0x5581,
             size: 8_000_000_000,
         };
         crate::always::keep(Some(id), true);
+        assert!(crate::always::holds(Some(id)), "the file has it");
         let mut stored = sized(&[("1-1", Some(8_000_000_000), &[OPEN])], &[STICK]);
         if let Word::Disks { marks, .. } = &mut stored {
             marks.push(crate::vold::UsbName {
@@ -1469,8 +1485,12 @@ mod tests {
         let mut test = Test::opened(&[STICK]);
         assert!(test.look(&stored, Duration::from_secs(1)).is_empty());
         assert!(
-            matches!(card_of(&test), Card::Eject { .. }),
-            "no button first"
+            matches!(card_of(&test), Card::Button { always: false }),
+            "a later plug-in is not that stick"
+        );
+        assert!(
+            test.look(&stored, Duration::from_secs(5)).is_empty(),
+            "the file does not take it"
         );
         crate::always::keep(Some(id), false);
     }

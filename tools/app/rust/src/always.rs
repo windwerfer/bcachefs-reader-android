@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! The one choice "Always do this with this stick" (P5). A second small text file beside
-//! [`crate::settings`], read back only to the letter. Vendor, product and size, which Android
-//! gives before the USB permission. The serial is not here: it needs that permission. The list of
-//! known drives, its cap and its other identifiers are the next step.
+//! The checkbox "Always do this with this stick", for the plug-in that is in now. A second small
+//! text file beside [`crate::settings`], read back only to the letter. The file does not by itself
+//! take a later plug-in: vendor, product and size are the same for two sticks of one model.
+//! Telling a stick apart is the next step.
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
@@ -19,7 +19,8 @@ const HEADER: &str = "always 1\n";
 /// The most bytes read of it.
 const READ_MAX: u64 = 4096;
 
-/// What tells a stick apart before the USB permission: the USB vendor and product, and the disk's size.
+/// USB vendor, product and disk size, as Android gives them before the USB permission. Not enough
+/// to tell two sticks apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Id {
     pub vendor: u16,

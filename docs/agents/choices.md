@@ -5,6 +5,11 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2027-01-02: "always" does not follow vendor, product and size
+
+- **The checkbox stays with this plug-in.** "Always do this with this stick" applies until the stick is unplugged. Leaving the app and coming back, with that stick still in, still has it: the eject card, without the button. A later plug-in does not. Two sticks of one model and the same size are not one stick.
+- **`always.txt` is not a match.** The file is still written beside `settings.txt`, and read back only to the letter. It does not by itself start the eject or take a stick. Vendor, product and size are what Android gives before the USB permission, and they are the same for every stick of a model. Telling one stick from another is the known-drive list (plan-partitions 3.4), which is not this step.
+
 ## 2027-01-02: Android's own work does not use the two minutes
 
 - **A check, a format and an eject are not counted.** Plan-partitions 3.5 says the two minutes after the last press do not include Android's own check. The same section's table says being checked, formatted or ejected is wait, and the stick is never taken then. Giving up during those would make a later eject not a yes. The clock runs again when the stick is open, or quiet. Sitting open for the two minutes still puts the button back.
