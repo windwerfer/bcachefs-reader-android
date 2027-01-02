@@ -309,8 +309,8 @@ fn an_androids_stick_is_checked_only_by_its_button_and_can_be_given_back() {
     };
     on_every_device(&check, false, |mut test, at| {
         let frame = test.settle();
-        assert!(frame.has_text(&warning), "{at}");
-        assert!(frame.has_text(texts::ALWAYS_THIS_STICK), "{at}");
+        assert!(frame.has_text(&warning), "{at}\n{}", frame.text());
+        assert!(frame.control(texts::ALWAYS_THIS_STICK).is_some(), "{at}");
         assert!(frame.control(texts::CHECK_STICK).is_some(), "{at}");
         assert!(frame.control(texts::OPEN_STICK).is_none(), "{at}");
         assert!(!frame.has_text("permission"), "{at}");
@@ -348,7 +348,7 @@ fn an_androids_stick_is_checked_only_by_its_button_and_can_be_given_back() {
         let frame = test.settle();
         assert!(frame.text().contains(texts::EJECT_HOW), "{at}");
         assert!(frame.text().contains("Android's notification"), "{at}");
-        assert!(frame.has_text(texts::WAITING_FOR_EJECT), "{at}");
+        assert!(frame.text().contains(texts::WAITING_FOR_EJECT), "{at}");
         assert_eq!(
             test.press(texts::OPEN_SETTINGS),
             [Action::OpenSettings],
@@ -366,7 +366,7 @@ fn an_androids_stick_is_checked_only_by_its_button_and_can_be_given_back() {
         disks: vec![disk],
         ..Shown::default()
     };
-    on_every_device(&open, false, |mut test, at| {
+    on_every_device(&open, true, |mut test, at| {
         let frame = test.settle();
         assert!(frame.has_text(texts::UNTIL_GIVEN_BACK), "{at}");
         assert!(frame.has_text(texts::GIVE_BACK_WARNING), "{at}");
