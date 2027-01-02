@@ -2,6 +2,11 @@
 
 Things that broke, with cause and fix. Add one when something costs a session time; keep each short.
 
+## A look cleared a pause set while it had dropped the lock
+- **Seen:** 2027-01-02, review of the mixed-stick wait. Stop during a look, stay away longer than the time left, come back while a volume is still open: the next look stopped the check, and the later unmount was not asked.
+- **Cause:** `look_at_plugged` drops the plug lock around `asked()`. `front(false)` sets `paused` in that gap. The same look sees an open volume and clears `paused`, so `resume` adds nothing.
+- **Fix:** a pause set in that gap stays set. That look does not clear it and does not stop on the old deadline. Time away still extends both deadlines when the app is in front again.
+
 ## A refused open built a new stick and cleared "always"
 - **Seen:** 2027-01-02, review of the mixed-stick wait. Check the box, start the check, have the open refused, press "Not now" or let the two minutes end, leave the app and open it with the stick still in: the card was the button with the box off.
 - **Cause:** `take` dropped the stick, and `put_back` built a new one with `always` false.

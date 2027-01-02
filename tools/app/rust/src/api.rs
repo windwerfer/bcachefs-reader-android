@@ -955,12 +955,17 @@ pub fn give_back(stick: &str) {
 
 /// As [`look_at_sticks`], for those that the user has not allowed: by Android's name, one that he is to be asked about.
 fn look_at_plugged(ask: Ask<'_>, now: Instant) -> (Option<Duration>, Option<String>) {
-    if !plugged().is_asked_for() {
-        return (None, None);
-    }
+    // The lock is not held across asked(). A pause set in that gap must outlive this look.
+    let paused_before = {
+        let plugged = plugged();
+        if !plugged.is_asked_for() {
+            return (None, None);
+        }
+        plugged.paused_devices()
+    };
     let word = asked(ask);
     let mut plugged = plugged();
-    let answer = plugged.look(&word, now);
+    let answer = plugged.look_keeping(&word, now, Some(&paused_before));
     let mut shown = shown();
     plugged
         .timetables()
@@ -2499,6 +2504,73 @@ mod tests {
                 "{what}: the check goes on"
             );
         }
+        waiting(&[], false);
+    }
+
+    /// Stop during a look, stay away longer than the time left, come back while a volume is open.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_pause_set_during_a_look_still_asks_after_the_volume_unmounts() {
+        let _one = one_at_a_time();
+        let name = "during-look";
+        let device = format!("usb:{name}");
+        plugged_in(name);
+        let word = |volumes: &[i32]| Word::Disks {
+            list: vec![disk(volumes)],
+            attached: Some(vec![name.to_string()]),
+            marks: Vec::new(),
+        };
+        let open = || word(&[2]);
+        let card = || {
+            snapshot()
+                .sticks
+                .into_iter()
+                .find(|stick| stick.device == device)
+                .map(|stick| stick.card)
+        };
+        assert_eq!(
+            look_at_plugged(&open, now()),
+            (None, None),
+            "android has it"
+        );
+        assert!(
+            matches!(card(), Some(crate::stick::Card::Button { .. })),
+            "the check can start"
+        );
+        check_stick(&device, false);
+        assert!(
+            matches!(card(), Some(crate::stick::Card::Eject { .. })),
+            "waiting for the eject"
+        );
+        let stopped = std::cell::Cell::new(false);
+        let stop_during = || {
+            assert!(!stopped.get(), "one ask in this look");
+            stopped.set(true);
+            front(false);
+            word(&[2])
+        };
+        let (again, asked) = look_at_plugged(&stop_during, now());
+        assert!(stopped.get(), "the activity stopped during the look");
+        assert_eq!(asked, None, "a volume is still open");
+        assert!(again.is_some(), "the check goes on");
+        assert!(
+            matches!(card(), Some(crate::stick::Card::Eject { .. })),
+            "the same look did not stop the check"
+        );
+        pass(LOOK_AT_MOST + Duration::from_secs(1));
+        front(true);
+        let (_again, asked) = look_at_plugged(&open, now());
+        assert_eq!(asked, None, "still open on return");
+        assert!(
+            matches!(card(), Some(crate::stick::Card::Eject { .. })),
+            "coming back did not stop the check"
+        );
+        let unmounted = || word(&[0]);
+        let (_again, asked) = look_at_plugged(&unmounted, now());
+        assert_eq!(asked, None, "quiet has not lasted");
+        pass(Duration::from_secs(2));
+        let (_again, asked) = look_at_plugged(&unmounted, now());
+        assert_eq!(asked.as_deref(), Some(name), "the unmount is still asked");
         waiting(&[], false);
     }
 

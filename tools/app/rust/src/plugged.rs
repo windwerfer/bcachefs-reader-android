@@ -129,15 +129,21 @@ impl One {
     }
 
     /// What Android's @word means for it at the time @now: in which time to look again (None: not any more), and
-    /// whether the user is to be asked, if that @may be.
-    fn look(&mut self, word: &Word, now: Instant, may: bool) -> (Option<Duration>, bool) {
+    /// whether the user is to be asked, if that @may be. @keep_pause: as `while_ejected` has it.
+    fn look(
+        &mut self,
+        word: &Word,
+        now: Instant,
+        may: bool,
+        keep_pause: bool,
+    ) -> (Option<Duration>, bool) {
         // Its button stays as long as nothing tells whether it is still there: Android's list can fail once.
         let has_button = self.is_by_button && self.reader == Reader::OneOfSeveral;
         if has_button && attached_in(word).is_none() {
             return (Some(LOOK_SLOWLY), false);
         }
         if matches!(self.step, Step::Eject { .. }) {
-            return self.while_ejected(word, now);
+            return self.while_ejected(word, now, keep_pause);
         }
         let (word, port, is_one_of_several) = seen_for(word, &self.device);
         let verdict = self.history.judge(&word, port.as_deref(), now);
@@ -260,7 +266,14 @@ impl One {
     }
 
     /// Waiting for the eject: in which time to look again, and whether the user is to be asked so it can be taken.
-    fn while_ejected(&mut self, word: &Word, now: Instant) -> (Option<Duration>, bool) {
+    /// @keep_pause: a pause was set while this look did not hold the lock. It stays set, and the deadline
+    /// from before that pause is not a reason to stop (choices.md, 2027-01-02).
+    fn while_ejected(
+        &mut self,
+        word: &Word,
+        now: Instant,
+        keep_pause: bool,
+    ) -> (Option<Duration>, bool) {
         if !matches!(self.step, Step::Eject { .. }) {
             return (None, false);
         }
@@ -268,16 +281,18 @@ impl One {
         self.mark = mark_of(&word, &self.device).or(self.mark);
         let moment = vold::moment(&word, port.as_deref());
         // A check, a format and an eject are Android's, so they are not part of the two minutes.
-        if matches!(moment, Moment::Wait { .. }) {
-            self.pause(now);
-        } else {
-            self.paused = None;
-            let Step::Eject { until } = self.step else {
-                return (None, false);
-            };
-            if now >= until {
-                self.stop_check();
-                return (None, false);
+        if !keep_pause {
+            if matches!(moment, Moment::Wait { .. }) {
+                self.pause(now);
+            } else {
+                self.paused = None;
+                let Step::Eject { until } = self.step else {
+                    return (None, false);
+                };
+                if now >= until {
+                    self.stop_check();
+                    return (None, false);
+                }
             }
         }
         match moment {
@@ -612,8 +627,19 @@ impl Plugged {
     }
 
     /// What Android's @word means for them at the time @now: in which time to look again, and one that the user is to
-    /// be asked about; one at a time.
+    /// be asked about; one at a time. This look held the sticks the whole time.
     pub fn look(&mut self, word: &Word, now: Instant) -> (Option<Duration>, Option<String>) {
+        self.look_keeping(word, now, None)
+    }
+
+    /// As [`Plugged::look`]. @paused_before are the devices already paused when this look dropped the lock
+    /// around the ask. None: there was no such gap.
+    pub(crate) fn look_keeping(
+        &mut self,
+        word: &Word,
+        now: Instant,
+        paused_before: Option<&[String]>,
+    ) -> (Option<Duration>, Option<String>) {
         self.all
             .retain(|one| !one.is_unnamed || !is_gone(word, &one.device));
         if let Some(one) = self.all.iter_mut().find(|one| one.is_pressed) {
@@ -624,13 +650,28 @@ impl Plugged {
         let has_unnamed = self.all.iter().any(|one| one.is_unnamed);
         let (mut again, mut to_ask) = (has_unnamed.then_some(LOOK_SLOWLY), None);
         for one in self.all.iter_mut().filter(|one| !one.history.is_closed()) {
-            let (next, asks) = one.look(word, now, to_ask.is_none());
+            let keep_pause = match paused_before {
+                None => false,
+                Some(names) => {
+                    one.paused.is_some() && !names.iter().any(|name| name == &one.device)
+                }
+            };
+            let (next, asks) = one.look(word, now, to_ask.is_none(), keep_pause);
             again = again.into_iter().chain(next).min();
             if asks {
                 to_ask = Some(one.device.clone());
             }
         }
         (again, to_ask)
+    }
+
+    /// Devices whose two minutes are held still.
+    pub(crate) fn paused_devices(&self) -> Vec<String> {
+        self.all
+            .iter()
+            .filter(|one| one.paused.is_some())
+            .map(|one| one.device.clone())
+            .collect()
     }
 
     /// Those that the screen shows: not one that the user is asked about.
