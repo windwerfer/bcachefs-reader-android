@@ -16,11 +16,11 @@ History: [devlog](docs/agents/devlog.md).
 - The screen test of `scripts/ui-smoke.sh` is on `origin/main` (`1884591`). A missing 16 KB warning is not a failure, and one that stays up still fails. Part d keeps the frame count outside the 256 KiB ring. Reviewed, no findings. Build, CI and CodeQL passed on `test/ui-smoke` after the icon was on `main`; the branch is deleted. Not run on the tablet.
 - The two messages are on `origin/main` (`cf1ae16`). The screen no longer says to copy files first. "Files may be missing" is said for damaged names, inodes, subvolumes or snapshots, and when a folder's list could not be read. Reviewed, the gap page corrected. Build, CI and CodeQL passed on `test/messages`; the branch is deleted. Not on the tablet. SonarCloud runs for this `main` and has not been looked at.
 - What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. The debug app of 58ae50c is still on it.
-- On `work/mixed`, `0eb4418` keeps a pause that `front(false)` sets while `look_at_plugged` has dropped the lock. Four lib tests passed (`/var/tmp/abfs/logs/mixed-pause-race.log`). A review of that commit found nothing in it.
+- The mixed stick is on `test/mixed` at `3d3787d`. A pause set in the unlocked gap stays set, including one that was already set. Six lib tests passed (`/var/tmp/abfs/logs/mixed-pause-again.log`). Two reviews found nothing left. Lint passed here. Build, CI and CodeQL passed on that commit (2027-01-02). Not on the tablet. P6 is not in it.
 
 ## The next step
 
-**Cure a pause that is already set when a look starts, then review that cure.** `work/mixed` is clean at `0eb4418`. `resume` leaves `paused` set, so the next look puts the stick in `paused_before` and `keep_pause` is false. `front(false)` in that gap is cleared when the moment is not Wait, and a long absence then adds nothing. The same clear happens on the look that first sees Android leave Wait: those looks set `paused` while the app is in front. After `front(true)`, `paused` is clear and the time away is already on the deadline, so time in front still counts. A `pause()` during the gap still wins on that look, even if the stick was already paused. Two tests, and do not weaken an old one. No tablet, no install, no push. Then a review. After a review with nothing left: rebase onto current `main`, push `test/mixed`, and land only after Build, CI and CodeQL pass. P6 is not in this build.
+**Bring `test/mixed` up to date with `main` and let Build, CI and CodeQL run again.** They passed on `3d3787d`, then `main` moved, so that commit is not a fast-forward. Merge, do not force-push. Land only the commit those three passed on, then delete the branch. No tablet, no install. P6 is the next piece after this lands.
 
 ## For the owner: told, no answer needed
 
