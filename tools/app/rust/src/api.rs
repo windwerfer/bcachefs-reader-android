@@ -2693,8 +2693,8 @@ mod tests {
         );
         check_stick(&device, false);
         const CHECKING: i32 = 1;
-        let waiting = || word(&[CHECKING]);
-        let (again, asked) = look_at_plugged(&waiting, now());
+        let checking = || word(&[CHECKING]);
+        let (again, asked) = look_at_plugged(&checking, now());
         assert_eq!(asked, None, "android is checking");
         assert!(again.is_some(), "the check goes on");
         assert!(
