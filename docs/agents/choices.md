@@ -5,6 +5,10 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2027-01-02: coming back from Android's settings keeps the eject wait
+
+- **The check stays while the activity is stopped.** "Open Android's settings" starts another activity, so this one stops and starts again. That return used to begin the stick anew and clear the wait: the user came back, the stick was unmounted, and it was not taken. A check that is waiting for the eject stays, and so does the time left of the two minutes. The notification shade leaves the activity in front, so it is not this case.
+
 ## 2027-01-02: "always" does not follow vendor, product and size
 
 - **The checkbox stays with this plug-in.** "Always do this with this stick" applies until the stick is unplugged. Leaving the app and coming back, with that stick still in, still has it: the eject card, without the button. A later plug-in does not. Two sticks of one model and the same size are not one stick.

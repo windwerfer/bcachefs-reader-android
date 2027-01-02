@@ -352,6 +352,14 @@ impl One {
         self.step = Step::Eject { until: now + left };
     }
 
+    /// The two minutes start again from what was left, after the app was stopped.
+    fn resume(&mut self, now: Instant) {
+        let Some(left) = self.paused else {
+            return;
+        };
+        self.step = Step::Eject { until: now + left };
+    }
+
     /// Whether the disks this can be are other ones than last time. The first time is not a change.
     fn note_disk(&mut self, word: &Word, port: Option<&str>) -> bool {
         let Word::Disks { list, .. } = word else {
@@ -432,10 +440,24 @@ impl Plugged {
         }
     }
 
-    /// Whether the app is on the screen; once it comes there, everything begins anew, but that a button was pressed.
+    /// Whether the app is on the screen. Once it comes there, everything begins anew, but a check
+    /// that is waiting for the eject, and that a button was pressed. Android's settings are another
+    /// activity, so this one stops and starts; the notification shade leaves it in front.
     pub fn front(&mut self, in_front: bool) {
+        if !in_front && self.in_front {
+            for one in &mut self.all {
+                if matches!(one.step, Step::Eject { .. }) {
+                    one.pause(one.history.now());
+                }
+            }
+        }
         if in_front && !self.in_front {
             for one in &mut self.all {
+                if matches!(one.step, Step::Eject { .. }) {
+                    // The wait stays, with the time that was left (choices.md, 2027-01-02).
+                    one.resume(one.history.now());
+                    continue;
+                }
                 if one.is_by_button {
                     // Too late for a question that he did not see.
                     one.is_pressed = false;
@@ -1454,6 +1476,23 @@ mod tests {
             "the time ran out"
         );
         assert!(test.look(&unmounted, 5 * MINUTE).is_empty(), "too late");
+
+        // Android's settings stop the activity. Coming back keeps the eject wait.
+        let (mut test, open) = android_has();
+        test.0.check(STICK, false);
+        assert!(test.look(&open, Duration::from_secs(1)).is_empty());
+        test.0.front(false);
+        TIME.set(now() + 3 * MINUTE);
+        test.0.front(true);
+        assert!(
+            matches!(card_of(&test), Card::Eject { .. }),
+            "still waiting"
+        );
+        assert!(
+            test.look(&unmounted, Duration::from_millis(1900))
+                .is_empty()
+        );
+        assert_eq!(test.look(&unmounted, Duration::from_secs(3)), [STICK]);
 
         // The checkbox applies until this stick is unplugged, and not to a later plug-in.
         let (mut test, open) = android_has();
