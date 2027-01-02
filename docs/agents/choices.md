@@ -5,6 +5,11 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2027-01-02: a pause already set still survives the look
+
+- **Coming back clears the pause only after the time away is on the deadline.** `resume` adds that time to the card and to `history.check_until()`, then clears `paused`. The next `pause` measures what is left, so time in front counts. A pause does not outlive `front(true)`.
+- **A pause in the gap still wins when the stick was already paused.** A look that sees Android checking sets the pause while the app stays in front, and coming back used to leave it set, so the next snapshot already lists the stick. `front(false)` in that look's gap was then cleared: a long absence added nothing, and a later unmount was not asked. `pause` counts each time it runs. The look compares that count with the snapshot. A pause that ran in the gap stays set, and that look does not stop on the deadline from before it. A look that does not pause in the gap still clears a pause and stops when the time is up.
+
 ## 2027-01-02: a pause set during a look stays set
 
 - **The look that is already asking does not undo it.** `look_at_plugged` drops the lock while it asks Android. The activity can stop in that gap, and `front(false)` saves the time left. That same look then sees the volume still open. It used to clear the pause, so coming back added nothing and the next look stopped the check on the old deadline: a later unmount was not asked. A pause that appeared in the gap stays set for that look, and that look does not stop on the deadline from before the pause. The time away is still added when the app is in front again, to the card and to `history.check_until()`. Time in front still counts.

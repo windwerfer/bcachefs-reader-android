@@ -3,9 +3,9 @@
 Things that broke, with cause and fix. Add one when something costs a session time; keep each short.
 
 ## A look cleared a pause set while it had dropped the lock
-- **Seen:** 2027-01-02, review of the mixed-stick wait. Stop during a look, stay away longer than the time left, come back while a volume is still open: the next look stopped the check, and the later unmount was not asked.
-- **Cause:** `look_at_plugged` drops the plug lock around `asked()`. `front(false)` sets `paused` in that gap. The same look sees an open volume and clears `paused`, so `resume` adds nothing.
-- **Fix:** a pause set in that gap stays set. That look does not clear it and does not stop on the old deadline. Time away still extends both deadlines when the app is in front again.
+- **Seen:** 2027-01-02, review of the mixed-stick wait. Stop during a look, stay away longer than the time left, come back while a volume is still open: the next look stopped the check, and the later unmount was not asked. The same after that return, on the next look, and after a look that already held the two minutes because Android was checking: the stick was already in the snapshot, the gap's pause was cleared, and a later unmount was not asked.
+- **Cause:** `look_at_plugged` drops the plug lock around `asked()`. `front(false)` sets `paused` in that gap. The same look sees an open volume and clears `paused`, so `resume` adds nothing. `resume` also left `paused` set, and a look that sees Android waiting sets it while the app is in front, so the next snapshot already has the stick and that gap's pause is treated as the old one.
+- **Fix:** `pause` counts, and the look compares the count with the snapshot, so a pause set in the gap stays set even when the stick was already paused. That look does not clear it and does not stop on the old deadline. Coming back adds the time away to both deadlines, then clears the pause, so a later leave measures the time left and time in front counts.
 
 ## A refused open built a new stick and cleared "always"
 - **Seen:** 2027-01-02, review of the mixed-stick wait. Check the box, start the check, have the open refused, press "Not now" or let the two minutes end, leave the app and open it with the stick still in: the card was the button with the box off.

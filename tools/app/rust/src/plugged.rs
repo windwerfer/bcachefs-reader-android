@@ -57,6 +57,9 @@ struct One {
     mark: Option<Id>,
     /// Two minutes still left when Android's check, format or eject began. None: they are running.
     paused: Option<Duration>,
+    /// How many times [`One::pause`] has run. A look compares this with the count from before it
+    /// dropped the lock (choices.md, 2027-01-02).
+    pauses: u64,
 }
 
 /// Where a check of a stick that Android has has got to.
@@ -94,6 +97,7 @@ impl One {
             handed: false,
             mark: None,
             paused: None,
+            pauses: 0,
         }
     }
 
@@ -266,8 +270,9 @@ impl One {
     }
 
     /// Waiting for the eject: in which time to look again, and whether the user is to be asked so it can be taken.
-    /// @keep_pause: a pause was set while this look did not hold the lock. It stays set, and the deadline
-    /// from before that pause is not a reason to stop (choices.md, 2027-01-02).
+    /// @keep_pause: `pause` ran while this look did not hold the lock, told by its count against the
+    /// snapshot. It stays set, and the deadline from before that pause is not a reason to stop
+    /// (choices.md, 2027-01-02).
     fn while_ejected(
         &mut self,
         word: &Word,
@@ -366,15 +371,18 @@ impl One {
             .unwrap_or_else(|| until.saturating_duration_since(now));
         self.paused = Some(left);
         self.move_deadline(now + left);
+        self.pauses = self.pauses.wrapping_add(1);
     }
 
     /// The two minutes start again from what was left, after the app was stopped.
-    /// The time spent away is added to the deadline a refused open restores.
+    /// The time spent away is added to the deadline a refused open restores, and only then is the
+    /// pause cleared, so the next one measures what is left and time in front counts.
     fn resume(&mut self, now: Instant) {
         let Some(left) = self.paused else {
             return;
         };
         self.move_deadline(now + left);
+        self.paused = None;
     }
 
     /// The card and [`History::check_until`] name one instant. @until may be later by time that does not count.
@@ -632,13 +640,13 @@ impl Plugged {
         self.look_keeping(word, now, None)
     }
 
-    /// As [`Plugged::look`]. @paused_before are the devices already paused when this look dropped the lock
-    /// around the ask. None: there was no such gap.
+    /// As [`Plugged::look`]. @paused_before is each device already paused when this look dropped the
+    /// lock, with how many times `pause` had run. None: there was no such gap.
     pub(crate) fn look_keeping(
         &mut self,
         word: &Word,
         now: Instant,
-        paused_before: Option<&[String]>,
+        paused_before: Option<&[(String, u64)]>,
     ) -> (Option<Duration>, Option<String>) {
         self.all
             .retain(|one| !one.is_unnamed || !is_gone(word, &one.device));
@@ -652,8 +660,12 @@ impl Plugged {
         for one in self.all.iter_mut().filter(|one| !one.history.is_closed()) {
             let keep_pause = match paused_before {
                 None => false,
-                Some(names) => {
-                    one.paused.is_some() && !names.iter().any(|name| name == &one.device)
+                Some(before) => {
+                    one.paused.is_some()
+                        && match before.iter().find(|(name, _)| name == &one.device) {
+                            Some((_, seen)) => one.pauses != *seen,
+                            None => true,
+                        }
                 }
             };
             let (next, asks) = one.look(word, now, to_ask.is_none(), keep_pause);
@@ -665,12 +677,12 @@ impl Plugged {
         (again, to_ask)
     }
 
-    /// Devices whose two minutes are held still.
-    pub(crate) fn paused_devices(&self) -> Vec<String> {
+    /// Devices whose two minutes are held, and how many times `pause` has run for each.
+    pub(crate) fn paused_devices(&self) -> Vec<(String, u64)> {
         self.all
             .iter()
             .filter(|one| one.paused.is_some())
-            .map(|one| one.device.clone())
+            .map(|one| (one.device.clone(), one.pauses))
             .collect()
     }
 
