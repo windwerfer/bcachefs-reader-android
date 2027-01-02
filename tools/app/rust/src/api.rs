@@ -2473,6 +2473,13 @@ mod tests {
             matches!(card(), Some(crate::stick::Card::Eject { .. })),
             "the check is waiting"
         );
+        // The open is recorded only once a quiet moment follows it. Until then a quiet
+        // reading of an open volume is still refused, and the assertions below would pass.
+        let unmounted = || word(&[0]);
+        assert!(
+            next_that(asks, &unmounted).is_some(),
+            "the open is recorded before the take"
+        );
         let usb = Fake::exfat();
         let still: [(&str, &[i32]); 3] = [
             ("open", &[2]),
