@@ -5,6 +5,11 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2027-01-02: "always" is stored; the known-drive list waits
+
+- **Only the checkbox of the check.** "Always do this with this stick" is kept in `always.txt` beside `settings.txt`, matched by USB vendor, product and disk size. Those three come from `UsbManager` and Android's disk list before the USB permission. A serial is not used: it needs that permission, and a stick Android has is not asked. A stick that is not the only one, or has no one size, is not stored.
+- **The rest of recognition is P6.** The settings list, the remove button, the cap of 32 and the full match of plan-partitions section 3.4 (serial, volume UUIDs, ignore and default) are not this step. The question "Use bcachefs?" of section 3.5 is that step too: it needs a known drive.
+
 ## 2026-12-31: which damage says that files may be missing
 
 - **The four indexes are one list, `hides_files` in `tools/fs-read/src/damage.rs`.** `trust.rs` asks it when a btree node is in doubt. A failed read of such a node does not set the flag: a folder listed in part still says the phrase, as before. A checksum of a file, or damage in any other btree, does not.

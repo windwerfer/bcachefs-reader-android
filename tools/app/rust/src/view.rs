@@ -334,7 +334,8 @@ fn asks(snapshot: &Snapshot) -> bool {
 /// What Java does for @action, asked for on a screen of @snapshot: its kind, what to tell the user if no
 /// app takes it, and what it is about. None if the app itself did it. The kinds are
 /// - `files`: the root with this id opened in the system's file browser;
-/// - `share`: this text given to an app of the user's choice.
+/// - `share`: this text given to an app of the user's choice;
+/// - `settings`: Android's storage settings. The third text is unused.
 fn for_java(action: Action, snapshot: &Snapshot) -> Option<[String; 3]> {
     match action {
         Action::OpenFiles(root) => {
@@ -356,10 +357,19 @@ fn for_java(action: Action, snapshot: &Snapshot) -> Option<[String; 3]> {
         Action::ShareText(report) => {
             Some(["share".into(), texts::NOT_SHARED.into(), report.to_string()])
         }
+        Action::OpenSettings => Some([
+            "settings".into(),
+            texts::SETTINGS_CLOSED.into(),
+            String::new(),
+        ]),
         Action::Read(_)
         | Action::SetAppearance(_)
         | Action::CheckEveryStick(_)
         | Action::OpenStick(_)
+        | Action::CheckStick { .. }
+        | Action::AlwaysFor { .. }
+        | Action::NotNow(_)
+        | Action::GiveBack(_)
         | Action::StartRescue { .. }
         | Action::RescueAll { .. }
         | Action::EndRescue(_)

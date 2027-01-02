@@ -9,9 +9,13 @@
 
 use std::time::{Duration, Instant};
 
+use crate::always::{self, Id};
 use crate::api::{LOOK_AT_MOST, LOOK_OFTEN, LOOK_SLOWLY, not_touched};
-use crate::stick::{Clock, Known, Reader, Stick};
-use crate::vold::{History, Timetable, Verdict, Word};
+use crate::stick::{Card, Clock, Known, Reader, Stick};
+use crate::vold::{self, History, Moment, Timetable, Verdict, Word};
+
+/// How long a quiet answer must stay the same before a check takes the stick.
+const QUIET: Duration = Duration::from_secs(2);
 
 /// How often Android is asked as long as the answer comes soon ([`Verdict::Soon`]).
 const LOOK_NOW: Duration = Duration::from_millis(500);
@@ -33,6 +37,38 @@ struct One {
     is_unnamed: bool,
     /// The empty reader was noted once: the user is not asked about it.
     told_empty: bool,
+    /// The check of a stick that Android has.
+    step: Step,
+    /// "Not now", or the two minutes ran out: a later eject is not a yes.
+    declined: bool,
+    /// "Always do this with this stick".
+    always: bool,
+    /// A volume was seen open, or being ejected, since the check began.
+    saw_open: bool,
+    /// Android is checking the stick, for the card.
+    checking: bool,
+    /// The quiet answer and since when it has been that.
+    quiet: Option<(String, Instant)>,
+    /// The ids of the disks this check is about. A change starts it over.
+    disk: Option<String>,
+    /// The permission was asked for this check, once.
+    handed: bool,
+    /// Vendor, product and size, when those are known for this device alone.
+    mark: Option<Id>,
+}
+
+/// Where a check of a stick that Android has has got to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Off,
+    /// The button is on the card.
+    Button,
+    /// Waiting for the eject until then.
+    Eject {
+        until: Instant,
+    },
+    /// Never seen open: the card says to plug it in again.
+    Replug,
 }
 
 impl One {
@@ -46,6 +82,15 @@ impl One {
             is_by_button: false,
             is_unnamed: false,
             told_empty: false,
+            step: Step::Off,
+            declined: false,
+            always: false,
+            saw_open: false,
+            checking: false,
+            quiet: None,
+            disk: None,
+            handed: false,
+            mark: None,
         }
     }
 
@@ -65,6 +110,10 @@ impl One {
         (self.asked, self.is_pressed) = (false, false);
         (self.is_by_button, self.is_unnamed) = (false, false);
         self.told_empty = false;
+        self.step = Step::Off;
+        self.declined = false;
+        (self.always, self.saw_open, self.checking) = (false, false, false);
+        (self.quiet, self.disk, self.handed, self.mark) = (None, None, false, None);
     }
 
     fn name(&self) -> String {
@@ -78,6 +127,9 @@ impl One {
         let has_button = self.is_by_button && self.reader == Reader::OneOfSeveral;
         if has_button && attached_in(word).is_none() {
             return (Some(LOOK_SLOWLY), false);
+        }
+        if matches!(self.step, Step::Eject { .. }) {
+            return self.while_ejected(word, now);
         }
         let (word, port, is_one_of_several) = seen_for(word, &self.device);
         let verdict = self.history.judge(&word, port.as_deref(), now);
@@ -129,6 +181,12 @@ impl One {
             self.history.note(not_touched(reader));
         }
         if is_decided {
+            if reader == Reader::Android {
+                self.offer_check(&word, now);
+            }
+            if matches!(self.step, Step::Eject { .. }) {
+                return (Some(LOOK_OFTEN), false);
+            }
             self.history.close();
             self.history.log(&self.name());
             return (None, false);
@@ -144,6 +202,155 @@ impl One {
     /// Whether Android's list is wanted for it.
     fn is_asked_for(&self) -> bool {
         self.is_pressed || self.is_unnamed || !self.history.is_closed()
+    }
+
+    /// Android has this stick. The button, or the eject card when "always" was stored for it.
+    fn offer_check(&mut self, word: &Word, now: Instant) {
+        if self.history.no_medium() {
+            return;
+        }
+        self.mark = mark_of(word, &self.device).or(self.mark);
+        if self.declined {
+            self.step = Step::Button;
+            return;
+        }
+        if self.step == Step::Off && always::holds(self.mark) {
+            self.always = true;
+            self.start_eject(now);
+            self.history
+                .note("always: waiting until the stick is ejected");
+            return;
+        }
+        if self.step == Step::Off {
+            self.step = Step::Button;
+        }
+    }
+
+    fn start_eject(&mut self, now: Instant) {
+        let until = now + LOOK_AT_MOST;
+        if self.history.is_closed() {
+            self.history.again();
+        }
+        self.history.begin_check(until);
+        self.step = Step::Eject { until };
+        (self.saw_open, self.checking, self.handed, self.asked) = (false, false, false, false);
+        (self.quiet, self.disk) = (None, None);
+    }
+
+    /// "Not now", or the two minutes: the card is the button again, and a later eject is not a yes.
+    fn stop_check(&mut self) {
+        self.step = Step::Button;
+        self.declined = true;
+        self.handed = false;
+        self.asked = false;
+        self.checking = false;
+        self.history.end_check();
+        self.history.close();
+        self.history
+            .note("the check stopped: a later eject is not a yes");
+    }
+
+    /// Waiting for the eject: in which time to look again, and whether the user is to be asked so it can be taken.
+    fn while_ejected(&mut self, word: &Word, now: Instant) -> (Option<Duration>, bool) {
+        let Step::Eject { until } = self.step else {
+            return (None, false);
+        };
+        if now >= until {
+            self.stop_check();
+            return (None, false);
+        }
+        let (word, port, _) = seen_for(word, &self.device);
+        self.mark = mark_of(&word, &self.device).or(self.mark);
+        match vold::moment(&word, port.as_deref()) {
+            Moment::Restart => {
+                (self.saw_open, self.checking) = (false, false);
+                (self.quiet, self.disk) = (None, None);
+            }
+            Moment::Open => {
+                self.saw_open = true;
+                self.checking = false;
+                self.quiet = None;
+                self.note_disk(&word, port.as_deref());
+            }
+            Moment::Wait { checking, ejecting } => {
+                self.checking = checking;
+                if ejecting {
+                    self.saw_open = true;
+                }
+                self.quiet = None;
+                self.note_disk(&word, port.as_deref());
+            }
+            Moment::Quiet { cannot_open, sign } => {
+                self.checking = false;
+                if self.note_disk(&word, port.as_deref()) {
+                    self.saw_open = false;
+                    self.quiet = None;
+                }
+                let since = match self.quiet.take() {
+                    Some((before, since)) if before == sign => since,
+                    _ => now,
+                };
+                self.quiet = Some((sign, since));
+                if now.saturating_duration_since(since) >= QUIET {
+                    if self.saw_open || cannot_open {
+                        if !self.handed {
+                            self.handed = true;
+                            self.asked = true;
+                            if self.saw_open {
+                                self.history.see_open();
+                            }
+                            self.history
+                                .note("ejected: the user is asked, then it is taken");
+                            return (Some(LOOK_OFTEN), true);
+                        }
+                    } else {
+                        self.step = Step::Replug;
+                        self.declined = true;
+                        self.handed = false;
+                        self.asked = false;
+                        self.history.end_check();
+                        self.history.close();
+                        self.history
+                            .note("unmounted, and never seen open: not taken");
+                        return (None, false);
+                    }
+                }
+            }
+            Moment::Unsure => self.checking = false,
+        }
+        (Some(LOOK_OFTEN), false)
+    }
+
+    /// Whether the disks this can be are other ones than last time. The first time is not a change.
+    fn note_disk(&mut self, word: &Word, port: Option<&str>) -> bool {
+        let Word::Disks { list, .. } = word else {
+            return false;
+        };
+        let is_other = |disk: &vold::Disk| {
+            port.is_some() && disk.port.is_some() && disk.port.as_deref() != port
+        };
+        let ids = list
+            .iter()
+            .filter(|disk| !is_other(disk))
+            .map(|disk| disk.id.as_str())
+            .collect::<Vec<_>>()
+            .join("+");
+        let changed = self.disk.as_deref().is_some_and(|before| before != ids);
+        self.disk = Some(ids);
+        changed
+    }
+
+    fn shown_card(&self) -> Card {
+        match self.step {
+            Step::Button if self.reader == Reader::Android => Card::Button {
+                always: self.always,
+            },
+            Step::Eject { .. } => Card::Eject {
+                checking: self.checking,
+            },
+            Step::Replug => Card::Replug,
+            Step::Off | Step::Button => Card::Plain,
+        }
     }
 }
 
@@ -210,6 +417,77 @@ impl Plugged {
         self.in_front = in_front;
     }
 
+    /// The user pressed "Check this stick" on @device. @always is the checkbox. The eject card follows;
+    /// nothing is asked of Android until the stick is ejected.
+    pub fn check(&mut self, device: &str, always: bool) {
+        let Some(one) = self.all.iter_mut().find(|one| {
+            one.device == device
+                && one.reader == Reader::Android
+                && matches!(one.step, Step::Button)
+        }) else {
+            return;
+        };
+        one.always = always;
+        always::keep(one.mark, always);
+        let now = one.history.now();
+        one.declined = false;
+        one.start_eject(now);
+        one.history.note("the user asked to check it");
+    }
+
+    /// The checkbox on that card, without starting the check.
+    pub fn always_for(&mut self, device: &str, on: bool) {
+        let Some(one) = self.all.iter_mut().find(|one| one.device == device) else {
+            return;
+        };
+        one.always = on;
+        if let Step::Button = one.step {
+            always::keep(one.mark, on);
+        }
+    }
+
+    /// "Not now" on the eject card.
+    pub fn not_now(&mut self, device: &str) {
+        let Some(one) = self.all.iter_mut().find(|one| one.device == device) else {
+            return;
+        };
+        if matches!(one.step, Step::Eject { .. }) {
+            one.stop_check();
+        }
+    }
+
+    /// The USB permission for a check was refused: the button is back, and a later eject is not a yes.
+    pub fn stop_if_check(&mut self, device: &str) -> bool {
+        let Some(one) = self
+            .all
+            .iter_mut()
+            .find(|one| one.device == device && one.handed)
+        else {
+            return false;
+        };
+        one.stop_check();
+        true
+    }
+
+    /// @device was not taken: Android was not done, so the eject card continues.
+    pub fn put_back(&mut self, device: &str, history: History) {
+        let until = history
+            .check_until()
+            .unwrap_or_else(|| history.now() + LOOK_AT_MOST);
+        let saw = history.saw_open();
+        let clock = history.clock();
+        let mut one = One::new(device, clock);
+        one.history = history;
+        one.reader = Reader::Android;
+        one.step = Step::Eject { until };
+        one.saw_open = saw;
+        if let Some(at) = self.all.iter().position(|one| one.device == device) {
+            self.all[at] = one;
+        } else {
+            self.all.push(one);
+        }
+    }
+
     /// The user pressed the button of @device: he is to be asked, once, if it still has that button.
     pub fn press(&mut self, device: &str) {
         let mut all = self.all.iter_mut();
@@ -267,14 +545,19 @@ impl Plugged {
         let shown = self.all.iter().filter(|one| !one.asked);
         shown.map(|one| {
             let device = one.name();
+            let card = one.shown_card();
             if one.history.no_medium() {
                 Stick {
                     device,
                     known: Known::Empty,
                     reader: one.reader,
+                    card,
                 }
             } else {
-                Stick::left(&device, one.reader)
+                Stick {
+                    card,
+                    ..Stick::left(&device, one.reader)
+                }
             }
         })
     }
@@ -324,6 +607,7 @@ fn seen_for(word: &Word, device: &str) -> (Word, Option<String>, bool) {
     let Word::Disks {
         list,
         attached: Some(attached),
+        marks,
     } = word
     else {
         return (word.clone(), None, false);
@@ -344,7 +628,45 @@ fn seen_for(word: &Word, device: &str) -> (Word, Option<String>, bool) {
     let port = first.filter(|_| is_only);
     let is_one_of_several = is_by_bus && attached.len() > 1;
     let attached = Some(attached);
-    (Word::Disks { list, attached }, port, is_one_of_several)
+    let marks = marks.clone();
+    (
+        Word::Disks {
+            list,
+            attached,
+            marks,
+        },
+        port,
+        is_one_of_several,
+    )
+}
+
+/// Vendor, product and size of @device, only when it is the only one there and the size is one number.
+/// Anything else is not stored: a guess would put "always" on the wrong stick.
+fn mark_of(word: &Word, device: &str) -> Option<Id> {
+    let (word, port, _) = seen_for(word, device);
+    if port.is_none() {
+        return None;
+    }
+    let Word::Disks { list, marks, .. } = word else {
+        return None;
+    };
+    let sizes: Vec<u64> = list
+        .iter()
+        .filter_map(|disk| match disk.size {
+            Some(size) if size > 0 => u64::try_from(size).ok(),
+            _ => None,
+        })
+        .collect();
+    if sizes.len() != 1 {
+        return None;
+    }
+    let size = sizes[0];
+    let mark = marks.into_iter().find(|mark| mark.name == device)?;
+    Some(Id {
+        vendor: mark.vendor,
+        product: mark.product,
+        size,
+    })
 }
 
 #[cfg(test)]
@@ -380,6 +702,7 @@ mod tests {
         Word::Disks {
             list: disks.iter().map(disk).collect(),
             attached: Some(names(attached)),
+            marks: Vec::new(),
         }
     }
 
@@ -862,9 +1185,10 @@ mod tests {
     #[test]
     fn a_refused_one_keeps_its_button_while_androids_list_fails() {
         let no_devices = match one_open() {
-            Word::Disks { list, .. } => Word::Disks {
+            Word::Disks { list, marks, .. } => Word::Disks {
                 list,
                 attached: None,
+                marks,
             },
             other => other,
         };
@@ -942,6 +1266,7 @@ mod tests {
         Word::Disks {
             list,
             attached: Some(names(attached)),
+            marks: Vec::new(),
         }
     }
 
@@ -1013,5 +1338,113 @@ mod tests {
         assert_eq!(plugged.offer(true), Some(true));
         assert_eq!(plugged.offer(true), None);
         assert_eq!(plugged.offer(false), Some(false));
+    }
+
+    fn card_of(test: &Test) -> Card {
+        test.0.sticks().next().expect("a card").card
+    }
+
+    fn text_of(test: &Test) -> String {
+        test.0.sticks().next().expect("a card").text()
+    }
+
+    /// Android has the stick: the button is there, and nobody is asked.
+    fn android_has() -> (Test, Word) {
+        let open = word(&[("1-1", &[OPEN])], &[STICK]);
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&open, MINUTE).is_empty(), "not asked");
+        (test, open)
+    }
+
+    #[test]
+    fn a_stick_android_is_using_is_not_asked_and_a_check_waits_for_the_eject() {
+        use abfs_ui::texts;
+        let (mut test, open) = android_has();
+        let stick = test.0.sticks().next().expect("the card");
+        assert_eq!(stick.reader, Reader::Android);
+        assert!(!stick.has_button(), "no permission question");
+        assert_eq!(stick.card, Card::Button { always: false });
+        assert!(stick.text().contains(texts::CHECK_WARNING));
+        assert!(!stick.text().contains("permission"));
+        test.0.check(STICK, false);
+        assert!(test.look(&open, MINUTE).is_empty(), "still Android's");
+        assert!(matches!(card_of(&test), Card::Eject { .. }));
+        let waiting = text_of(&test);
+        assert!(waiting.contains("Android's notification"), "{waiting}");
+        assert!(waiting.contains(texts::WAITING_FOR_EJECT), "{waiting}");
+
+        let checking = word(&[("1-1", &[CHECKED])], &[STICK]);
+        assert!(test.look(&checking, MINUTE).is_empty(), "checking");
+        assert!(text_of(&test).contains(texts::STILL_CHECKING));
+        let formatting = word(&[("1-1", &[4])], &[STICK]);
+        assert!(test.look(&formatting, MINUTE).is_empty(), "formatting");
+        let ejecting = word(&[("1-1", &[5])], &[STICK]);
+        assert!(test.look(&ejecting, MINUTE).is_empty(), "ejecting");
+
+        let unmounted = word(&[("1-1", &[0])], &[STICK]);
+        assert!(
+            test.look(&unmounted, Duration::from_millis(1900))
+                .is_empty()
+        );
+        assert_eq!(test.look(&unmounted, Duration::from_secs(3)), [STICK]);
+        assert!(test.look(&unmounted, MINUTE).is_empty(), "asked once");
+
+        // Cannot be opened is enough, without an open volume.
+        let (mut test, _) = android_has();
+        test.0.check(STICK, false);
+        let cannot = word(&[("1-1", &[NOT_FOR_ANDROID])], &[STICK]);
+        assert_eq!(test.look(&cannot, Duration::from_secs(3)), [STICK]);
+
+        // Unmounted, and never seen open during the check: not taken.
+        let (mut test, _) = android_has();
+        test.0.check(STICK, true);
+        let only_unmounted = word(&[("1-1", &[0])], &[STICK]);
+        assert!(
+            test.look(&only_unmounted, Duration::from_secs(5))
+                .is_empty()
+        );
+        assert_eq!(card_of(&test), Card::Replug);
+        assert_eq!(text_of(&test), texts::RECHECK);
+
+        // Not now, and the two minutes: a later eject is not a yes.
+        let (mut test, _) = android_has();
+        test.0.check(STICK, false);
+        test.0.not_now(STICK);
+        assert!(test.look(&unmounted, 5 * MINUTE).is_empty(), "not now");
+        assert!(matches!(card_of(&test), Card::Button { .. }));
+        let (mut test, open) = android_has();
+        test.0.check(STICK, false);
+        assert!(
+            test.look(&open, LOOK_AT_MOST + Duration::from_secs(1))
+                .is_empty()
+        );
+        assert!(
+            matches!(card_of(&test), Card::Button { .. }),
+            "the time ran out"
+        );
+        assert!(test.look(&unmounted, 5 * MINUTE).is_empty(), "too late");
+
+        // "Always" waits for the eject at the next plug-in, without the button.
+        let id = crate::always::Id {
+            vendor: 0x0781,
+            product: 0x5581,
+            size: 8_000_000_000,
+        };
+        crate::always::keep(Some(id), true);
+        let mut stored = sized(&[("1-1", Some(8_000_000_000), &[OPEN])], &[STICK]);
+        if let Word::Disks { marks, .. } = &mut stored {
+            marks.push(crate::vold::UsbName {
+                name: STICK.into(),
+                vendor: id.vendor,
+                product: id.product,
+            });
+        }
+        let mut test = Test::opened(&[STICK]);
+        assert!(test.look(&stored, Duration::from_secs(1)).is_empty());
+        assert!(
+            matches!(card_of(&test), Card::Eject { .. }),
+            "no button first"
+        );
+        crate::always::keep(Some(id), false);
     }
 }

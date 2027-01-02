@@ -26,7 +26,8 @@ public final class DiskService extends Service {
      * Waits until a notification is to be shown, changed or removed: {id, the name of its channel,
      * title, text, then for each button its name and the root it opens}, or {id} if it goes. Null:
      * never again. {"open", name}: a device that was left to Android is to be opened now. {"ask",
-     * name}: the user is to be asked for it. {"offer", "on" or "off"}: see {@link #offer}.
+     * name}: the user is to be asked for it. {"back", name}: its connection is closed, as on an
+     * unplug. {"offer", "on" or "off"}: see {@link #offer}.
      */
     private static native String[] notice();
 
@@ -73,6 +74,7 @@ public final class DiskService extends Service {
                     switch (now[0]) {
                         case "open" -> UsbVolumes.openLeft(app, about);
                         case "ask" -> app.getMainExecutor().execute(() -> UsbVolumes.ask(app, about));
+                        case "back" -> UsbVolumes.detached(app, about);
                         case "offer" -> offer(app, "on".equals(about));
                         default -> show(app, manager, now);
                     }

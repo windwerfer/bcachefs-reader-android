@@ -9,7 +9,7 @@ use abfs_app::partitions::Remark;
 use abfs_app::rescue::{Offer, Rescue};
 use abfs_app::screen::Screen;
 use abfs_app::state::{Access, Disk, DiskState, Failure, Snapshot};
-use abfs_app::stick::{Known, Reader, Stick};
+use abfs_app::stick::{Card, Known, Reader, Stick};
 use abfs_fs_read::{Cause, Doubt, DoubtKind, SubvolInum};
 use abfs_ui::egui::{Context, RawInput, Theme, vec2};
 use abfs_ui::{Action, PAGE, Warning, texts};
@@ -296,6 +296,7 @@ fn a_stick_that_is_not_ours_is_on_the_screen_and_in_the_text() {
             device: "usb:\n3".into(),
             known: Known::NotTouched,
             reader: Reader::Perhaps,
+            card: Default::default(),
         }],
         ..Snapshot::default()
     };
@@ -311,6 +312,81 @@ fn a_stick_that_is_not_ours_is_on_the_screen_and_in_the_text() {
         assert!(frame.has_text(text), "{text}: {}", frame.text());
     }
     assert!(!frame.has_text(texts::LAST_FAILURE), "{}", frame.text());
+}
+
+#[test]
+fn a_stick_android_has_is_checked_only_from_its_card_and_can_be_given_back() {
+    let mut asked = Test::new(Snapshot {
+        sticks: vec![Stick {
+            device: "usb:mixed".into(),
+            known: Known::NotTouched,
+            reader: Reader::Android,
+            card: Card::Button { always: false },
+        }],
+        ..Snapshot::default()
+    });
+    let frame = asked.settle();
+    assert!(frame.has_text(texts::CHECK_STICK), "{}", frame.text());
+    assert!(
+        frame.text().contains(texts::CHECK_WARNING),
+        "{}",
+        frame.text()
+    );
+    assert!(!frame.has_text(texts::OPEN_STICK), "{}", frame.text());
+    assert_eq!(
+        asked.press(texts::CHECK_STICK),
+        [Action::CheckStick {
+            device: "usb:mixed".into(),
+            always: false,
+        }]
+    );
+
+    let left = Test::new(Snapshot {
+        sticks: vec![Stick {
+            device: "usb:left".into(),
+            known: Known::NotTouched,
+            reader: Reader::Android,
+            card: Card::Plain,
+        }],
+        ..Snapshot::default()
+    })
+    .settle();
+    assert!(left.has_text(texts::STICK_LEFT), "{}", left.text());
+    assert!(!left.has_text(texts::CHECK_STICK), "{}", left.text());
+    assert!(!left.has_text(texts::OPEN_STICK), "{}", left.text());
+
+    let mut eject = Test::new(Snapshot {
+        sticks: vec![Stick {
+            device: "usb:eject".into(),
+            known: Known::NotTouched,
+            reader: Reader::Android,
+            card: Card::Eject { checking: false },
+        }],
+        ..Snapshot::default()
+    });
+    let frame = eject.settle();
+    assert!(frame.text().contains(texts::EJECT_HOW), "{}", frame.text());
+    assert!(
+        frame.text().contains("Android's notification"),
+        "{}",
+        frame.text()
+    );
+    assert_eq!(eject.press(texts::OPEN_SETTINGS), [Action::OpenSettings]);
+
+    let mut open = disk(Access::Open, DiskState::NoDamageRecorded);
+    open.device = "usb:found".into();
+    let mut taken = Test::new(Snapshot {
+        disks: vec![open],
+        give_back: vec!["usb:found".into()],
+        ..Snapshot::default()
+    });
+    let frame = taken.settle();
+    assert!(frame.has_text(texts::GIVE_BACK), "{}", frame.text());
+    assert!(frame.has_text(texts::UNTIL_GIVEN_BACK), "{}", frame.text());
+    assert_eq!(
+        taken.press(texts::GIVE_BACK),
+        [Action::GiveBack("usb:found".into())]
+    );
 }
 
 #[test]

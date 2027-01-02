@@ -96,12 +96,28 @@ pub enum Known {
     Found(Found),
 }
 
+/// What a check of a stick that Android has says on its card. [`Card::Plain`] is every other stick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Card {
+    #[default]
+    Plain,
+    /// The button, and whether "Always do this with this stick" is on.
+    Button { always: bool },
+    /// Waiting for the user to eject it. @checking: Android is still checking the stick.
+    Eject { checking: bool },
+    /// It was unmounted without ever being seen open.
+    Replug,
+    /// Given back after a check that found no bcachefs. @driver: one took it.
+    Returned { driver: bool },
+}
+
 /// A USB disk that is not ours, as long as it is plugged in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stick {
     pub device: String,
     pub known: Known,
     pub reader: Reader,
+    pub card: Card,
 }
 
 impl Stick {
@@ -111,6 +127,7 @@ impl Stick {
             device: device.into(),
             known: Known::NotTouched,
             reader,
+            card: Card::Plain,
         }
     }
 
@@ -120,6 +137,7 @@ impl Stick {
             device: device.into(),
             known,
             reader: Reader::NotKnown,
+            card: Card::Plain,
         }
     }
 
@@ -129,6 +147,11 @@ impl Stick {
     }
 
     pub fn title(&self) -> &'static str {
+        match self.card {
+            Card::Eject { .. } => return texts::EJECT_FIRST,
+            Card::Returned { .. } => return texts::STICK_GIVEN_BACK,
+            Card::Button { .. } | Card::Replug | Card::Plain => {}
+        }
         match self.reader {
             Reader::Android | Reader::Perhaps => texts::STICK_LEFT,
             _ if self.known == Known::Empty => texts::STICK_EMPTY,
@@ -142,6 +165,23 @@ impl Stick {
     }
 
     pub fn text(&self) -> String {
+        match self.card {
+            Card::Button { .. } => {
+                return format!("{} {}", texts::STICK_ANDROIDS, texts::CHECK_WARNING);
+            }
+            Card::Eject { checking } => {
+                let waits = if checking {
+                    texts::STILL_CHECKING
+                } else {
+                    texts::WAITING_FOR_EJECT
+                };
+                return format!("{} {waits}", texts::EJECT_HOW);
+            }
+            Card::Replug => return texts::RECHECK.into(),
+            Card::Returned { driver: true } => return texts::NO_BCACHEFS.into(),
+            Card::Returned { driver: false } => return texts::NO_BCACHEFS_UNPLUG.into(),
+            Card::Plain => {}
+        }
         let is_held = matches!(&self.known, Known::Found(found) if found.is_held_for_android());
         let (what, has_bcachefs) = match &self.known {
             Known::NotTouched => {

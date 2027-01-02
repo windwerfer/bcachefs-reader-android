@@ -796,9 +796,21 @@ fn java_gets_what_it_needs_for_each_action() {
         Action::SetAppearance(abfs_ui::egui::ThemePreference::Dark),
         Action::CheckEveryStick(true),
         Action::OpenStick("usb:1".into()),
+        Action::CheckStick {
+            device: "usb:1".into(),
+            always: false,
+        },
+        Action::AlwaysFor {
+            device: "usb:1".into(),
+            on: true,
+        },
+        Action::NotNow("usb:1".into()),
+        Action::GiveBack("usb:1".into()),
     ] {
         assert_eq!(for_java(own, &snapshot), None);
     }
+    let settings = for_java(Action::OpenSettings, &snapshot).expect("for Java");
+    assert_eq!(settings, ["settings", texts::SETTINGS_CLOSED, ""]);
 }
 
 #[test]

@@ -67,6 +67,7 @@ static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot {
     rescues: Vec::new(),
     timetables: Vec::new(),
     tables: Vec::new(),
+    give_back: Vec::new(),
 });
 
 fn notices() -> MutexGuard<'static, Notices> {
@@ -383,6 +384,19 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
             follow(usb, stick, port, history);
             return Err(e);
         }
+        Err(Left::Later) => {
+            decided(&name, &mut history, "not taken yet");
+            plugged().put_back(device, history);
+            return Err(at(Kind::Refused, &"Android is not done with the stick"));
+        }
+        Err(Left::Replug) => {
+            decided(&name, &mut history, "not taken");
+            let mut stick = Stick::left(&name, Reader::Android);
+            stick.card = crate::stick::Card::Replug;
+            let e = at(Kind::Refused, &stick.text());
+            follow(usb, stick, port, history);
+            return Err(e);
+        }
     };
     forget(&name);
     if taken.is_ok() {
@@ -412,15 +426,22 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
             if opened.is_err() && usb.is_gone_within(Duration::ZERO) {
                 is_no_longer_ours(device);
             }
+            if history.is_check() && opened.is_ok() {
+                remember(device, usb);
+            }
             return opened;
         }
     };
     // Dropped with the refusal, the disk is claimed no more.
     is_no_longer_ours(device);
-    let (priority, back) = match usb.give_back() {
-        Ok(true) => (Priority::Info, "given back to the system".to_string()),
-        Ok(false) => (Priority::Warn, "given back, but no driver took it".into()),
-        Err(e) => (Priority::Warn, e.to_string()),
+    let (priority, back, driver) = match usb.give_back() {
+        Ok(true) => (Priority::Info, "given back to the system".to_string(), true),
+        Ok(false) => (
+            Priority::Warn,
+            "given back, but no driver took it".into(),
+            false,
+        ),
+        Err(e) => (Priority::Warn, e.to_string(), false),
     };
     decided(&name, &mut history, &format!("no bcachefs seen: {back}"));
     history.given_back();
@@ -430,7 +451,10 @@ fn open_usb_beside(ask: Ask<'_>, usb: impl Device, device: &str) -> Result<Strin
         Holds::Nothing => Known::Empty,
         Holds::NotKnown | Holds::Bcachefs => Known::Unread(error.unnamed().to_string()),
     };
-    let stick = Stick::looked_at(&name, known);
+    let mut stick = Stick::looked_at(&name, known);
+    if history.is_check() {
+        stick.card = crate::stick::Card::Returned { driver };
+    }
     log(priority, &format!("{name}: {}; {back}", stick.text()));
     follow(usb, stick, port, history);
     Err(error)
@@ -470,6 +494,81 @@ fn ours() -> MutexGuard<'static, Vec<String>> {
 
 fn is_no_longer_ours(device: &str) {
     ours().retain(|name| name != device);
+    // A mixed stick that was unplugged: the driver is not bound again, the device is gone.
+    take_held(device);
+}
+
+/// A device kept so a check that found bcachefs can be given back.
+trait HandBack: Send {
+    fn give_back(&self) -> std::result::Result<bool, abfs_block_source::usb::usbfs::OpenError>;
+}
+
+struct Held<T>(T);
+
+impl<T: Device> HandBack for Held<T> {
+    fn give_back(&self) -> std::result::Result<bool, abfs_block_source::usb::usbfs::OpenError> {
+        Device::give_back(&self.0)
+    }
+}
+
+fn held() -> MutexGuard<'static, Vec<(String, Box<dyn HandBack>)>> {
+    static HELD: Mutex<Vec<(String, Box<dyn HandBack>)>> = Mutex::new(Vec::new());
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn mixed() -> MutexGuard<'static, Vec<String>> {
+    static MIXED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    MIXED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn remember(device: &str, usb: impl Device) {
+    held().push((device.to_string(), Box::new(Held(usb))));
+    let mut mixed = mixed();
+    if !mixed.iter().any(|name| name == device) {
+        mixed.push(device.to_string());
+    }
+}
+
+fn take_held(device: &str) -> Option<Box<dyn HandBack>> {
+    mixed().retain(|name| name != device);
+    let mut held = held();
+    let at = held.iter().position(|(name, _)| name == device)?;
+    Some(held.remove(at).1)
+}
+
+/// Whether the open disk @device was taken from Android by a check, so the screen can give it back.
+pub(crate) fn hands_back(device: &str) -> bool {
+    let name = device.strip_prefix("usb:").unwrap_or(device);
+    mixed().iter().any(|one| one == name || one == device)
+}
+
+fn queued_back() -> MutexGuard<'static, Vec<String>> {
+    static BACK: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    BACK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Closes what was opened of @device, releases the interface and binds the kernel's driver again.
+fn finish_give_back(device: &str) {
+    let usb = take_held(device);
+    let name = format!("usb:{device}");
+    let roots: Vec<String> = snapshot()
+        .disks
+        .iter()
+        .filter(|disk| disk.device == name || disk.device == device)
+        .map(|disk| disk.root_id.clone())
+        .collect();
+    for root in roots {
+        if let Err(e) = close(root) {
+            log(Priority::Warn, &format!("{name}: {e}"));
+        }
+    }
+    if let Some(usb) = usb {
+        match usb.give_back() {
+            Ok(true) => log(Priority::Info, &format!("{name}: given back to Android")),
+            Ok(false) => log(Priority::Warn, &format!("{name}: no driver took it")),
+            Err(e) => log(Priority::Warn, &format!("{name}: {e}")),
+        }
+    }
 }
 
 /// The device of the one of @disks with the root @root_id is closed, as Java does when it was unplugged.
@@ -500,6 +599,40 @@ fn asked(ask: Ask<'_>) -> Word {
 enum Left {
     To(Reader),
     Unplugged,
+    /// A check is waiting: Android is not done, or the driver does not have it yet.
+    Later,
+    /// A check saw the stick unmounted without ever seeing it open, or with no driver.
+    Replug,
+}
+
+/// A check takes the disk only when the kernel's driver still has it and Android has released every volume.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn check_bound(
+    ask: Ask<'_>,
+    bound: abfs_block_source::usb::usbfs::Bound,
+    port: Option<&str>,
+    history: &mut History,
+) -> std::result::Result<(abfs_block_source::usb::usbfs::Bound, bool), Left> {
+    use crate::vold::{self, Moment};
+    use abfs_block_source::usb::usbfs::Bound;
+
+    match bound {
+        Bound::Program => Err(Left::To(Reader::App)),
+        Bound::Nobody => {
+            history.note("not taken: the kernel's driver does not have it");
+            Err(Left::Replug)
+        }
+        Bound::Kernel => match vold::moment(&asked(ask), port) {
+            Moment::Quiet { cannot_open, .. } if history.saw_open() || cannot_open => {
+                history.note("Android has released it");
+                Ok((bound, true))
+            }
+            _ => {
+                history.note("not taken: Android is not done with it");
+                Err(Left::Later)
+            }
+        },
+    }
 }
 
 /// Whether the disk of @usb is free to be taken; if so, who has had it until now, the kernel's driver or nobody, and
@@ -517,6 +650,9 @@ fn for_whom(
     loop {
         // An error is told by the open.
         let bound = usb.bound().unwrap_or(Bound::Kernel);
+        if history.is_check() {
+            return check_bound(ask, bound, port, history);
+        }
         match bound {
             Bound::Program => return Err(Left::To(Reader::App)),
             // Android reads a disk through the kernel's driver, and another app through usbfs. Our app leaves a disk
@@ -792,6 +928,36 @@ pub fn ask_for(stick: &str) {
     }
 }
 
+/// The user pressed "Check this stick". @always is the checkbox. The eject card follows.
+pub fn check_stick(stick: &str, always: bool) {
+    if let Some(device) = stick.strip_prefix("usb:") {
+        plugged().check(device, always);
+        NOTICES_NEWS.tell();
+    }
+}
+
+/// The checkbox, without starting the check.
+pub fn always_for(stick: &str, on: bool) {
+    if let Some(device) = stick.strip_prefix("usb:") {
+        plugged().always_for(device, on);
+    }
+}
+
+/// "Not now" on the eject card.
+pub fn not_now(stick: &str) {
+    if let Some(device) = stick.strip_prefix("usb:") {
+        plugged().not_now(device);
+        NOTICES_NEWS.tell();
+    }
+}
+
+/// "Give back to Android". The notices thread closes the filesystems and binds the driver; the screen does not.
+pub fn give_back(stick: &str) {
+    let device = stick.strip_prefix("usb:").unwrap_or(stick);
+    queued_back().push(device.to_string());
+    NOTICES_NEWS.tell();
+}
+
 /// As [`look_at_sticks`], for those that the user has not allowed: by Android's name, one that he is to be asked about.
 fn look_at_plugged(ask: Ask<'_>, now: Instant) -> (Option<Duration>, Option<String>) {
     if !plugged().is_asked_for() {
@@ -847,7 +1013,7 @@ pub fn not_opened(device: &str, allowed: bool) {
     let name = format!("usb:{device}");
     let e = AppError::new(Kind::Refused, not_opened_text(&name, allowed));
     e.log();
-    if !allowed && plugged().is_by_button(device) {
+    if !allowed && (plugged().is_by_button(device) || plugged().stop_if_check(device)) {
         // Its card is still there, with the button.
         return;
     }
@@ -969,7 +1135,7 @@ pub fn wait_for_notice(limit: Option<Duration>) -> Option<Notice> {
     loop {
         match wait_for_next(limit, &vold::mounted)? {
             Next::Notice(notice) => return Some(notice),
-            Next::Open(_) | Next::Ask(_) | Next::Offer(_) => {}
+            Next::Open(_) | Next::Ask(_) | Next::Offer(_) | Next::Back(_) => {}
         }
     }
 }
@@ -997,6 +1163,10 @@ fn next_by(
     sleep(rest);
     let mut quiet = clock();
     loop {
+        if let Some(device) = queued_back().pop() {
+            finish_give_back(&device);
+            return Some(Next::Back(device));
+        }
         let offer = plugged().offer(settings::now().0.every_stick);
         if let Some(offer) = offer {
             return Some(Next::Offer(offer));
@@ -1097,6 +1267,7 @@ pub fn check_mode(mode: &str) -> Result<()> {
 /// first file is opened. Waits for no engine call.
 pub fn start(dir: &Path) {
     settings::start(dir);
+    always::start(dir);
 }
 
 /// The appearance of the screens, kept with the settings.
@@ -1184,6 +1355,7 @@ pub fn snapshot() -> Snapshot {
     }
     drop(on);
     now.sticks.extend(plugged().sticks());
+    now.give_back = mixed().iter().map(|name| format!("usb:{name}")).collect();
     Snapshot {
         stopped,
         settings,
@@ -1454,7 +1626,11 @@ mod tests {
 
     fn disks(list: Vec<vold::Disk>) -> Word {
         let attached = Some(Vec::new());
-        Word::Disks { list, attached }
+        Word::Disks {
+            list,
+            attached,
+            marks: Vec::new(),
+        }
     }
 
     /// A USB disk, where the [`Fake`] is, with volumes in the states @volumes.
@@ -1787,6 +1963,21 @@ mod tests {
             asked.given_back += 1;
             Ok(true)
         }
+    }
+
+    /// A check that found bcachefs keeps the device, and "Give back" is the notice an unplug is.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_check_that_found_bcachefs_is_given_back_when_asked() {
+        let _one = one_at_a_time();
+        let usb = Fake::exfat().of(Bound::Nobody);
+        remember("found", usb.clone());
+        assert!(hands_back("usb:found"));
+        give_back("usb:found");
+        let back = next_by(now, pass, |_| false, Some(Duration::ZERO), &free);
+        assert_eq!(back.expect("given back").to_java(), ["back", "found"]);
+        assert_eq!(usb.counts(), (0, 1));
+        assert!(!hands_back("usb:found"));
     }
 
     /// The simulated stick while we have it.
@@ -2376,6 +2567,7 @@ mod tests {
                 })
                 .collect(),
             attached: Some(attached.iter().map(|name| name.to_string()).collect()),
+            marks: Vec::new(),
         }
     }
 
@@ -2435,6 +2627,7 @@ mod tests {
         let alone = || Word::Disks {
             list: vec![disk(&[])],
             attached: Some(vec![PRESSED.into()]),
+            marks: Vec::new(),
         };
         waiting(&[PRESSED.into()], false);
         let asks = |next: &Next| matches!(next, Next::Ask(_));
@@ -2662,7 +2855,11 @@ mod tests {
         let two = || {
             let attached = Some(["we-have", "unmatched"].map(String::from).to_vec());
             let list = vec![disk(&[])];
-            Word::Disks { list, attached }
+            Word::Disks {
+                list,
+                attached,
+                marks: Vec::new(),
+            }
         };
         let unmatched = Fake {
             port: None,

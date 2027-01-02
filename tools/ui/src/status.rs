@@ -67,6 +67,35 @@ fn stick(ui: &mut Ui, stick: &Stick) -> Option<Pressed> {
         text(ui, stick.text.as_str());
     }
     small(ui, &stick.device);
+    if let Some(device) = &stick.ejects {
+        let settings = button(ui, texts::OPEN_SETTINGS, texts::OPEN_SETTINGS);
+        let not_now = button(ui, (texts::NOT_NOW, device), texts::NOT_NOW);
+        if settings {
+            return Some(Pressed::Do(Action::OpenSettings));
+        }
+        return not_now.then(|| Pressed::Do(Action::NotNow(device.clone())));
+    }
+    if let Some((device, on)) = &stick.checks {
+        let toggled = check_box(
+            ui,
+            (texts::ALWAYS_THIS_STICK, device),
+            *on,
+            texts::ALWAYS_THIS_STICK,
+        );
+        let pressed = button(ui, (texts::CHECK_STICK, device), texts::CHECK_STICK);
+        if toggled {
+            return Some(Pressed::Do(Action::AlwaysFor {
+                device: device.clone(),
+                on: !*on,
+            }));
+        }
+        return pressed.then(|| {
+            Pressed::Do(Action::CheckStick {
+                device: device.clone(),
+                always: *on,
+            })
+        });
+    }
     let opens = stick.opens.as_ref()?;
     let pressed = button(ui, (texts::OPEN_STICK, opens), texts::OPEN_STICK);
     pressed.then(|| Pressed::Do(Action::OpenStick(opens.clone())))
@@ -118,6 +147,13 @@ fn disk(ui: &mut Ui, disk: &Disk) -> Option<Pressed> {
     }
     if let Some(of) = &disk.rescue {
         pressed = pressed.or(rescue(ui, of, &disk.name));
+    }
+    if let Some(device) = &disk.give_back {
+        text(ui, texts::UNTIL_GIVEN_BACK);
+        text(ui, texts::GIVE_BACK_WARNING);
+        if button(ui, (texts::GIVE_BACK, device), texts::GIVE_BACK) {
+            pressed = Some(Pressed::Do(Action::GiveBack(device.clone())));
+        }
     }
     pressed
 }

@@ -13,6 +13,10 @@ use crate::stick::Clock;
 /// `VolumeInfo.STATE_*`, the same in Android 10 to 16.
 const UNMOUNTED: i32 = 0;
 const CHECKING: i32 = 1;
+const MOUNTED: i32 = 2;
+const MOUNTED_READ_ONLY: i32 = 3;
+const FORMATTING: i32 = 4;
+const EJECTING: i32 = 5;
 const UNMOUNTABLE: i32 = 6;
 const REMOVED: i32 = 7;
 const BAD_REMOVAL: i32 = 8;
@@ -34,13 +38,23 @@ pub struct Disk {
     pub volumes: Vec<i32>,
 }
 
+/// A USB device as `UsbManager` lists it, before any permission: its name, vendor and product.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsbName {
+    pub name: String,
+    pub vendor: u16,
+    pub product: u16,
+}
+
 /// What Android says of all USB disks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Word {
     /// Those in its list, and the names of the USB devices with a disk that are plugged in; None: not known.
+    /// @marks: vendor and product of those devices, when the list gave them.
     Disks {
         list: Vec<Disk>,
         attached: Option<Vec<String>>,
+        marks: Vec<UsbName>,
     },
     /// Only whether it has one mounted, whichever it is.
     Mounted(bool),
@@ -145,6 +159,10 @@ pub(crate) struct History {
     lines: Vec<String>,
     /// Every slot of it that the list has is empty, and nothing that may be it is missing from the list.
     no_medium: bool,
+    /// The user asked to check this stick: it is taken only by the eject rule, and only until then.
+    check_until: Option<Instant>,
+    /// A volume was seen open, or being ejected, during that check.
+    saw_open: bool,
 }
 
 impl History {
@@ -185,6 +203,8 @@ impl History {
             last: String::new(),
             lines: vec![since],
             no_medium: false,
+            check_until: None,
+            saw_open: false,
         }
     }
 
@@ -259,6 +279,37 @@ impl History {
         self.is_closed
     }
 
+    /// The user asked to check the stick. The wait for the eject ends at @until.
+    pub(crate) fn begin_check(&mut self, until: Instant) {
+        self.check_until = Some(until);
+        self.saw_open = false;
+        self.is_closed = false;
+    }
+
+    pub(crate) fn end_check(&mut self) {
+        (self.check_until, self.saw_open) = (None, false);
+    }
+
+    pub(crate) fn is_check(&self) -> bool {
+        self.check_until.is_some()
+    }
+
+    pub(crate) fn check_until(&self) -> Option<Instant> {
+        self.check_until
+    }
+
+    pub(crate) fn saw_open(&self) -> bool {
+        self.saw_open
+    }
+
+    pub(crate) fn see_open(&mut self) {
+        self.saw_open = true;
+    }
+
+    pub(crate) fn clock(&self) -> Clock {
+        self.clock
+    }
+
     /// Whether it is plugged in, or given back, long enough for the kernel and Android to have found it.
     pub fn is_settled(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.there) >= self.limits.found
@@ -305,7 +356,7 @@ impl History {
     pub fn judge(&mut self, word: &Word, port: Option<&str>, now: Instant) -> Verdict {
         self.no_medium = false;
         let (list, attached) = match word {
-            Word::Disks { list, attached } => (list, attached),
+            Word::Disks { list, attached, .. } => (list, attached),
             Word::Mounted(has_one) => return self.judge_by_mounts(*has_one, now),
             Word::Nothing => {
                 self.silent = None;
@@ -405,6 +456,65 @@ impl History {
             Verdict::Busy
         }
     }
+}
+
+/// What Android is doing with the disk at @port, for a check the user asked for. Not a [`Verdict`]: a check waits
+/// through states that a free stick would already have left behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Moment {
+    /// A volume is mounted, or in a state this version does not know, which is treated as in use.
+    Open,
+    /// Being checked, formatted or ejected. Never a time to take it.
+    Wait { checking: bool, ejecting: bool },
+    /// Every volume is unmounted or cannot be opened. @cannot_open: each one cannot be opened.
+    /// @sign is the same for as long as the list says the same.
+    Quiet { cannot_open: bool, sign: String },
+    /// The disk is gone from the list, its volumes are, or one was removed: Android starts anew.
+    Restart,
+    /// The list cannot be read, so an eject cannot be seen.
+    Unsure,
+}
+
+/// As [`History::judge`] chooses the disks, what they say for a check.
+pub(crate) fn moment(word: &Word, port: Option<&str>) -> Moment {
+    let Word::Disks { list, .. } = word else {
+        return Moment::Unsure;
+    };
+    let is_other =
+        |disk: &Disk| port.is_some() && disk.port.is_some() && disk.port.as_deref() != port;
+    let mine: Vec<&Disk> = list.iter().filter(|disk| !is_other(disk)).collect();
+    if mine.is_empty() {
+        return Moment::Restart;
+    }
+    let volumes: Vec<i32> = mine
+        .iter()
+        .flat_map(|disk| disk.volumes.iter().copied())
+        .collect();
+    if volumes.is_empty()
+        || volumes
+            .iter()
+            .any(|state| matches!(*state, REMOVED | BAD_REMOVAL))
+    {
+        return Moment::Restart;
+    }
+    let checking = volumes.contains(&CHECKING);
+    let ejecting = volumes.contains(&EJECTING);
+    if checking || ejecting || volumes.contains(&FORMATTING) {
+        return Moment::Wait { checking, ejecting };
+    }
+    let in_use = |state: i32| {
+        matches!(state, MOUNTED | MOUNTED_READ_ONLY) || !matches!(state, UNMOUNTED | UNMOUNTABLE)
+    };
+    if volumes.iter().any(|state| in_use(*state)) {
+        return Moment::Open;
+    }
+    let cannot_open = volumes.iter().all(|state| *state == UNMOUNTABLE);
+    let sign = volumes
+        .iter()
+        .map(i32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    Moment::Quiet { cannot_open, sign }
 }
 
 /// How many devices the disks of @list are at least: the slots of a card reader have the same port. One whose port is
@@ -564,7 +674,11 @@ mod tests {
 
     fn disks(list: Vec<Disk>) -> Word {
         let attached = Some(Vec::new());
-        Word::Disks { list, attached }
+        Word::Disks {
+            list,
+            attached,
+            marks: Vec::new(),
+        }
     }
 
     const LONG: Duration = Duration::from_secs(3600);
@@ -684,7 +798,11 @@ mod tests {
     fn a_disk_not_to_be_told_apart_waits_until_all_are_in_the_list() {
         let judge = |port, list: Vec<Disk>, attached: Option<Vec<String>>| {
             let mut history = History::new(None, Instant::now);
-            let word = Word::Disks { list, attached };
+            let word = Word::Disks {
+                list,
+                attached,
+                marks: Vec::new(),
+            };
             history.judge(&word, port, history.began);
             history.judge(&word, port, history.began + LONG)
         };

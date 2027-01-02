@@ -74,6 +74,8 @@ pub enum Next {
     Ask(String),
     /// Whether Android offers the app for every USB stick that is plugged in.
     Offer(bool),
+    /// The stick was given back: Java closes the connection, as on an unplug.
+    Back(String),
 }
 
 impl Next {
@@ -84,6 +86,7 @@ impl Next {
             Next::Open(device) => vec!["open".into(), device.clone()],
             Next::Ask(device) => vec!["ask".into(), device.clone()],
             Next::Offer(on) => vec!["offer".into(), if *on { "on" } else { "off" }.into()],
+            Next::Back(device) => vec!["back".into(), device.clone()],
         }
     }
 }

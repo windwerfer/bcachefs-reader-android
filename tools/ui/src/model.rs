@@ -57,6 +57,11 @@ pub struct Stick {
     pub device: String,
     /// What [`Action::OpenStick`] names, if it has the button.
     pub opens: Option<String>,
+    /// The button [`crate::texts::CHECK_STICK`] and whether "Always do this with this stick" is on.
+    /// The string is what the actions name.
+    pub checks: Option<(String, bool)>,
+    /// The eject card, in place of that button: what [`Action::NotNow`] names.
+    pub ejects: Option<String>,
 }
 
 /// How much a line asks for the user's attention.
@@ -94,6 +99,8 @@ pub struct Disk {
     pub list: Option<u64>,
     /// None if it cannot have the rescue: nothing is known to be wrong with it, or it cannot be read.
     pub rescue: Option<Rescue>,
+    /// The button [`crate::texts::GIVE_BACK`], naming the device, on a stick this app took from Android.
+    pub give_back: Option<String>,
 }
 
 /// The rescue of a disk's damaged files, a root of its own in the file browser.
@@ -180,6 +187,22 @@ pub enum Action {
     CheckEveryStick(bool),
     /// The user asked for the permission for the stick with this [`Stick::opens`], and it opened if Android does not use it.
     OpenStick(String),
+    /// The user asked to check the stick Android has, named as [`Stick::checks`]. @always is the checkbox.
+    CheckStick {
+        device: String,
+        always: bool,
+    },
+    /// That checkbox, without starting the check.
+    AlwaysFor {
+        device: String,
+        on: bool,
+    },
+    /// "Not now" on the eject card of this stick.
+    NotNow(String),
+    /// "Open Android's settings", from the eject card.
+    OpenSettings,
+    /// "Give back to Android" for the stick [`Disk::give_back`] names.
+    GiveBack(String),
     /// The rescue of the disk with this [`Rescue::open`] on, and then @root opened as by
     /// [`Action::OpenFiles`]; [`crate::Screens::not_rescued`] if it could not be.
     StartRescue {

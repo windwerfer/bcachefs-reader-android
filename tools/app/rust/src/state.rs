@@ -389,6 +389,8 @@ pub struct Snapshot {
     pub failures: Vec<Failure>,
     /// The USB disks that are plugged in and not ours.
     pub sticks: Vec<Stick>,
+    /// Open disks taken from Android by a check, each `usb:` and Android's name, so the screen can give them back.
+    pub give_back: Vec<String>,
     /// Why no call runs any more, until the app starts again.
     pub stopped: Option<String>,
     /// In the text, but not in the report.

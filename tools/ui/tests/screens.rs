@@ -7,7 +7,7 @@ use abfs_ui::egui::{
     Context, Event, Key, MissingGlyphPolicy, Modifiers, Pos2, RawInput, Theme, ThemePreference,
     Vec2, vec2,
 };
-use abfs_ui::{Action, Disk, Form, PAGE, Screens, Shown, Warning, look, texts};
+use abfs_ui::{Action, Disk, Form, PAGE, Screens, Shown, Stick, Warning, look, texts};
 use abfs_ui_sim::{Control, Device, Frame, finger, samples};
 
 const FONT: &[u8] = epaint_default_fonts::UBUNTU_LIGHT;
@@ -288,6 +288,93 @@ fn the_button_of_a_stick_asks_for_that_stick_once() {
             assert_eq!(asked, [Action::OpenStick(device)], "{at}");
             test.settle();
         }
+    });
+}
+
+#[test]
+fn an_androids_stick_is_checked_only_by_its_button_and_can_be_given_back() {
+    let device = "usb:/dev/bus/usb/001/002";
+    let warning = format!("{} {}", texts::STICK_ANDROIDS, texts::CHECK_WARNING);
+    let check = Shown {
+        idle: true,
+        sticks: vec![Stick {
+            title: texts::STICK_LEFT.into(),
+            text: warning.clone(),
+            device: device.into(),
+            opens: None,
+            checks: Some((device.into(), false)),
+            ejects: None,
+        }],
+        ..Shown::default()
+    };
+    on_every_device(&check, false, |mut test, at| {
+        let frame = test.settle();
+        assert!(frame.has_text(&warning), "{at}");
+        assert!(frame.has_text(texts::ALWAYS_THIS_STICK), "{at}");
+        assert!(frame.control(texts::CHECK_STICK).is_some(), "{at}");
+        assert!(frame.control(texts::OPEN_STICK).is_none(), "{at}");
+        assert!(!frame.has_text("permission"), "{at}");
+        assert_eq!(
+            test.press(texts::ALWAYS_THIS_STICK),
+            [Action::AlwaysFor {
+                device: device.into(),
+                on: true,
+            }],
+            "{at}"
+        );
+        test.shown.sticks[0].checks = Some((device.into(), true));
+        assert_eq!(
+            test.press(texts::CHECK_STICK),
+            [Action::CheckStick {
+                device: device.into(),
+                always: true,
+            }],
+            "{at}"
+        );
+    });
+    let eject = Shown {
+        idle: true,
+        sticks: vec![Stick {
+            title: texts::EJECT_FIRST.into(),
+            text: format!("{} {}", texts::EJECT_HOW, texts::WAITING_FOR_EJECT),
+            device: device.into(),
+            opens: None,
+            checks: None,
+            ejects: Some(device.into()),
+        }],
+        ..Shown::default()
+    };
+    on_every_device(&eject, false, |mut test, at| {
+        let frame = test.settle();
+        assert!(frame.text().contains(texts::EJECT_HOW), "{at}");
+        assert!(frame.text().contains("Android's notification"), "{at}");
+        assert!(frame.has_text(texts::WAITING_FOR_EJECT), "{at}");
+        assert_eq!(
+            test.press(texts::OPEN_SETTINGS),
+            [Action::OpenSettings],
+            "{at}"
+        );
+        assert_eq!(
+            test.press(texts::NOT_NOW),
+            [Action::NotNow(device.into())],
+            "{at}"
+        );
+    });
+    let mut disk = samples::disk("Backup");
+    disk.give_back = Some(device.into());
+    let open = Shown {
+        disks: vec![disk],
+        ..Shown::default()
+    };
+    on_every_device(&open, false, |mut test, at| {
+        let frame = test.settle();
+        assert!(frame.has_text(texts::UNTIL_GIVEN_BACK), "{at}");
+        assert!(frame.has_text(texts::GIVE_BACK_WARNING), "{at}");
+        assert_eq!(
+            test.press(texts::GIVE_BACK),
+            [Action::GiveBack(device.into())],
+            "{at}"
+        );
     });
 }
 

@@ -5,6 +5,7 @@
 //! calls that throw what Android expects (jni-boundary.md, decision E2). Every engine call runs on
 //! tools/android-glue's engine thread. Java does only what has no other entry (plan-goal5 1.3).
 
+mod always;
 pub mod api;
 pub mod error;
 mod foreign;

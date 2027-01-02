@@ -295,7 +295,7 @@ final class UsbVolumes {
     }
 
     /** The device named name gone: its roots closed, then its connection. */
-    private static void detached(Context app, String name) {
+    static void detached(Context app, String name) {
         change(() -> {
             Opened opened = OPEN.remove(name);
             if (opened == null) {

@@ -13,7 +13,7 @@ use abfs_ui::{Action, Line, PAGE, Screens, Shown, Warning, Weight, texts};
 use crate::losses::{Entry, Listed, Part, What};
 use crate::rescue::{Offer, Rescue};
 use crate::state::{Access, Disk, DiskState, Refusals, Snapshot};
-use crate::stick::Stick;
+use crate::stick::{Card, Stick};
 use crate::{api, report};
 
 impl From<abfs_ui::Form> for report::Form {
@@ -187,6 +187,10 @@ impl Screen {
             Some(Action::SetAppearance(appearance)) => api::set_appearance(*appearance),
             Some(Action::CheckEveryStick(on)) => api::set_every_stick(*on),
             Some(Action::OpenStick(stick)) => api::ask_for(stick),
+            Some(Action::CheckStick { device, always }) => api::check_stick(device, *always),
+            Some(Action::AlwaysFor { device, on }) => api::always_for(device, *on),
+            Some(Action::NotNow(stick)) => api::not_now(stick),
+            Some(Action::GiveBack(stick)) => api::give_back(stick),
             Some(Action::Read(form)) => {
                 let text = api::report_to_share((*form).into());
                 self.screens.read(*form, text.into());
@@ -195,7 +199,8 @@ impl Screen {
                 Action::OpenFiles(_)
                 | Action::Share(_)
                 | Action::ShareText(_)
-                | Action::CloseWarning,
+                | Action::CloseWarning
+                | Action::OpenSettings,
             )
             | None => {}
         }
@@ -267,11 +272,21 @@ impl Page {
 }
 
 fn shown_stick(stick: &Stick) -> abfs_ui::Stick {
+    let checks = match stick.card {
+        Card::Button { always } => Some((stick.device.clone(), always)),
+        Card::Plain | Card::Eject { .. } | Card::Replug | Card::Returned { .. } => None,
+    };
+    let ejects = match stick.card {
+        Card::Eject { .. } => Some(stick.device.clone()),
+        Card::Plain | Card::Button { .. } | Card::Replug | Card::Returned { .. } => None,
+    };
     abfs_ui::Stick {
         title: stick.title().into(),
         text: stick.text(),
         device: one_line(&stick.device),
         opens: stick.has_button().then(|| stick.device.clone()),
+        checks,
+        ejects,
     }
 }
 
@@ -321,6 +336,9 @@ fn shown_disk(disk: &Disk, snapshot: &Snapshot) -> abfs_ui::Disk {
         root: is_read.then(|| disk.root_id.clone()),
         list: listed.map(|l| l.list),
         rescue: offer.map(shown_rescue),
+        give_back: is_read
+            .then(|| disk.device.clone())
+            .filter(|device| snapshot.give_back.contains(device)),
     }
 }
 

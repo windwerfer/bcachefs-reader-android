@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.util.Log;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -132,6 +133,7 @@ public final class MainActivity extends Activity {
             case "permission" -> ask(action[2]);
             case "share" -> start(Intent.createChooser(new Intent(Intent.ACTION_SEND)
                     .setType("text/plain").putExtra(Intent.EXTRA_TEXT, action[2]), null));
+            case "settings" -> start(new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
             default -> false;
         };
         if (!taken) {

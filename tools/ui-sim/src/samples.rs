@@ -25,6 +25,7 @@ pub fn disk(name: &str) -> Disk {
         root: Some(UUID.into()),
         list: None,
         rescue: None,
+        give_back: None,
     }
 }
 
@@ -106,6 +107,8 @@ pub fn states() -> Vec<(&'static str, Shown)> {
             text,
             device: DEVICE.into(),
             opens: None,
+            checks: None,
+            ejects: None,
         }],
         ..shown(Vec::new())
     };
@@ -217,6 +220,8 @@ pub fn states() -> Vec<(&'static str, Shown)> {
                     text: String::new(),
                     device: DEVICE.into(),
                     opens: Some(DEVICE.into()),
+                    checks: None,
+                    ejects: None,
                 }],
                 ..shown(Vec::new())
             },
@@ -227,6 +232,8 @@ pub fn states() -> Vec<(&'static str, Shown)> {
                 text: texts::STICK_ONE_OF_SEVERAL.into(),
                 device: device.into(),
                 opens: Some(device.into()),
+                checks: None,
+                ejects: None,
             };
             Shown {
                 idle: true,

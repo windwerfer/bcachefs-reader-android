@@ -271,6 +271,28 @@ pub const STICK_ONE_OF_SEVERAL: &str = "Android is using one of the plugged-in s
 pub const OPEN_STICK: &str = "Open this stick";
 pub const STICK_ANDROIDS: &str =
     "Android has opened this stick. Look for its files in the Files app.";
+/// The button on that card (owner, 2026-12-28). The warning is the line under it.
+pub const CHECK_STICK: &str = "Check this stick for bcachefs partitions";
+pub const CHECK_WARNING: &str = "Android can't use the stick during the check, so you eject it from Android first. \
+    Make sure that nothing is being written to it.";
+pub const ALWAYS_THIS_STICK: &str = "Always do this with this stick";
+/// The eject card. The way named is Android's notification: the shade opens over the app (owner, 2026-12-28).
+pub const EJECT_FIRST: &str = "Eject the stick in Android first";
+pub const EJECT_HOW: &str = "This app can't do that for you. Eject it from Android's notification, but leave it \
+    plugged in. This app then goes on by itself.";
+pub const OPEN_SETTINGS: &str = "Open Android's settings";
+pub const NOT_NOW: &str = "Not now";
+pub const WAITING_FOR_EJECT: &str = "Waiting until the stick is ejected. Leave it plugged in.";
+pub const STILL_CHECKING: &str = "Android is still checking this stick. Please wait.";
+pub const RECHECK: &str = "Unplug it, plug it in again with this app open, then eject it.";
+pub const NO_BCACHEFS: &str = "No bcachefs partition found. The stick is given back to Android; its files are in the \
+    Files app again in a moment.";
+pub const NO_BCACHEFS_UNPLUG: &str = "Unplug the stick and plug it in again to use it in Android.";
+pub const GIVE_BACK: &str = "Give back to Android";
+pub const GIVE_BACK_WARNING: &str =
+    "Files that other apps still have open on this stick will fail.";
+pub const UNTIL_GIVEN_BACK: &str = "Android can't use the stick until you give it back.";
+pub const SETTINGS_CLOSED: &str = "Android's storage settings did not open.";
 pub const STICK_WAITS: &str = "Waiting until Android has finished with this stick";
 /// Also of one that was ejected in Android's settings: Android says the same of it.
 pub const STICK_CHECKED: &str = "Android is still looking at it or checks it, which can take a while. Leave it plugged in. If you have \

@@ -58,22 +58,30 @@ fn forget_thrown(env: &Env) {
 fn said(env: &Env) -> Jni<Word> {
     let app = application(env)?;
     // Before the disks: one that is plugged in in between is in the list at most. Not known is an answer too.
-    let attached = service(env, app, "usb").and_then(|manager| attached(env, manager));
-    let attached = attached.ok().or_else(|| {
-        static TOLD: AtomicBool = AtomicBool::new(false);
-        if TOLD.swap(true, Ordering::Relaxed) {
-            forget_thrown(env);
-        } else {
-            env.clear("Android's list of USB devices");
+    let found = service(env, app, "usb").and_then(|manager| attached(env, manager));
+    let (attached, marks) = match found {
+        Ok((names, marks)) => (Some(names), marks),
+        Err(_) => {
+            static TOLD: AtomicBool = AtomicBool::new(false);
+            if TOLD.swap(true, Ordering::Relaxed) {
+                forget_thrown(env);
+            } else {
+                env.clear("Android's list of USB devices");
+            }
+            (None, Vec::new())
         }
-        None
-    });
+    };
     let list = disks(env, service(env, app, "storage")?)?;
-    Ok(Word::Disks { list, attached })
+    Ok(Word::Disks {
+        list,
+        attached,
+        marks,
+    })
 }
 
-/// The names of the USB devices that have a disk, from the app's `UsbManager` @manager.
-fn attached(env: &Env, manager: jobject) -> Jni<Vec<String>> {
+/// The USB devices that have a disk, from the app's `UsbManager` @manager: each name, and vendor and product
+/// where both fit in 16 bits. Those two need no USB permission. A name whose ids do not fit is still attached.
+fn attached(env: &Env, manager: jobject) -> Jni<(Vec<String>, Vec<vold::UsbName>)> {
     /// `UsbConstants.USB_CLASS_MASS_STORAGE`.
     const MASS_STORAGE: jint = 8;
     let list = env.class(c"android/hardware/usb/UsbManager")?;
@@ -96,6 +104,8 @@ fn attached(env: &Env, manager: jobject) -> Jni<Vec<String>> {
 
     let device = env.class(c"android/hardware/usb/UsbDevice")?;
     let name_of = env.method(device, c"getDeviceName", c"()Ljava/lang/String;")?;
+    let vendor_of = env.method(device, c"getVendorId", c"()I")?;
+    let product_of = env.method(device, c"getProductId", c"()I")?;
     let count = env.method(device, c"getInterfaceCount", c"()I")?;
     let interface = env.method(
         device,
@@ -105,6 +115,7 @@ fn attached(env: &Env, manager: jobject) -> Jni<Vec<String>> {
     let class = env.class(c"android/hardware/usb/UsbInterface")?;
     let class_of = env.method(class, c"getInterfaceClass", c"()I")?;
     let mut names = Vec::new();
+    let mut marks = Vec::new();
     for i in 0..n.min(MOST) {
         // SAFETY: @i is below the array's length.
         let device = env.non_null(unsafe { (env.f().GetObjectArrayElement)(env.0, devices, i) })?;
@@ -124,11 +135,26 @@ fn attached(env: &Env, manager: jobject) -> Jni<Vec<String>> {
             env.drop_local(one);
         }
         if has_disk {
-            names.push(text_of(env, device, name_of)?.unwrap_or_default());
+            let name = text_of(env, device, name_of)?.unwrap_or_default();
+            // SAFETY: `UsbDevice.getVendorId()` on a UsbDevice.
+            let vendor = unsafe { (env.f().CallIntMethodA)(env.0, device, vendor_of, ptr::null()) };
+            env.check()?;
+            // SAFETY: `UsbDevice.getProductId()` on a UsbDevice.
+            let product =
+                unsafe { (env.f().CallIntMethodA)(env.0, device, product_of, ptr::null()) };
+            env.check()?;
+            if let (Ok(vendor), Ok(product)) = (u16::try_from(vendor), u16::try_from(product)) {
+                marks.push(vold::UsbName {
+                    name: name.clone(),
+                    vendor,
+                    product,
+                });
+            }
+            names.push(name);
         }
         env.drop_local(device);
     }
-    Ok(names)
+    Ok((names, marks))
 }
 
 /// @f, the local references it makes freed at its end: the thread that asks may never go back to Java.
