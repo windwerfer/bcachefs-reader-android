@@ -56,11 +56,6 @@ pub(crate) fn start(dir: &Path) {
     kept.all = all;
 }
 
-/// Whether @id was stored. None was not.
-pub(crate) fn holds(id: Option<Id>) -> bool {
-    id.is_some_and(|id| kept().all.contains(&id))
-}
-
 /// Stores @id, or drops it. Nothing is written for None: the stick could not be told apart.
 pub(crate) fn keep(id: Option<Id>, on: bool) {
     let Some(id) = id else {

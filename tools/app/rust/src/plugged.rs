@@ -635,12 +635,7 @@ impl Plugged {
     }
 
     /// What Android's @word means for them at the time @now: in which time to look again, and one that the user is to
-    /// be asked about; one at a time. This look held the sticks the whole time.
-    pub fn look(&mut self, word: &Word, now: Instant) -> (Option<Duration>, Option<String>) {
-        self.look_keeping(word, now, None)
-    }
-
-    /// As [`Plugged::look`]. @paused_before is each device already paused when this look dropped the
+    /// be asked about; one at a time. @paused_before is each device already paused when this look dropped the
     /// lock, with how many times `pause` had run. None: there was no such gap.
     pub(crate) fn look_keeping(
         &mut self,
@@ -790,9 +785,7 @@ fn seen_for(word: &Word, device: &str) -> (Word, Option<String>, bool) {
 /// Anything else is not stored: a guess would put "always" on the wrong stick.
 fn mark_of(word: &Word, device: &str) -> Option<Id> {
     let (word, port, _) = seen_for(word, device);
-    if port.is_none() {
-        return None;
-    }
+    port.as_ref()?;
     let Word::Disks { list, marks, .. } = word else {
         return None;
     };
@@ -876,7 +869,7 @@ mod tests {
             let end = now() + time;
             let mut asked = Vec::new();
             while now() < end && self.0.is_asked_for() {
-                let (again, to_ask) = self.0.look(word, now());
+                let (again, to_ask) = self.0.look_keeping(word, now(), None);
                 asked.extend(to_ask);
                 TIME.set(now() + again.unwrap_or(LOOK_NOW));
             }
@@ -1143,7 +1136,7 @@ mod tests {
         test.tell(&[OTHER], false, false);
         assert!(test.0.is_asked_for(), "though it was decided");
         // Android's list can be from right before that.
-        let answer = test.0.look(&one_open(), now());
+        let answer = test.0.look_keeping(&one_open(), now(), None);
         assert_eq!(answer, (Some(LOOK_SLOWLY), None), "looks again");
         let gone = word(&[("1-2", &[OPEN])], &[OTHER]);
         assert!(test.look(&gone, LOOK_NOW).is_empty());
@@ -1605,7 +1598,6 @@ mod tests {
             size: 8_000_000_000,
         };
         crate::always::keep(Some(id), true);
-        assert!(crate::always::holds(Some(id)), "the file has it");
         let mut stored = sized(&[("1-1", Some(8_000_000_000), &[OPEN])], &[STICK]);
         if let Word::Disks { marks, .. } = &mut stored {
             marks.push(crate::vold::UsbName {
