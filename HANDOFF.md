@@ -16,11 +16,11 @@ History: [devlog](docs/agents/devlog.md).
 - The screen test of `scripts/ui-smoke.sh` is on `origin/main` (`1884591`). A missing 16 KB warning is not a failure, and one that stays up still fails. Part d keeps the frame count outside the 256 KiB ring. Reviewed, no findings. Build, CI and CodeQL passed on `test/ui-smoke` after the icon was on `main`; the branch is deleted. Not run on the tablet.
 - The two messages are on `origin/main` (`cf1ae16`). The screen no longer says to copy files first. "Files may be missing" is said for damaged names, inodes, subvolumes or snapshots, and when a folder's list could not be read. Reviewed, the gap page corrected. Build, CI and CodeQL passed on `test/messages`; the branch is deleted. Not on the tablet. SonarCloud runs for this `main` and has not been looked at.
 - What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. The debug app of 58ae50c is still on it.
-- The mixed stick is on `test/mixed` at `3d3787d`, rebased onto `a2d1147`. A pause set in the unlocked gap stays set, including one that was already set. Six lib tests passed (`/var/tmp/abfs/logs/mixed-pause-again.log`). Two reviews found nothing left. Lint passed here. Not on the tablet. P6 is not in it.
+- The mixed stick is on `test/mixed` at `3d3787d`. A pause set in the unlocked gap stays set, including one that was already set. Six lib tests passed (`/var/tmp/abfs/logs/mixed-pause-again.log`). Two reviews found nothing left. Lint passed here. Build, CI and CodeQL passed on that commit (2027-01-02). Not on the tablet. P6 is not in it.
 
 ## The next step
 
-**Land `test/mixed` (`3d3787d`) only after Build, CI and CodeQL pass.** Fast-forward `main` to that commit and delete the branch. If `main` has moved, rebase and let the checks run again. No tablet, no install. P6 is the next piece after this lands.
+**Bring `test/mixed` up to date with `main` and let Build, CI and CodeQL run again.** They passed on `3d3787d`, then `main` moved, so that commit is not a fast-forward. Merge, do not force-push. Land only the commit those three passed on, then delete the branch. No tablet, no install. P6 is the next piece after this lands.
 
 ## For the owner: told, no answer needed
 
