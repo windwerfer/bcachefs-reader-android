@@ -20,7 +20,7 @@ History: [devlog](docs/agents/devlog.md).
 
 ## The next step
 
-**Known drives (plan-partitions 3.4 and 3.5, P6), as its own plan first.** A stick is known when vendor, product, serial (also none), size, and every volume Android shows (number and UUID) agree. At most 32, in a second text file beside `settings.txt`. The question "Use the bcachefs partition?" comes only for a known mixed stick. A check that found bcachefs stores the drive. The settings list them, with remove. Count the Java before any line is added. No tablet, no install. P7 and P8 wait.
+**The log in the app, as its own plan first** (decision 2026-12-29). A Log button, a choice of mount and of the kind of message, and sharing. The lines are already kept for the report. The search box needs a text input: the plan tells the owner how many lines of Java, and that Java is not written until the owner has seen the number. Saving log files stays later. No tablet. A stick is not remembered (decision 2027-01-02). P7 and P8 wait.
 
 ## For the owner: told, no answer needed
 
