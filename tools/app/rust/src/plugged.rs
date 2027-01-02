@@ -411,6 +411,16 @@ pub(crate) struct Plugged {
     all: Vec<One>,
     in_front: bool,
     offered: Option<bool>,
+    /// The checkbox of a stick taken for an open, put back when Android is not done.
+    held: Vec<Held>,
+}
+
+/// "Always" for one stick, across the open that may put it back.
+#[derive(Debug)]
+struct Held {
+    device: String,
+    always: bool,
+    mark: Option<Id>,
 }
 
 impl Plugged {
@@ -418,6 +428,7 @@ impl Plugged {
         all: Vec::new(),
         in_front: false,
         offered: None,
+        held: Vec::new(),
     };
 
     /// @devices are those that are there and not allowed. @opened: the user has come to the app, which begins anew with
@@ -535,17 +546,27 @@ impl Plugged {
     }
 
     /// @device was not taken: Android was not done, so the eject card continues.
+    /// The checkbox of this plug-in stays, including after "Not now" or the deadline.
     pub fn put_back(&mut self, device: &str, history: History) {
         let until = history
             .check_until()
             .unwrap_or_else(|| history.now() + LOOK_AT_MOST);
         let saw = history.saw_open();
         let clock = history.clock();
+        let held = self
+            .held
+            .iter()
+            .position(|held| held.device == device)
+            .map(|at| self.held.remove(at));
+        let (always, mark) = held
+            .map(|held| (held.always, held.mark))
+            .unwrap_or((false, None));
         let mut one = One::new(device, clock);
         one.history = history;
         one.reader = Reader::Android;
         one.step = Step::Eject { until };
         one.saw_open = saw;
+        (one.always, one.mark) = (always, mark);
         if let Some(at) = self.all.iter().position(|one| one.device == device) {
             self.all[at] = one;
         } else {
@@ -575,7 +596,14 @@ impl Plugged {
     /// @device is allowed or refused, and no longer one of these: what was seen of it.
     pub fn take(&mut self, device: &str) -> Option<History> {
         let at = self.all.iter().position(|one| one.device == device)?;
-        Some(self.all.remove(at).history)
+        let one = self.all.remove(at);
+        self.held.retain(|held| held.device != one.device);
+        self.held.push(Held {
+            device: one.device,
+            always: one.always,
+            mark: one.mark,
+        });
+        Some(one.history)
     }
 
     /// Whether Android is to be asked for one.
@@ -1576,5 +1604,35 @@ mod tests {
             "a volume still open continues the wait"
         );
         assert_eq!(test.look(&unmounted, Duration::from_secs(3)), [STICK]);
+    }
+
+    /// The box stays after a refused open, "Not now" or the deadline, and coming back.
+    #[test]
+    fn the_checkbox_stays_for_this_plug_in_after_a_refused_open() {
+        for which in ["not now", "the time"] {
+            let (mut test, open) = android_has();
+            test.0.check(STICK, true);
+            let history = test.0.take(STICK).expect("the open");
+            test.0.put_back(STICK, history);
+            if which == "not now" {
+                test.0.not_now(STICK);
+            } else {
+                assert!(
+                    test.look(&open, LOOK_AT_MOST + Duration::from_secs(1))
+                        .is_empty()
+                );
+            }
+            assert!(
+                matches!(card_of(&test), Card::Button { always: true }),
+                "{which}"
+            );
+            test.0.front(false);
+            test.0.front(true);
+            assert!(test.look(&open, Duration::from_secs(1)).is_empty());
+            assert!(
+                matches!(card_of(&test), Card::Eject { .. }),
+                "{which}: coming back"
+            );
+        }
     }
 }

@@ -2,6 +2,11 @@
 
 Things that broke, with cause and fix. Add one when something costs a session time; keep each short.
 
+## A refused open built a new stick and cleared "always"
+- **Seen:** 2027-01-02, review of the mixed-stick wait. Check the box, start the check, have the open refused, press "Not now" or let the two minutes end, leave the app and open it with the stick still in: the card was the button with the box off.
+- **Cause:** `take` dropped the stick, and `put_back` built a new one with `always` false.
+- **Fix:** `take` keeps the checkbox for that device and `put_back` restores it. A later plug-in is still not taken from `always.txt`.
+
 ## The eject card and the refused open had two clocks
 - **Seen:** 2027-01-02, review of the mixed-stick wait. Stay in Android's settings longer than the time left, come back, and the open still sees a volume: the next look stopped the check, and a later unmount was not asked.
 - **Cause:** `pause` and `resume` moved only the card's deadline. `put_back` restored `history.check_until`, which was still the instant from the start of the check.
