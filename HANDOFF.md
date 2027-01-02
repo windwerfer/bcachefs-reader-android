@@ -17,10 +17,11 @@ History: [devlog](docs/agents/devlog.md).
 - The two messages are on `origin/main` (`cf1ae16`). The screen no longer says to copy files first. "Files may be missing" is said for damaged names, inodes, subvolumes or snapshots, and when a folder's list could not be read. Reviewed, the gap page corrected. Build, CI and CodeQL passed on `test/messages`; the branch is deleted. Not on the tablet. SonarCloud runs for this `main` and has not been looked at.
 - What was not seen on the tablet yet: [gaps](docs/gaps.md) G42. The debug app of 58ae50c is still on it.
 - The mixed stick is on `origin/main` (`e7a4286`). A pause set in the unlocked gap stays set, including one that was already set. Six lib tests passed (`/var/tmp/abfs/logs/mixed-pause-again.log`). Two reviews found nothing left. Lint passed here. Build, CI and CodeQL passed on `3d3787d`; the later merge only changed `HANDOFF.md`, which starts no run. `test/mixed` is deleted. Not on the tablet. The Java of that change is 6 lines added and 2 removed, in files that already existed.
+- The log plan is [plan-log](docs/agents/plan-log.md). A search box would add 79 lines of Java, in `MainActivity.java` and `UiView.java`. That Java is not approved. Remembering a stick is dropped (decision 2027-01-02).
 
 ## The next step
 
-**The log in the app, as its own plan first** (decision 2026-12-29). A Log button, a choice of mount and of the kind of message, and sharing. The lines are already kept for the report. The search box needs a text input: the plan tells the owner how many lines of Java, and that Java is not written until the owner has seen the number. Saving log files stays later. No tablet. Remembering a stick is dropped (decision 2027-01-02). P7 and P8 wait.
+**The log, step L1** ([plan-log](docs/agents/plan-log.md)). A mount is one opening, from the start of `open_source`. Keep the start of the last one and of the one before. Lines can be taken by Last, The one before, or All, and by priority. Unit tests of `kept`. No Java, no screen, no tablet. L4 waits until the owner has seen the 79 lines.
 
 ## For the owner: told, no answer needed
 
