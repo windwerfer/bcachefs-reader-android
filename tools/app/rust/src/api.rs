@@ -537,12 +537,6 @@ fn take_held(device: &str) -> Option<Box<dyn HandBack>> {
     Some(held.remove(at).1)
 }
 
-/// Whether the open disk @device was taken from Android by a check, so the screen can give it back.
-pub(crate) fn hands_back(device: &str) -> bool {
-    let name = device.strip_prefix("usb:").unwrap_or(device);
-    mixed().iter().any(|one| one == name || one == device)
-}
-
 fn queued_back() -> MutexGuard<'static, Vec<String>> {
     static BACK: Mutex<Vec<String>> = Mutex::new(Vec::new());
     BACK.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1973,12 +1967,13 @@ mod tests {
         let _one = one_at_a_time();
         let usb = Fake::exfat().of(Bound::Nobody);
         remember("found", usb.clone());
-        assert!(hands_back("usb:found"));
+        let listed = |name| snapshot().give_back.iter().any(|one| one == name);
+        assert!(listed("usb:found"));
         give_back("usb:found");
         let back = next_by(now, pass, |_| false, Some(Duration::ZERO), &free);
         assert_eq!(back.expect("given back").to_java(), ["back", "found"]);
         assert_eq!(usb.counts(), (0, 1));
-        assert!(!hands_back("usb:found"));
+        assert!(!listed("usb:found"));
     }
 
     /// The simulated stick while we have it.

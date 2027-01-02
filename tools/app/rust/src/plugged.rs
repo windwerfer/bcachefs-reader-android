@@ -1367,19 +1367,20 @@ mod tests {
         assert!(stick.text().contains(texts::CHECK_WARNING));
         assert!(!stick.text().contains("permission"));
         test.0.check(STICK, false);
-        assert!(test.look(&open, MINUTE).is_empty(), "still Android's");
+        // One look each: the check lasts two minutes, and a minute per phase would run it out.
+        assert!(test.look(&open, LOOK_OFTEN).is_empty(), "still Android's");
         assert!(matches!(card_of(&test), Card::Eject { .. }));
         let waiting = text_of(&test);
         assert!(waiting.contains("Android's notification"), "{waiting}");
         assert!(waiting.contains(texts::WAITING_FOR_EJECT), "{waiting}");
 
         let checking = word(&[("1-1", &[CHECKED])], &[STICK]);
-        assert!(test.look(&checking, MINUTE).is_empty(), "checking");
+        assert!(test.look(&checking, LOOK_OFTEN).is_empty(), "checking");
         assert!(text_of(&test).contains(texts::STILL_CHECKING));
         let formatting = word(&[("1-1", &[4])], &[STICK]);
-        assert!(test.look(&formatting, MINUTE).is_empty(), "formatting");
+        assert!(test.look(&formatting, LOOK_OFTEN).is_empty(), "formatting");
         let ejecting = word(&[("1-1", &[5])], &[STICK]);
-        assert!(test.look(&ejecting, MINUTE).is_empty(), "ejecting");
+        assert!(test.look(&ejecting, LOOK_OFTEN).is_empty(), "ejecting");
 
         let unmounted = word(&[("1-1", &[0])], &[STICK]);
         assert!(
