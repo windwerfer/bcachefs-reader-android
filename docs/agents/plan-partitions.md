@@ -88,13 +88,14 @@ So there are two cases. **Not known to us:** the app does not guess: no question
 
 ### 3.4 How a drive is recognised
 
-Dropped on 2027-01-02. The idea stays in this section and is not to be built.
+Dropped on 2027-01-02. The idea stays in this section and is not to be built. If it is built later, also look at the size of a partition Android has already mounted, such as the exFAT one. The whole stick's size is the same for two sticks of one model. That partition's size can differ when they were partitioned differently. A stick with only bcachefs has no such partition. Whether Android's list gives that size was not checked.
 
 | Identifier | When a normal app gets it | Worth |
 |---|---|---|
 | USB vendor and product number, product name | always, from `UsbManager` | the same for all sticks of a model |
 | USB serial number (`UsbDevice.getSerialNumber`) | only after the USB permission (supposed, from Android's documentation) | often missing, or the same on many cheap sticks (supposed) |
 | the disk's size | from Android's list, or by us once we have the stick | the same for a model |
+| the size of a partition Android has already mounted | from Android's list, while Android has the stick; not looked for yet | may differ for two sticks of one model |
 | the UUID and partition number of each volume that Android has | from Android's list, while Android has the stick | new with each formatting; good |
 | bcachefs's UUID | only once we have read it | the best, but too late for a question |
 
