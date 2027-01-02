@@ -5,6 +5,10 @@ They stand until the owner says otherwise. Owner decisions are in [decisions.md]
 this file was split from it on 2026-12-16 (owner decision "decisions and contracts"), the entries
 moved unchanged.
 
+## 2027-01-02: Android's own work does not use the two minutes
+
+- **A check, a format and an eject are not counted.** Plan-partitions 3.5 says the two minutes after the last press do not include Android's own check. The same section's table says being checked, formatted or ejected is wait, and the stick is never taken then. Giving up during those would make a later eject not a yes. The clock runs again when the stick is open, or quiet. Sitting open for the two minutes still puts the button back.
+
 ## 2027-01-02: "always" is stored; the known-drive list waits
 
 - **Only the checkbox of the check.** "Always do this with this stick" is kept in `always.txt` beside `settings.txt`, matched by USB vendor, product and disk size. Those three come from `UsbManager` and Android's disk list before the USB permission. A serial is not used: it needs that permission, and a stick Android has is not asked. A stick that is not the only one, or has no one size, is not stored.

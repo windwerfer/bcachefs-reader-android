@@ -55,6 +55,8 @@ struct One {
     handed: bool,
     /// Vendor, product and size, when those are known for this device alone.
     mark: Option<Id>,
+    /// Two minutes still left when Android's check, format or eject began. None: they are running.
+    paused: Option<Duration>,
 }
 
 /// Where a check of a stick that Android has has got to.
@@ -91,6 +93,7 @@ impl One {
             disk: None,
             handed: false,
             mark: None,
+            paused: None,
         }
     }
 
@@ -114,6 +117,7 @@ impl One {
         self.declined = false;
         (self.always, self.saw_open, self.checking) = (false, false, false);
         (self.quiet, self.disk, self.handed, self.mark) = (None, None, false, None);
+        self.paused = None;
     }
 
     fn name(&self) -> String {
@@ -234,7 +238,7 @@ impl One {
         self.history.begin_check(until);
         self.step = Step::Eject { until };
         (self.saw_open, self.checking, self.handed, self.asked) = (false, false, false, false);
-        (self.quiet, self.disk) = (None, None);
+        (self.quiet, self.disk, self.paused) = (None, None, None);
     }
 
     /// "Not now", or the two minutes: the card is the button again, and a later eject is not a yes.
@@ -244,6 +248,7 @@ impl One {
         self.handed = false;
         self.asked = false;
         self.checking = false;
+        self.paused = None;
         self.history.end_check();
         self.history.close();
         self.history
@@ -252,16 +257,26 @@ impl One {
 
     /// Waiting for the eject: in which time to look again, and whether the user is to be asked so it can be taken.
     fn while_ejected(&mut self, word: &Word, now: Instant) -> (Option<Duration>, bool) {
-        let Step::Eject { until } = self.step else {
-            return (None, false);
-        };
-        if now >= until {
-            self.stop_check();
+        if !matches!(self.step, Step::Eject { .. }) {
             return (None, false);
         }
         let (word, port, _) = seen_for(word, &self.device);
         self.mark = mark_of(&word, &self.device).or(self.mark);
-        match vold::moment(&word, port.as_deref()) {
+        let moment = vold::moment(&word, port.as_deref());
+        // A check, a format and an eject are Android's, so they are not part of the two minutes.
+        if matches!(moment, Moment::Wait { .. }) {
+            self.pause(now);
+        } else {
+            self.paused = None;
+            let Step::Eject { until } = self.step else {
+                return (None, false);
+            };
+            if now >= until {
+                self.stop_check();
+                return (None, false);
+            }
+        }
+        match moment {
             Moment::Restart => {
                 (self.saw_open, self.checking) = (false, false);
                 (self.quiet, self.disk) = (None, None);
@@ -319,6 +334,18 @@ impl One {
             Moment::Unsure => self.checking = false,
         }
         (Some(LOOK_OFTEN), false)
+    }
+
+    /// Hold the two minutes still for as long as Android's own work goes on.
+    fn pause(&mut self, now: Instant) {
+        let Step::Eject { until } = self.step else {
+            return;
+        };
+        let left = self
+            .paused
+            .unwrap_or_else(|| until.saturating_duration_since(now));
+        self.paused = Some(left);
+        self.step = Step::Eject { until: now + left };
     }
 
     /// Whether the disks this can be are other ones than last time. The first time is not a change.
@@ -1367,20 +1394,19 @@ mod tests {
         assert!(stick.text().contains(texts::CHECK_WARNING));
         assert!(!stick.text().contains("permission"));
         test.0.check(STICK, false);
-        // One look each: the check lasts two minutes, and a minute per phase would run it out.
-        assert!(test.look(&open, LOOK_OFTEN).is_empty(), "still Android's");
+        assert!(test.look(&open, MINUTE).is_empty(), "still Android's");
         assert!(matches!(card_of(&test), Card::Eject { .. }));
         let waiting = text_of(&test);
         assert!(waiting.contains("Android's notification"), "{waiting}");
         assert!(waiting.contains(texts::WAITING_FOR_EJECT), "{waiting}");
 
         let checking = word(&[("1-1", &[CHECKED])], &[STICK]);
-        assert!(test.look(&checking, LOOK_OFTEN).is_empty(), "checking");
+        assert!(test.look(&checking, MINUTE).is_empty(), "checking");
         assert!(text_of(&test).contains(texts::STILL_CHECKING));
         let formatting = word(&[("1-1", &[4])], &[STICK]);
-        assert!(test.look(&formatting, LOOK_OFTEN).is_empty(), "formatting");
+        assert!(test.look(&formatting, MINUTE).is_empty(), "formatting");
         let ejecting = word(&[("1-1", &[5])], &[STICK]);
-        assert!(test.look(&ejecting, LOOK_OFTEN).is_empty(), "ejecting");
+        assert!(test.look(&ejecting, MINUTE).is_empty(), "ejecting");
 
         let unmounted = word(&[("1-1", &[0])], &[STICK]);
         assert!(
