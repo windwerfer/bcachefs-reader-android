@@ -10,7 +10,7 @@ A goal is met when its gate has run and passed, recorded in [docs/works.md](docs
 2. [x] **Two messages as on the other two readers** ([decision](docs/agents/decisions.md), 2026-12-30): on `main` since 2026-12-31 (`cf1ae16`), not seen on the tablet. The advice to copy the files first goes; "files may be
    missing" is said if the index of names, inodes, subvolumes or snapshots is damaged, and for no other.
 3. [ ] **Sticks with partitions** ([plan-partitions](docs/agents/plan-partitions.md), G27): P1 to P3 and the mixed stick (P5) are on `main`. The tablet with the owner's second stick (P4)
-   is with the owner. Logical partitions (P7) and the fuzz target (P8) are not needed for a stick to work. Remembering a stick (P6) is on *Later*.
+   is with the owner. Logical partitions (P7) and the fuzz target (P8) are not needed for a stick to work. Remembering a stick (P6) is dropped.
 4. [ ] **What is built is seen on the tablet**, with the owner: the list in [gaps](docs/gaps.md) G42. It closes goal 6 below.
 5. [ ] **The page of tested sticks** ([plan-stick-page](docs/agents/plan-stick-page.md)): one table of what the app does with which stick.
 6. [ ] **The log in the app** (decision 2026-12-29: after the partitions). Its search box needs a text input: first tell the owner the lines of Java.
@@ -24,7 +24,6 @@ browser, the last changes of a stick that was not removed safely. Each is ticked
 Wanted, but not begun without the owner's word. A new idea goes here, also a small one.
 
 - The languages English, German, Spanish; the screen reader (decisions 2026-12-22).
-- Remembering a stick (P6, plan-partitions 3.4): not until one stick of a model can be told from another before the app reads it. The owner buys the same model more than once (2027-01-02).
 - The engine in a process of its own, a trial.
 - The next move of the upstream pin, and one test run without patches 0011 to 0021, after which the owner decides which stay.
 - From one picture on the stick to the next in the picture viewer (owner, 2026-12-28).
@@ -59,6 +58,7 @@ Ideas the owner likes, kept with their plans ([plan-damage](docs/agents/plan-dam
 ## Dropped
 
 - The status "clean or damaged" of a disk: if no damage is recorded, nothing is said (decision 2026-12-29).
+- Remembering a stick (P6, plan-partitions 3.4). The idea stays in the plan. Two sticks of one model cannot be told apart before the app reads them, and the owner buys the same model more than once (2027-01-02).
 - Never goals: root, Shizuku, FUSE, kernel modules, reading other filesystems.
 
 ## Met

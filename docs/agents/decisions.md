@@ -6,11 +6,15 @@ Newest first, append-only: an entry is never edited. One that is replaced or car
 there. Owner entries only: the manager records what the owner (Thomas) decides; a worker only reports that one is needed. Engineering
 choices a session makes on its own are in [choices.md](choices.md).
 
+## 2027-01-02: remembering a stick is dropped
+
+Owner decision (Thomas, 2027-01-02). The idea stays in [plan-partitions](plan-partitions.md) section 3.4 and is not to be built. Two sticks of one model cannot be told apart before the app reads them, and the owner buys the same model more than once. The check button stays. The choice for the stick that is plugged in lasts until it is unplugged.
+
 ## 2027-01-02: a stick is not remembered
 
 Owner decision (Thomas, 2027-01-02). Replaces the lasting checkbox and the list of known drives in "a stick with bcachefs and something else" (2026-12-28). The button "Check this stick for bcachefs partitions" stays.
 
-The owner buys the same model more than once. Before the app may read a stick, Android gives the maker, the model and the size, and those are the same for every stick of that model. A remembered answer would then land on the wrong stick. The feature is not built. It comes back only when a stick can be told from another of the same model before the app reads it.
+The owner buys the same model more than once. Before the app may read a stick, Android gives the maker, the model and the size, and those are the same for every stick of that model. A remembered answer would then land on the wrong stick. The feature is not built. Dropped the same day: it is not expected to come back.
 
 The choice for the stick that is plugged in now lasts until it is unplugged. A later plug-in is asked again, with the same button.
 

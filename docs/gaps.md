@@ -333,7 +333,7 @@ Withdrawn: it concerned tooling outside this repository.
   measured on a device; up to 64 MiB of it can be the journal, while it opens (`WHOLE_JOURNAL_MAX`, `tools/fs-read`).
 - **Open:** the engine shortens a long device name in its own lines of the log, so these do not tell the partitions of a stick apart; the
   app's sentences name the partition.
-- **Open:** the check of a stick Android has is on `main` (P5). A stick is not remembered (decision 2027-01-02). Partitions inside an extended one are not looked for (P7); more than 16 are not looked at.
+- **Open:** the check of a stick Android has is on `main` (P5). Remembering a stick is dropped (decision 2027-01-02). Partitions inside an extended one are not looked for (P7); more than 16 are not looked at.
 - **Open:** a bcachefs that was on the whole disk before, under a newer table without bcachefs, is still opened as the whole
   disk, as before P2: a user may have lost it by partitioning the stick. The screen says that the table is newer and that what is shown may
   be old or incomplete.

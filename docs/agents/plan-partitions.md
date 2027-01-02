@@ -88,6 +88,8 @@ So there are two cases. **Not known to us:** the app does not guess: no question
 
 ### 3.4 How a drive is recognised
 
+Dropped on 2027-01-02. The idea stays in this section and is not to be built.
+
 | Identifier | When a normal app gets it | Worth |
 |---|---|---|
 | USB vendor and product number, product name | always, from `UsbManager` | the same for all sticks of a model |
@@ -188,7 +190,7 @@ One worker each; every step also passes `scripts/ci.sh`. Lines are estimates of 
 | P3 | Several filesystems on one stick | `gpt-two` | 200 |
 | P4 | Tablet round with the owner: layouts 1 and 2, and what Android's list says of an ejected stick | written in the devlog; decides whether P5 can be built as planned | 0 |
 | P5 | The mixed stick, and no permission question for sticks that Android reads: the button "Check this stick", the eject card, taking, giving back; the Java | `gpt-exfat`; then the tablet | 300 |
-| P6 | Known drives: recognising, the file, the question, the list in the settings | tests of 3.4 and 3.5; the screens on the tablet | 450 |
+| P6 | Known drives. Dropped 2027-01-02: the idea in 3.4 stays, and it is not to be built | | |
 | P7 | Logical partitions; then members of one filesystem on one stick | an image of each | 180 |
 | P8 | The fuzz target, on a cloud computer | runs without a finding; length and count in the devlog | 60 |
 
