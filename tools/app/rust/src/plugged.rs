@@ -341,6 +341,7 @@ impl One {
     }
 
     /// Hold the two minutes still for as long as Android's own work goes on.
+    /// The deadline a refused open restores moves by the same time.
     fn pause(&mut self, now: Instant) {
         let Step::Eject { until } = self.step else {
             return;
@@ -349,15 +350,26 @@ impl One {
             .paused
             .unwrap_or_else(|| until.saturating_duration_since(now));
         self.paused = Some(left);
-        self.step = Step::Eject { until: now + left };
+        self.move_deadline(now + left);
     }
 
     /// The two minutes start again from what was left, after the app was stopped.
+    /// The time spent away is added to the deadline a refused open restores.
     fn resume(&mut self, now: Instant) {
         let Some(left) = self.paused else {
             return;
         };
-        self.step = Step::Eject { until: now + left };
+        self.move_deadline(now + left);
+    }
+
+    /// The card and [`History::check_until`] name one instant. @until may be later by time that does not count.
+    fn move_deadline(&mut self, until: Instant) {
+        let Step::Eject { until: before } = self.step else {
+            return;
+        };
+        let away = until.saturating_duration_since(before);
+        self.step = Step::Eject { until };
+        self.history.defer_check(away);
     }
 
     /// Whether the disks this can be are other ones than last time. The first time is not a change.
@@ -1532,5 +1544,37 @@ mod tests {
             "the file does not take it"
         );
         crate::always::keep(Some(id), false);
+    }
+
+    /// Away longer than the time left. Coming back, a volume is still open, then it unmounts.
+    #[test]
+    fn away_longer_than_was_left_still_asks_after_the_volume_unmounts() {
+        let (mut test, open) = android_has();
+        test.0.check(STICK, false);
+        assert!(test.look(&open, Duration::from_secs(1)).is_empty());
+        let unmounted = word(&[("1-1", &[0])], &[STICK]);
+        assert_eq!(
+            test.look(&unmounted, Duration::from_secs(3)),
+            [STICK],
+            "seen open"
+        );
+        test.0.front(false);
+        TIME.set(now() + LOOK_AT_MOST);
+        test.0.front(true);
+        let history = test.0.take(STICK).expect("the check");
+        let until = history.check_until().expect("a deadline");
+        assert!(until > now(), "the time away is on the deadline");
+        assert!(
+            until < now() + LOOK_AT_MOST,
+            "the time in front still counts"
+        );
+        test.0.put_back(STICK, history);
+        assert!(matches!(card_of(&test), Card::Eject { .. }));
+        assert!(test.look(&open, Duration::from_secs(1)).is_empty());
+        assert!(
+            matches!(card_of(&test), Card::Eject { .. }),
+            "a volume still open continues the wait"
+        );
+        assert_eq!(test.look(&unmounted, Duration::from_secs(3)), [STICK]);
     }
 }

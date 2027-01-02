@@ -298,6 +298,13 @@ impl History {
         self.check_until
     }
 
+    /// @away is not part of the two minutes. The card and this deadline stay one instant.
+    pub(crate) fn defer_check(&mut self, away: Duration) {
+        if let Some(until) = self.check_until {
+            self.check_until = Some(until.checked_add(away).unwrap_or(until));
+        }
+    }
+
     pub(crate) fn saw_open(&self) -> bool {
         self.saw_open
     }

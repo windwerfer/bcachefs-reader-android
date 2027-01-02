@@ -2,6 +2,11 @@
 
 Things that broke, with cause and fix. Add one when something costs a session time; keep each short.
 
+## The eject card and the refused open had two clocks
+- **Seen:** 2027-01-02, review of the mixed-stick wait. Stay in Android's settings longer than the time left, come back, and the open still sees a volume: the next look stopped the check, and a later unmount was not asked.
+- **Cause:** `pause` and `resume` moved only the card's deadline. `put_back` restored `history.check_until`, which was still the instant from the start of the check.
+- **Fix:** time that does not count is added to both (`History::defer_check`). `put_back` restores that one instant. Time in front still counts.
+
 ## A comment line starting with `# shellcheck` is a directive
 - **Seen:** 2026-12-17 (a3cbdc2, `scripts/lib.sh`) and 2026-12-21, `scripts/ci.sh` at bedc9f4: lint failed with SC1073 "Couldn't parse this
   shellcheck directive" on `scripts/lint.sh` line 6, a rewrapped prose comment.

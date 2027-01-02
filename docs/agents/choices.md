@@ -7,7 +7,7 @@ moved unchanged.
 
 ## 2027-01-02: coming back from Android's settings keeps the eject wait
 
-- **The check stays while the activity is stopped.** "Open Android's settings" starts another activity, so this one stops and starts again. That return used to begin the stick anew and clear the wait: the user came back, the stick was unmounted, and it was not taken. A check that is waiting for the eject stays, and so does the time left of the two minutes. The notification shade leaves the activity in front, so it is not this case.
+- **The check stays while the activity is stopped.** "Open Android's settings" starts another activity, so this one stops and starts again. That return used to begin the stick anew and clear the wait: the user came back, the stick was unmounted, and it was not taken. A check that is waiting for the eject stays, and so does the time left of the two minutes. The time spent away is added to that same deadline, the one a refused open restores, so coming back with a volume still open continues the wait and a later unmount is still asked. The two minutes while the app is in front still count. The notification shade leaves the activity in front, so it is not this case.
 
 ## 2027-01-02: "always" does not follow vendor, product and size
 
