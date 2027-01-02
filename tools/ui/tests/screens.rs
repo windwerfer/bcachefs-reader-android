@@ -370,9 +370,26 @@ fn an_androids_stick_is_checked_only_by_its_button_and_can_be_given_back() {
         let frame = test.settle();
         assert!(frame.has_text(texts::UNTIL_GIVEN_BACK), "{at}");
         assert!(frame.has_text(texts::GIVE_BACK_WARNING), "{at}");
+        assert!(frame.has_text(texts::GIVE_BACK), "{at}");
         assert_eq!(
             test.press(texts::GIVE_BACK),
-            [Action::GiveBack(device.into())],
+            [Action::GiveBack(device.to_string())],
+            "{at}"
+        );
+    });
+    // The real sizes, including a short phone. The button has to be there; the sentences above it
+    // may sit just off the top once it is scrolled into view.
+    on_every_device(&open, false, |mut test, at| {
+        test.scroll_to(texts::GIVE_BACK);
+        let frame = test.settle();
+        assert!(
+            frame.has_text(texts::GIVE_BACK) || frame.control(texts::GIVE_BACK).is_some(),
+            "{at}\n{}",
+            frame.text()
+        );
+        assert_eq!(
+            test.press(texts::GIVE_BACK),
+            [Action::GiveBack(device.to_string())],
             "{at}"
         );
     });
