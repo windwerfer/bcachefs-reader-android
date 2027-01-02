@@ -2439,6 +2439,62 @@ mod tests {
         }
     }
 
+    /// A check that has seen the stick open must not take it while any volume is still open.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[test]
+    fn a_check_does_not_take_a_stick_while_a_volume_is_open() {
+        let _one = one_at_a_time();
+        let name = "still-open";
+        let device = format!("usb:{name}");
+        plugged_in(name);
+        let asks = |next: &Next| matches!(next, Next::Ask(_));
+        // The device has to be the only one named, or the open volume is only "perhaps" this stick and there is no button.
+        let word = |volumes: &[i32]| Word::Disks {
+            list: vec![disk(volumes)],
+            attached: Some(vec![name.to_string()]),
+            marks: Vec::new(),
+        };
+        let open = || word(&[2]);
+        assert_eq!(next_that(asks, &open), None, "not asked while open");
+        let card = || {
+            snapshot()
+                .sticks
+                .into_iter()
+                .find(|stick| stick.device == device)
+                .map(|stick| stick.card)
+        };
+        assert!(
+            matches!(card(), Some(crate::stick::Card::Button { .. })),
+            "the check can start"
+        );
+        check_stick(&device, false);
+        assert_eq!(next_that(asks, &open), None, "seen open, not taken");
+        assert!(
+            matches!(card(), Some(crate::stick::Card::Eject { .. })),
+            "the check is waiting"
+        );
+        let usb = Fake::exfat();
+        let still: [(&str, &[i32]); 3] = [
+            ("open", &[2]),
+            ("one still open", &[0, 2]),
+            ("open to read", &[3]),
+        ];
+        for (what, volumes) in still {
+            let ask = || word(volumes);
+            let e = open_usb_beside(&ask, usb.clone(), name).unwrap_err();
+            assert_eq!(usb.counts(), (0, 0), "{what}: {e}");
+            assert!(
+                e.msg.contains("Android is not done with the stick"),
+                "{what}: {e}"
+            );
+            assert!(
+                matches!(card(), Some(crate::stick::Card::Eject { .. })),
+                "{what}: the check goes on"
+            );
+        }
+        waiting(&[], false);
+    }
+
     #[cfg(any(target_os = "android", target_os = "linux"))]
     #[test]
     fn without_androids_list_what_every_android_opens_is_not_called_unreadable() {
